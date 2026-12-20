@@ -17,6 +17,10 @@ No root needed. like, then sideload the APK from the Releases page.
   the side panel, next-month mini calendar. From up to 3 Google Calendar
   "secret address in iCal format" feeds (labels/colors, 15-min refresh,
   cached with a stale warning when offline). Demo events until configured.
+  Event locations are tappable: approx drive time from home plus a
+  LEAVE BY time (start − drive − arrive-early buffer), via OpenStreetMap
+  Nominatim + OSRM, cached on-device; no directions, no live traffic.
+  Set your home address in Settings → Drive Time / Leave By.
 - **Futsal** — the same calendar data filtered by keywords (default
   `futsal, dragons, soccer`, editable), next-game countdown card,
   upcoming games with court/location.
@@ -76,7 +80,7 @@ always-plugged battery swelling warning).
 
 ## Status
 
-v2.0. Built and signed; on-device visual confirmation in progress. The Apps Script
+v2.2.0. Built and signed; on-device visual confirmation in progress. The Apps Script
 sync path is implemented against the documented web-app contract but is
 still being verified against a live deployment — the app reports plain
 reasons if CONNECT fails.

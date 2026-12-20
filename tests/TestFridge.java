@@ -75,6 +75,75 @@ public class TestFridge {
         check("amb url encoded", url.contains("applicationKey=app+key")
                 && url.contains("apiKey=api%2Fkey"));
 
+        // ---- DriveTime (v2.2.0) ----
+        // cache-key normalization
+        check("norm basic", DriveTime.normalizeKey("  Community   Gym, ")
+                .equals("community gym"));
+        check("norm same key", DriveTime.normalizeKey("All American FH, Court 1")
+                .equals(DriveTime.normalizeKey("all american fh court 1")));
+        check("norm null", DriveTime.normalizeKey(null).equals(""));
+        check("hash stable", DriveTime.keyHash("a b").equals(DriveTime.keyHash("a b"))
+                && !DriveTime.keyHash("a b").equals(DriveTime.keyHash("a c")));
+        // leave-by math: 7:30 PM start, 25 min drive, 10 buffer -> 6:55 PM
+        long start = 1797805800000L; // arbitrary fixed instant
+        check("leaveby math", DriveTime.leaveByMs(start, 25, 10)
+                == start - 35 * 60000L);
+        check("leaveby zero buffer", DriveTime.leaveByMs(start, 25, 0)
+                == start - 25 * 60000L);
+        check("leaveby passed detect",
+                DriveTime.leaveByMs(start, 25, 10) < start - 20 * 60000L);
+        // duration rounding
+        check("drive min ceil", DriveTime.driveMinutes(1501) == 26);
+        check("drive min exact", DriveTime.driveMinutes(1500) == 25);
+        check("drive min floor1", DriveTime.driveMinutes(20) == 1
+                && DriveTime.driveMinutes(0) == 1);
+        check("miles conv", Math.abs(DriveTime.metersToMiles(16093.44) - 10) < 0.01);
+        check("fmt min", DriveTime.fmtMinutes(25).equals("25 min")
+                && DriveTime.fmtMinutes(60).equals("1 hr")
+                && DriveTime.fmtMinutes(85).equals("1 hr 25 min"));
+        check("fmt miles", DriveTime.fmtMiles(8.34).equals("8.3 mi")
+                && DriveTime.fmtMiles(23.6).equals("24 mi"));
+        // haversine: ~1 degree lat = 69 mi; same point = 0
+        check("haversine 1deg", Math.abs(
+                DriveTime.haversineMiles(40.0, -79.0, 41.0, -79.0) - 69.0) < 0.5);
+        check("haversine zero", DriveTime.haversineMiles(40.5, -79.7, 40.5, -79.7) == 0);
+        check("straight est", DriveTime.straightLineMinutes(10) == 26
+                && DriveTime.straightLineMinutes(0) == 1);
+        // Nominatim parser: jsonv2 quoted lat/lon
+        String nom = "[{\"place_id\":123,\"licence\":\"Data © OpenStreetMap\","
+            + "\"osm_type\":\"way\",\"lat\":\"40.5731\",\"lon\":\"-79.7645\","
+            + "\"class\":\"amenity\",\"type\":\"school\","
+            + "\"display_name\":\"Example Middle School, PA\"}]";
+        double[] pt = DriveTime.parseNominatim(nom);
+        check("nom parse", pt != null && pt[0] == 40.5731 && pt[1] == -79.7645);
+        check("nom empty", DriveTime.parseNominatim("[]") == null);
+        check("nom junk", DriveTime.parseNominatim("not json") == null
+                && DriveTime.parseNominatim(null) == null);
+        check("nom bare numbers", DriveTime.parseNominatim(
+                "[{\"lat\":40.5,\"lon\":-79.7}]") != null);
+        // OSRM parser: routes[0] duration/distance, waypoints after
+        String osrm = "{\"code\":\"Ok\",\"routes\":[{\"legs\":[{\"steps\":[],"
+            + "\"summary\":\"Main St\",\"weight\":1500.5,\"duration\":1499.2,"
+            + "\"distance\":13450.7}],\"weight_name\":\"routability\","
+            + "\"weight\":1500.5,\"duration\":1499.2,\"distance\":13450.7}],"
+            + "\"waypoints\":[{\"hint\":\"x\",\"distance\":12.3,"
+            + "\"name\":\"\",\"location\":[-79.76,40.56]}]}";
+        double[] rt = DriveTime.parseOsrm(osrm);
+        check("osrm parse", rt != null && rt[0] == 1499.2 && rt[1] == 13450.7);
+        check("osrm minutes", rt != null && DriveTime.driveMinutes(rt[0]) == 25);
+        check("osrm no-route", DriveTime.parseOsrm(
+                "{\"code\":\"NoRoute\",\"routes\":[]}") == null);
+        check("osrm junk", DriveTime.parseOsrm("{}") == null
+                && DriveTime.parseOsrm(null) == null);
+        // URL shapes: OSRM lon,lat order; Nominatim encoded + viewbox
+        String ou = DriveTime.osrmUrl(40.56, -79.76, 40.57, -79.70);
+        check("osrm url order", ou.contains("-79.760000,40.560000;-79.700000,40.570000")
+                && ou.contains("overview=false"));
+        String nu = DriveTime.nominatimUrl("Community Gym", 40.56, -79.76);
+        check("nom url", nu.contains("q=Community+Gym")
+                && nu.contains("viewbox=") && nu.contains("bounded=0")
+                && nu.contains("limit=1"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

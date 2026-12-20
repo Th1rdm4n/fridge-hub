@@ -5,7 +5,18 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.1.0 (versionCode 6), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.2.0 (versionCode 7), minSdk 26, targetSdk 34.
+- v2.2.0 LEAVE BY drive time: event locations are tappable (Calendar
+  day panel + Futsal hero/upcoming) -> dialog with approx drive
+  minutes/miles from home and LEAVE BY = start - drive - arrive-early
+  buffer (Settings, default 10 min); leave-now/already-started states;
+  all-day events show drive only. Geocode via OSM Nominatim
+  (identifying UA, viewbox bias from weather lat/lon, 1.1s spacing,
+  cached in prefs by hashed normalized key), route via OSRM public
+  router (overview=false, cached 30 days). No live traffic, no
+  directions. Routing failure -> labeled straight-line estimate.
+  Home address in prefs only, sent only to Nominatim on tap, never
+  logged. DriveTime.java pure parsers/math; desktop tests 61/61.
 - Framework-only Java, programmatic views, no AndroidX, no external libs.
   HTTP via HttpURLConnection, JSON via org.json, iCal parsed by hand.
 - Manual pipeline `./build.sh`: aapt → javac (release 8) → d8 `--min-api 26`

@@ -496,11 +496,23 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(text(e.title, big ? 24 : 20, Retro.CHOC, true));
-        String sub = timeRange(e);
-        if (e.location.length() > 0) sub += "  •  " + e.location;
-        col.addView(text(sub, big ? 17 : 15, Retro.FADED, false));
+        col.addView(text(timeRange(e), big ? 17 : 15, Retro.FADED, false));
+        if (e.location.length() > 0)
+            col.addView(locationLink(e, big ? 17 : 15, Retro.ORANGE_DARK));
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
         return row;
+    }
+
+    /** Tappable location line: opens the LEAVE BY drive-time dialog. */
+    private TextView locationLink(final ICal.Event e, float size, int color) {
+        TextView t = text("📍 " + e.location + "  — tap for drive time",
+                size, color, true);
+        t.setPaintFlags(t.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        t.setPadding(0, dp(3), 0, dp(3)); // finger-sized tap target
+        t.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLeaveBy(e); }
+        });
+        return t;
     }
 
     // ---------- v2.0 full-month calendar ----------
@@ -756,7 +768,7 @@ public class MainActivity extends Activity {
                 .format(new Date(next.startMs));
         hero.addView(text(when, 19, Retro.CREAM, false));
         if (next.location.length() > 0)
-            hero.addView(text("📍 " + next.location, 17, Retro.CREAM, false));
+            hero.addView(locationLink(next, 17, Retro.HARVEST_GOLD));
         hero.addView(text(countdown(next.startMs), 21, Retro.HARVEST_GOLD, true));
         page.addView(hero);
 
@@ -773,9 +785,9 @@ public class MainActivity extends Activity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(text(e.title, 20, Retro.CHOC, true));
-            String sub = timeRange(e);
-            if (e.location.length() > 0) sub += "  •  " + e.location;
-            col.addView(text(sub, 15, Retro.FADED, false));
+            col.addView(text(timeRange(e), 15, Retro.FADED, false));
+            if (e.location.length() > 0)
+                col.addView(locationLink(e, 15, Retro.ORANGE_DARK));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
             c.addView(row);
         }
@@ -792,6 +804,214 @@ public class MainActivity extends Activity {
         if (days > 0) return "in " + days + "d " + hrs + "h";
         if (hrs > 0) return "in " + hrs + "h " + m + "m";
         return "in " + m + " min — time to leave soon!";
+    }
+
+    // ---------- drive time / LEAVE BY (v2.2.0) ----------
+    // Tap a location -> approx drive from the home address in Settings
+    // (Nominatim geocode + OSRM route, both cached in prefs; no live
+    // traffic, no directions). Home address lives only in prefs and is
+    // sent only to Nominatim (as the query) on tap; never logged.
+
+    private int arriveBufferMin() {
+        int b = prefs.getInt("arrive_buffer_min", 10);
+        return Math.max(0, Math.min(120, b));
+    }
+
+    private void showLeaveBy(final ICal.Event e) {
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(24), dp(16), dp(24), dp(8));
+            box.addView(text(e.title, 24, Retro.CHOC, true));
+            String when = e.allDay
+                    ? new SimpleDateFormat("EEEE, MMMM d", Locale.US)
+                            .format(new Date(e.startMs)) + " (all day)"
+                    : new SimpleDateFormat("EEEE, MMMM d, h:mm a", Locale.US)
+                            .format(new Date(e.startMs));
+            box.addView(text(when, 18, Retro.FADED, false));
+            box.addView(text("📍 " + e.location, 18, Retro.CHOC, false));
+            final TextView status = text("", 20, Retro.CHOC, false);
+            status.setPadding(0, dp(12), 0, dp(4));
+            box.addView(status);
+            final TextView leave = text("", 34, Retro.ORANGE_DARK, true);
+            box.addView(leave);
+            box.addView(text("Approx drive, no live traffic. Add time for "
+                    + "weather, parking, and finding the field/court.",
+                    14, Retro.FADED, false));
+
+            final String home = prefs.getString("home_address", "").trim();
+            AlertDialog.Builder b = new AlertDialog.Builder(this)
+                    .setTitle("🚗 LEAVE BY")
+                    .setView(box)
+                    .setPositiveButton("Close", null);
+            if (home.length() == 0) {
+                status.setText("Set your home address first: ⚙ Settings → "
+                        + "DRIVE TIME / LEAVE BY → Home address → SAVE. "
+                        + "Then tap the location again.");
+                b.setNegativeButton("Open Settings",
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                showTab(TAB_SET);
+                            }
+                        });
+                b.show();
+                return;
+            }
+            status.setText("Checking drive time from home…");
+            final AlertDialog dlg = b.show();
+            bg(new Runnable() { public void run() {
+                try {
+                    final DriveResult r = lookupDrive(home, e.location);
+                    ui(new Runnable() { public void run() {
+                        if (!dlg.isShowing()) return;
+                        fillLeaveBy(e, r, status, leave);
+                    } });
+                } catch (final Exception ex) {
+                    Logg.log("drive lookup failed: " + ex.getMessage());
+                    ui(new Runnable() { public void run() {
+                        if (!dlg.isShowing()) return;
+                        status.setText(ex.getMessage());
+                        leave.setText("");
+                    } });
+                }
+            } });
+        } catch (Exception ex) {
+            Logg.log("leave-by dialog failed: " + ex);
+            toast("Drive time failed: " + ex.getMessage());
+        }
+    }
+
+    private static class DriveResult {
+        int minutes;
+        double miles;
+        boolean straightLine; // fallback estimate, labeled in UI
+        boolean cached;
+    }
+
+    private void fillLeaveBy(ICal.Event e, DriveResult r,
+                             TextView status, TextView leave) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(r.straightLine ? "≈ " : "").append("Drive: ")
+          .append(DriveTime.fmtMinutes(r.minutes));
+        String mi = DriveTime.fmtMiles(r.miles);
+        if (mi.length() > 0) sb.append("  •  ").append(mi);
+        if (r.straightLine)
+            sb.append("\n(routing unavailable — straight-line estimate)");
+        int buffer = arriveBufferMin();
+        if (buffer > 0) sb.append("\nArrive-early buffer: ").append(buffer)
+                .append(" min");
+        status.setText(sb.toString());
+        if (e.allDay) {
+            leave.setText("");
+            return;
+        }
+        long leaveMs = DriveTime.leaveByMs(e.startMs, r.minutes, buffer);
+        long now = System.currentTimeMillis();
+        String leaveStr = new SimpleDateFormat("h:mm a", Locale.US)
+                .format(new Date(leaveMs));
+        boolean sameDay = startOfDay(leaveMs) == startOfDay(now);
+        if (now >= e.startMs) {
+            leave.setTextColor(Retro.DEEP_RED);
+            leave.setText("Event already started");
+        } else if (now >= leaveMs) {
+            long ago = Math.max(1, (now - leaveMs) / 60000L);
+            leave.setTextColor(Retro.DEEP_RED);
+            leave.setText("⚠ LEAVE NOW\n(leave-by " + leaveStr + " was "
+                    + ago + " min ago)");
+        } else {
+            leave.setTextColor(Retro.ORANGE_DARK);
+            leave.setText("Leave by " + leaveStr
+                    + (sameDay ? "" : " ("
+                        + new SimpleDateFormat("EEE MMM d", Locale.US)
+                                .format(new Date(leaveMs)) + ")"));
+        }
+    }
+
+    /** Cache-first drive lookup. Throws with a plain-English message. */
+    private DriveResult lookupDrive(String home, String dest) throws Exception {
+        String homeKey = DriveTime.normalizeKey(home);
+        String destKey = DriveTime.normalizeKey(dest);
+        String routePref = "route_" + DriveTime.keyHash(homeKey + ">" + destKey);
+        String cached = prefs.getString(routePref, "");
+        if (cached.length() > 0) {
+            try {
+                String[] p = cached.split("\\|");
+                long ts = Long.parseLong(p[2]);
+                if (System.currentTimeMillis() - ts < 30L * 86400000L) {
+                    DriveResult r = new DriveResult();
+                    r.minutes = Integer.parseInt(p[0]);
+                    r.miles = Double.parseDouble(p[1]);
+                    r.cached = true;
+                    return r;
+                }
+            } catch (Exception ignored) { /* fall through to fresh lookup */ }
+        }
+        double[] from = geocode(home, homeKey, "home address");
+        double[] to = geocode(dest, destKey, "event location");
+        DriveResult r = new DriveResult();
+        try {
+            Http.Resp resp = Http.get(
+                    DriveTime.osrmUrl(from[0], from[1], to[0], to[1]), null);
+            double[] route = resp.code == 200
+                    ? DriveTime.parseOsrm(resp.body) : null;
+            if (route == null) throw new Exception("OSRM HTTP " + resp.code);
+            r.minutes = DriveTime.driveMinutes(route[0]);
+            r.miles = DriveTime.metersToMiles(route[1]);
+            prefs.edit().putString(routePref, r.minutes + "|" + r.miles
+                    + "|" + System.currentTimeMillis()).apply();
+            Logg.log("drive ok: " + r.minutes + " min");
+            return r;
+        } catch (Exception ex) {
+            // Both points geocoded but routing failed: labeled estimate.
+            Logg.log("routing failed, straight-line fallback: " + ex.getMessage());
+            double straight = DriveTime.haversineMiles(
+                    from[0], from[1], to[0], to[1]);
+            r.minutes = DriveTime.straightLineMinutes(straight);
+            r.miles = straight * 1.3;
+            r.straightLine = true;
+            return r;
+        }
+    }
+
+    /** Geocode with prefs cache. One Nominatim request per uncached
+     *  place, only on tap; ~1.1s spacing respects the usage policy. */
+    private double[] geocode(String query, String normKey, String what)
+            throws Exception {
+        String pref = "geo_" + DriveTime.keyHash(normKey);
+        String cached = prefs.getString(pref, "");
+        if (cached.length() > 0) {
+            try {
+                String[] p = cached.split(",");
+                return new double[]{Double.parseDouble(p[0]),
+                        Double.parseDouble(p[1])};
+            } catch (Exception ignored) { /* re-geocode */ }
+        }
+        double biasLat = parsePrefDouble("lat", 40.56);
+        double biasLon = parsePrefDouble("lon", -79.76);
+        Thread.sleep(1100); // Nominatim: max ~1 request/second
+        Http.Resp resp = Http.get(
+                DriveTime.nominatimUrl(query, biasLat, biasLon), null);
+        if (resp.code != 200)
+            throw new Exception("Couldn't look up the " + what
+                    + " (HTTP " + resp.code + "). Check Wi-Fi and try again.");
+        double[] pt = DriveTime.parseNominatim(resp.body);
+        if (pt == null)
+            throw new Exception("Couldn't find the " + what + " on the map. "
+                    + ("event location".equals(what)
+                        ? "Adding a city or street address to the calendar "
+                                + "event's location usually fixes it."
+                        : "Try a fuller home address in ⚙ Settings "
+                                + "(street, city, state, ZIP)."));
+        prefs.edit().putString(pref, pt[0] + "," + pt[1]).apply();
+        return pt;
+    }
+
+    private double parsePrefDouble(String key, double fallback) {
+        try {
+            return Double.parseDouble(prefs.getString(key, ""));
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     // ---------- dinner ----------
@@ -1501,6 +1721,27 @@ public class MainActivity extends Activity {
                 "-79.76", false);
         page.addView(loc);
 
+        LinearLayout drv = card();
+        drv.addView(text("DRIVE TIME / LEAVE BY", 18, Retro.CHOC, true));
+        drv.addView(text("Tap any event location (Calendar day panel or Futsal "
+                + "tab) for an approx drive time from home and a LEAVE BY time. "
+                + "No directions, no live traffic. Your home address stays on "
+                + "this tablet; it's sent only to OpenStreetMap (Nominatim) to "
+                + "look up coordinates when you tap, and results are cached.",
+                14, Retro.FADED, false));
+        final EditText homeF = field(drv, "Home address",
+                prefs.getString("home_address", ""),
+                "street, city, state, ZIP", false);
+        final EditText bufferF = field(drv, "Arrive-early buffer (minutes)",
+                String.valueOf(arriveBufferMin()), "10", false);
+        bufferF.setInputType(InputType.TYPE_CLASS_NUMBER);
+        drv.addView(text(prefs.getString("home_address", "").trim().length() > 0
+                ? "Status: home address saved ✓ — tap an event location to test"
+                : "Status: no home address yet — LEAVE BY needs one", 17,
+                prefs.getString("home_address", "").trim().length() > 0
+                        ? Retro.TEAL_DEEP : Retro.FADED, true));
+        page.addView(drv);
+
         LinearLayout amb = card();
         amb.addView(text("AMBIENT WEATHER STATION (backyard conditions)", 18, Retro.CHOC, true));
         amb.addView(text("Free keys: ambientweather.net → sign in → Settings (gear) "
@@ -1546,6 +1787,13 @@ public class MainActivity extends Activity {
                 ed.putString("futsal_keywords", kwF.getText().toString().trim());
                 ed.putString("lat", latF.getText().toString().trim());
                 ed.putString("lon", lonF.getText().toString().trim());
+                ed.putString("home_address", homeF.getText().toString().trim());
+                int buffer = 10;
+                try {
+                    buffer = Integer.parseInt(bufferF.getText().toString().trim());
+                } catch (Exception ignored) { /* keep default */ }
+                ed.putInt("arrive_buffer_min",
+                        Math.max(0, Math.min(120, buffer)));
                 ed.putString("ambient_api_key", ambApiF.getText().toString().trim());
                 ed.putString("ambient_app_key", ambAppF.getText().toString().trim());
                 ed.putBoolean("keep_on", keepOn.isChecked());
@@ -1637,7 +1885,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.1.0 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.2.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 
