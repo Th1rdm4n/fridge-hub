@@ -1,0 +1,82 @@
+# Fridge Hub
+
+A kitchen kiosk app that turns an old Amazon Fire HD 8 (2017, 7th Gen,
+codename "douglas", Fire OS / Android 5.1) into a fridge-mounted family
+hub: calendar, kids' soccer/futsal schedule, weekly dinner menu, shared
+shopping list, weather, and sports scores. Big type, big touch targets,
+readable across the kitchen, cream + retro-70s sunset styling, night
+dimming (10 PM–6 AM).
+
+No root or bootloader unlock needed — debloat with Fire Toolbox if you
+like, then sideload the APK from the Releases page.
+
+## Tabs
+
+- **Calendar** — today agenda + next 7 days, from up to 3 Google Calendar
+  "secret address in iCal format" feeds (labels/colors, 15-min refresh,
+  cached with a stale warning when offline). Demo events until configured.
+- **Futsal** — the same calendar data filtered by keywords (default
+  `futsal, dragons, soccer`, editable), next-game countdown card,
+  upcoming games with court/location.
+- **Dinner** — Mon–Sun menu grid, tap a day to edit.
+- **Shopping** — shared list, tap to check off, add items from the fridge.
+- **Weather + Sports** — current conditions, hi/lo, 5-day forecast
+  (Open-Meteo, no API key; location editable in Settings) and NFL
+  next/last game via ESPN's public scoreboard API.
+
+## How sync works (no Google Cloud project)
+
+Dinner and Shopping sync through a **shared Google Sheet** plus a small
+**Google Apps Script** web app bound to that sheet (`apps-script/Code.gs`).
+No OAuth client, no sign-in on the tablet, nothing expires. Anyone you
+share the sheet with as Editor can edit the lists from their phone; the
+fridge reads and writes the same tabs.
+
+The Apps Script URL + a secret token you choose are the only gate to those
+two lists — keep both private. Anyone holding both can read/change the
+shopping list and dinner menu (nothing else in your account).
+
+## Setup
+
+1. **Install** `Fridge-Hub.apk` from Releases on the Fire HD 8
+   (allow installs from unknown sources; landscape, keep plugged in).
+2. **Calendar:** on a computer, Google Calendar → Settings → your
+   calendar → Integrate calendar → copy the "Secret address in iCal
+   format" → paste into the app's Settings. Repeat for up to 3 calendars.
+   Treat secret iCal URLs like passwords.
+3. **Sheet sync:** follow `SETUP.txt` — create a Sheet, share it with
+   your household as Editor, paste `apps-script/Code.gs` into
+   Extensions → Apps Script, set your `TOKEN`, deploy as a web app
+   (Execute as Me, access Anyone), then paste the `/exec` URL + token
+   into the app's Settings and tap CONNECT. Shopping/Dinner tabs are
+   created automatically.
+
+## Screenshots
+
+_Coming soon — photos of the hub on the fridge._
+
+## Building
+
+Framework-only Java, programmatic views, no AndroidX, no external
+libraries (hand-rolled HTTP, JSON, and iCal parsing). Manual build-tools
+pipeline, no Gradle:
+
+```sh
+./build.sh   # aapt -> javac -> d8 (min-api 22) -> zipalign -> apksigner
+```
+
+Requires Android SDK build-tools 34 + platform android-34, and a debug
+keystore at `~/.android/debug.keystore`. See `BUILD_NOTES.md` for design
+notes and known limits (iCal recurrence subset, unofficial ESPN API,
+always-plugged battery swelling warning).
+
+## Status
+
+v1.1. Built and signed; on-device testing in progress. The Apps Script
+sync path is implemented against the documented web-app contract but is
+still being verified against a live deployment — the app reports plain
+reasons if CONNECT fails.
+
+## License
+
+MIT — see `LICENSE`.

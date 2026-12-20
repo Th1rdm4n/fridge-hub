@@ -1,0 +1,1259 @@
+package com.muse.fridgehub;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Fridge Hub — kitchen kiosk for Fire HD 8 (2017, API 22).
+ * Tabs: CALENDAR / FUTSAL / DINNER / SHOPPING / WEATHER+SPORTS / SETTINGS.
+ * Framework-only, programmatic views, all network off main thread.
+ */
+public class MainActivity extends Activity {
+    private static final int TAB_CAL = 0, TAB_FUTSAL = 1, TAB_DINNER = 2,
+            TAB_SHOP = 3, TAB_WX = 4, TAB_SET = 5;
+    private static final String[] TAB_NAMES =
+            {"CALENDAR", "FUTSAL", "DINNER", "SHOPPING", "WEATHER + SPORTS", "⚙"};
+    private static final int[] CAL_COLORS =
+            {Retro.BURNT_ORANGE, Retro.AVOCADO, Retro.MUSTARD};
+    private static final String[] DAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    private static final String[] DAYS_FULL =
+            {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+
+    private SharedPreferences prefs;
+    private FrameLayout content;
+    private TextView clockView, dateView, statusView;
+    private Button[] tabButtons = new Button[TAB_NAMES.length];
+    private int tab = TAB_CAL;
+    private final Handler handler = new Handler();
+
+    private List<ICal.Event> events = new ArrayList<ICal.Event>();
+    private boolean eventsStale = false, eventsDemo = false, fetchingCal = false;
+    private long lastCalFetch = 0, lastWxFetch = 0;
+    private JSONObject weather;
+    private String sportsNext = "", sportsLast = "", sportsRecord = "";
+    private List<GoogleSheets.Item> shopItems = new ArrayList<GoogleSheets.Item>();
+    private boolean shopLoaded = false, shopStale = false;
+    private long lastSheetPoll = 0;
+    private String syncStatus = "";
+
+    // ---------- lifecycle / shell ----------
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        prefs = GoogleSheets.prefs(this);
+        Logg.log("Fridge Hub start");
+        buildShell();
+        applyKeepOn();
+        applyDim();
+        loadCached();
+        showTab(TAB_CAL);
+        refreshCalendar(false);
+        refreshWeatherSports(false);
+        handler.postDelayed(tick, 30000);
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(tick);
+        super.onDestroy();
+    }
+
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            updateClock();
+            applyDim();
+            long now = System.currentTimeMillis();
+            if (now - lastCalFetch > 15 * 60000L) refreshCalendar(false);
+            if (now - lastWxFetch > 30 * 60000L) refreshWeatherSports(false);
+            if ((tab == TAB_SHOP || tab == TAB_DINNER)
+                    && GoogleSheets.connected(MainActivity.this)
+                    && now - lastSheetPoll > 3 * 60000L) {
+                lastSheetPoll = now;
+                if (tab == TAB_SHOP) refreshShopping(); else pullDinner();
+            }
+            if (tab == TAB_CAL || tab == TAB_FUTSAL) render();
+            handler.postDelayed(this, 30000);
+        }
+    };
+
+    private void buildShell() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Retro.CREAM_PANEL);
+
+        // sunset strip
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.VERTICAL);
+        int[] bands = {Retro.DEEP_RED, Retro.BURNT_ORANGE, Retro.HARVEST_GOLD, Retro.AVOCADO};
+        for (int b : bands) {
+            View v = new View(this);
+            v.setBackgroundColor(b);
+            strip.addView(v, new LinearLayout.LayoutParams(-1, dp(4)));
+        }
+        root.addView(strip);
+
+        // header: title | clock/date | status
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(6), dp(16), dp(2));
+        TextView title = text("FRIDGE HUB", 26, Retro.CHOC, true);
+        header.addView(title);
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.setGravity(Gravity.CENTER);
+        clockView = text("", 34, Retro.CHOC, true);
+        clockView.setGravity(Gravity.CENTER);
+        dateView = text("", 16, Retro.FADED, false);
+        dateView.setGravity(Gravity.CENTER);
+        mid.addView(clockView);
+        mid.addView(dateView);
+        header.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+        statusView = text("", 13, Retro.FADED, false);
+        statusView.setGravity(Gravity.RIGHT);
+        header.addView(statusView, new LinearLayout.LayoutParams(dp(220), -2));
+        root.addView(header);
+        updateClock();
+
+        // tab bar
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(dp(10), dp(4), dp(10), dp(8));
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setText(TAB_NAMES[i]);
+            b.setTextSize(i == TAB_SET ? 24 : 17);
+            b.setTypeface(Retro.HEAD);
+            b.setAllCaps(false);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showTab(idx); }
+            });
+            tabButtons[i] = b;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    i == TAB_SET ? dp(64) : 0, dp(56), i == TAB_SET ? 0 : 1f);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            tabs.addView(b, lp);
+        }
+        root.addView(tabs);
+
+        content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(root);
+        // kiosk feel: hide system bars (swipe brings them back briefly)
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    private void showTab(int t) {
+        tab = t;
+        for (int i = 0; i < tabButtons.length; i++) {
+            boolean sel = i == t;
+            tabButtons[i].setBackground(rounded(sel ? Retro.BURNT_ORANGE : Retro.CREAM, 10));
+            tabButtons[i].setTextColor(sel ? Color.WHITE : Retro.CHOC);
+        }
+        if (t == TAB_SHOP) refreshShopping();
+        if (t == TAB_DINNER) pullDinner();
+        render();
+    }
+
+    private void render() {
+        content.removeAllViews();
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16), dp(4), dp(16), dp(20));
+        sv.addView(page, new ScrollView.LayoutParams(-1, -2));
+        content.addView(sv);
+        try {
+            switch (tab) {
+                case TAB_CAL: renderCalendar(page); break;
+                case TAB_FUTSAL: renderFutsal(page); break;
+                case TAB_DINNER: renderDinner(page); break;
+                case TAB_SHOP: renderShopping(page); break;
+                case TAB_WX: renderWeather(page); break;
+                case TAB_SET: renderSettings(page); break;
+            }
+        } catch (Exception e) {
+            Logg.log("render error: " + e);
+            page.addView(text("Something went wrong drawing this tab.\n" + e.getMessage(),
+                    18, Retro.DEEP_RED, false));
+        }
+        updateStatus();
+    }
+
+    private void updateClock() {
+        if (clockView == null) return;
+        Date now = new Date();
+        clockView.setText(new SimpleDateFormat("h:mm a", Locale.US).format(now));
+        dateView.setText(new SimpleDateFormat("EEEE, MMMM d", Locale.US).format(now));
+    }
+
+    private void updateStatus() {
+        StringBuilder sb = new StringBuilder();
+        if (eventsDemo) sb.append("Demo calendar — add iCal URL in ⚙\n");
+        else if (eventsStale) sb.append("⚠ Calendar may be stale\n");
+        else if (lastCalFetch > 0) sb.append("Calendar updated ")
+                .append(new SimpleDateFormat("h:mm a", Locale.US)
+                        .format(new Date(lastCalFetch))).append('\n');
+        sb.append(GoogleSheets.connected(this) ? "Google Sheet: connected"
+                : "Google Sheet: not connected");
+        statusView.setText(sb.toString());
+    }
+
+    private void applyKeepOn() {
+        if (prefs.getBoolean("keep_on", true))
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void applyDim() {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        boolean dim = false;
+        if (prefs.getBoolean("night_dim", true)) {
+            int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+            dim = h >= 22 || h < 6;
+        }
+        lp.screenBrightness = dim ? 0.08f : -1f; // -1 = system default
+        getWindow().setAttributes(lp);
+    }
+
+    // ---------- small UI helpers ----------
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private TextView text(String s, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setTypeface(bold ? Retro.HEAD : Retro.BODY);
+        return t;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(rounded(Retro.CARD, 12));
+        c.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(5), 0, dp(5));
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private Button bigButton(String label, int bg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(17);
+        b.setTypeface(Retro.HEAD);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setBackground(rounded(bg, 10));
+        b.setMinHeight(dp(52));
+        return b;
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    private void bg(final Runnable r) {
+        new Thread(new Runnable() {
+            public void run() {
+                try { r.run(); }
+                catch (Exception e) { Logg.log("bg error: " + e); }
+            }
+        }).start();
+    }
+
+    private void ui(Runnable r) { runOnUiThread(r); }
+
+    // ---------- calendar data ----------
+
+    private void loadCached() {
+        String wx = prefs.getString("wx_cache", "");
+        if (wx.length() > 0) {
+            try { weather = new JSONObject(wx); } catch (Exception ignored) {}
+        }
+        sportsNext = prefs.getString("sports_next", "");
+        sportsLast = prefs.getString("sports_last", "");
+        sportsRecord = prefs.getString("sports_record", "");
+        if (!hasCalUrls()) events = demoEvents();
+    }
+
+    private boolean hasCalUrls() {
+        for (int i = 0; i < 3; i++)
+            if (prefs.getString("ical_url_" + i, "").trim().length() > 0) return true;
+        return false;
+    }
+
+    private void refreshCalendar(final boolean manual) {
+        if (fetchingCal) return;
+        if (!hasCalUrls()) {
+            events = demoEvents();
+            eventsDemo = true;
+            if (tab == TAB_CAL || tab == TAB_FUTSAL) render();
+            return;
+        }
+        fetchingCal = true;
+        bg(new Runnable() {
+            public void run() {
+                long now = System.currentTimeMillis();
+                long winStart = startOfDay(now) - 86400000L;
+                long winEnd = now + 60L * 86400000L;
+                List<ICal.Event> all = new ArrayList<ICal.Event>();
+                boolean anyOk = false, anyFail = false;
+                for (int i = 0; i < 3; i++) {
+                    String url = prefs.getString("ical_url_" + i, "").trim();
+                    if (url.length() == 0) continue;
+                    String label = prefs.getString("ical_label_" + i, "Calendar " + (i + 1));
+                    try {
+                        Http.Resp r = Http.get(url, null);
+                        if (r.code != 200) throw new Exception("HTTP " + r.code);
+                        List<ICal.Event> ev = ICal.parse(r.body, label,
+                                CAL_COLORS[i], winStart, winEnd);
+                        Logg.log("iCal " + label + ": " + ev.size() + " events");
+                        all.addAll(ev);
+                        anyOk = true;
+                    } catch (Exception e) {
+                        anyFail = true;
+                        Logg.log("iCal fetch failed (" + label + "): " + e.getMessage());
+                    }
+                }
+                Collections.sort(all, new Comparator<ICal.Event>() {
+                    public int compare(ICal.Event a, ICal.Event b) {
+                        return a.startMs < b.startMs ? -1 : (a.startMs > b.startMs ? 1 : 0);
+                    }
+                });
+                final List<ICal.Event> result = all;
+                final boolean ok = anyOk, fail = anyFail;
+                ui(new Runnable() {
+                    public void run() {
+                        fetchingCal = false;
+                        if (ok) {
+                            events = result;
+                            eventsDemo = false;
+                            eventsStale = fail;
+                            lastCalFetch = System.currentTimeMillis();
+                        } else {
+                            eventsStale = true; // keep last good data on screen
+                            if (manual) toast("Calendar refresh failed — showing last good data");
+                        }
+                        if (tab == TAB_CAL || tab == TAB_FUTSAL) render();
+                        else updateStatus();
+                    }
+                });
+            }
+        });
+    }
+
+    private List<ICal.Event> demoEvents() {
+        List<ICal.Event> out = new ArrayList<ICal.Event>();
+        long today = startOfDay(System.currentTimeMillis());
+        out.add(demo("Demo: Futsal practice", "Community Gym",
+                today + 19 * 3600000L + 1800000L, 90, 1));
+        out.add(demo("Demo: Family dinner at home", "", today + 18 * 3600000L, 60, 0));
+        out.add(demo("Demo: Dragons Futsal game vs Landsharks U12",
+                "All American FH, Court 1", today + 86400000L + 12 * 3600000L, 60, 1));
+        out.add(demo("Demo: Work shift", "Work",
+                today + 86400000L + 16 * 3600000L, 240, 2));
+        out.add(demo("Demo: Trash night", "", today + 2 * 86400000L + 20 * 3600000L, 30, 0));
+        Collections.sort(out, new Comparator<ICal.Event>() {
+            public int compare(ICal.Event a, ICal.Event b) {
+                return a.startMs < b.startMs ? -1 : 1;
+            }
+        });
+        return out;
+    }
+
+    private ICal.Event demo(String title, String loc, long start, int mins, int calIdx) {
+        ICal.Event e = new ICal.Event();
+        e.title = title; e.location = loc; e.startMs = start;
+        e.endMs = start + mins * 60000L;
+        e.calendarLabel = "Demo";
+        e.color = CAL_COLORS[calIdx];
+        return e;
+    }
+
+    private long startOfDay(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    private String timeRange(ICal.Event e) {
+        if (e.allDay) return "All day";
+        SimpleDateFormat f = new SimpleDateFormat("h:mm a", Locale.US);
+        return f.format(new Date(e.startMs)) + " – " + f.format(new Date(e.endMs));
+    }
+
+    private View eventRow(ICal.Event e, boolean big) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(this);
+        dot.setBackground(rounded(e.color, 6));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(12), dp(big ? 44 : 34));
+        dlp.setMargins(0, dp(4), dp(12), dp(4));
+        row.addView(dot, dlp);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(text(e.title, big ? 24 : 20, Retro.CHOC, true));
+        String sub = timeRange(e);
+        if (e.location.length() > 0) sub += "  •  " + e.location;
+        col.addView(text(sub, big ? 17 : 15, Retro.FADED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
+    }
+
+    private void renderCalendar(LinearLayout page) {
+        long today = startOfDay(System.currentTimeMillis());
+        LinearLayout todayCard = card();
+        todayCard.addView(text("TODAY", 20, Retro.BURNT_ORANGE, true));
+        boolean any = false;
+        for (ICal.Event e : events) {
+            if (e.startMs < today + 86400000L && e.endMs > today) {
+                todayCard.addView(eventRow(e, true));
+                any = true;
+            }
+        }
+        if (!any) todayCard.addView(text("Nothing on the calendar today. 🎉",
+                22, Retro.CHOC, false));
+        page.addView(todayCard);
+
+        page.addView(text("NEXT 7 DAYS", 20, Retro.BURNT_ORANGE, true));
+        SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
+        long lastDay = -1;
+        LinearLayout dayCard = null;
+        any = false;
+        for (ICal.Event e : events) {
+            long d = startOfDay(e.startMs);
+            if (d <= today || d > today + 7 * 86400000L) continue;
+            if (d != lastDay) {
+                dayCard = card();
+                dayCard.addView(text(dayFmt.format(new Date(d)).toUpperCase(Locale.US),
+                        17, Retro.AVOCADO_DEEP, true));
+                page.addView(dayCard);
+                lastDay = d;
+            }
+            dayCard.addView(eventRow(e, false));
+            any = true;
+        }
+        if (!any) page.addView(text("Nothing scheduled in the next 7 days.",
+                19, Retro.FADED, false));
+
+        Button refresh = bigButton("↻  Refresh calendar", Retro.AVOCADO);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { refreshCalendar(true); toast("Refreshing…"); }
+        });
+        page.addView(refresh);
+    }
+
+    private List<ICal.Event> futsalEvents() {
+        String kw = prefs.getString("futsal_keywords", "futsal, dragons, soccer");
+        List<String> keys = new ArrayList<String>();
+        for (String k : kw.split(",")) {
+            k = k.trim().toLowerCase(Locale.US);
+            if (k.length() > 0) keys.add(k);
+        }
+        List<ICal.Event> out = new ArrayList<ICal.Event>();
+        long now = System.currentTimeMillis() - 3600000L;
+        for (ICal.Event e : events) {
+            if (e.endMs < now) continue;
+            String hay = (e.title + " " + e.location).toLowerCase(Locale.US);
+            for (String k : keys) if (hay.contains(k)) { out.add(e); break; }
+        }
+        return out;
+    }
+
+    private void renderFutsal(LinearLayout page) {
+        List<ICal.Event> fut = futsalEvents();
+        if (fut.isEmpty()) {
+            LinearLayout c = card();
+            c.addView(text("No upcoming futsal/soccer events found.", 22, Retro.CHOC, true));
+            c.addView(text("Keywords (⚙ Settings): "
+                    + prefs.getString("futsal_keywords", "futsal, dragons, soccer"),
+                    16, Retro.FADED, false));
+            page.addView(c);
+            return;
+        }
+        ICal.Event next = fut.get(0);
+        LinearLayout hero = card();
+        hero.setBackground(rounded(Retro.AVOCADO_DEEP, 12));
+        hero.addView(text("NEXT UP", 18, Retro.HARVEST_GOLD, true));
+        TextView t = text(next.title, 30, Color.WHITE, true);
+        hero.addView(t);
+        String when = new SimpleDateFormat("EEEE MMM d, h:mm a", Locale.US)
+                .format(new Date(next.startMs));
+        hero.addView(text(when, 21, Retro.CREAM, false));
+        if (next.location.length() > 0)
+            hero.addView(text("📍 " + next.location, 19, Retro.CREAM, false));
+        hero.addView(text(countdown(next.startMs), 24, Retro.HARVEST_GOLD, true));
+        page.addView(hero);
+
+        page.addView(text("UPCOMING", 20, Retro.BURNT_ORANGE, true));
+        SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
+        LinearLayout c = card();
+        for (ICal.Event e : fut) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+            TextView d = text(dayFmt.format(new Date(e.startMs)), 18, Retro.AVOCADO_DEEP, true);
+            row.addView(d, new LinearLayout.LayoutParams(dp(120), -2));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(text(e.title, 20, Retro.CHOC, true));
+            String sub = timeRange(e);
+            if (e.location.length() > 0) sub += "  •  " + e.location;
+            col.addView(text(sub, 15, Retro.FADED, false));
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            c.addView(row);
+        }
+        page.addView(c);
+        page.addView(text("Kit reminder: flat shoes, shin guards, named water bottle.",
+                16, Retro.FADED, false));
+    }
+
+    private String countdown(long startMs) {
+        long diff = startMs - System.currentTimeMillis();
+        if (diff <= 0) return "Happening now / just started";
+        long mins = diff / 60000L;
+        long days = mins / 1440, hrs = (mins % 1440) / 60, m = mins % 60;
+        if (days > 0) return "in " + days + "d " + hrs + "h";
+        if (hrs > 0) return "in " + hrs + "h " + m + "m";
+        return "in " + m + " min — time to leave soon!";
+    }
+
+    // ---------- dinner ----------
+
+    private String[] dinnerLocal() {
+        String[] d = new String[7];
+        for (int i = 0; i < 7; i++) d[i] = prefs.getString("dinner_" + i, "");
+        return d;
+    }
+
+    private void renderDinner(LinearLayout page) {
+        page.addView(text("WEEKLY DINNER MENU", 22, Retro.BURNT_ORANGE, true));
+        page.addView(text(GoogleSheets.connected(this)
+                ? "Synced with the shared Google Sheet (Dinner tab). Tap a day to edit."
+                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap a day to edit.",
+                15, Retro.FADED, false));
+        String[] dinner = dinnerLocal();
+        int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7; // Mon=0
+        LinearLayout row1 = new LinearLayout(this);
+        LinearLayout row2 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 7; i++) {
+            final int idx = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setBackground(rounded(i == todayIdx ? Retro.HARVEST_GOLD : Retro.CARD, 12));
+            cell.setPadding(dp(12), dp(10), dp(12), dp(10));
+            cell.setMinimumHeight(dp(150));
+            cell.addView(text(DAYS_FULL[i].toUpperCase(Locale.US)
+                    + (i == todayIdx ? "  • TODAY" : ""), 16,
+                    i == todayIdx ? Retro.CHOC : Retro.AVOCADO_DEEP, true));
+            cell.addView(text(dinner[i].length() > 0 ? dinner[i] : "— tap to plan —",
+                    21, Retro.CHOC, dinner[i].length() > 0));
+            cell.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { editDinner(idx); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            (i < 4 ? row1 : row2).addView(cell, lp);
+        }
+        // pad row2 so cells match row1 widths
+        View spacer = new View(this);
+        row2.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        page.addView(row1);
+        page.addView(row2);
+    }
+
+    private void editDinner(final int idx) {
+        final EditText input = new EditText(this);
+        input.setText(dinnerLocal()[idx]);
+        input.setHint("e.g. Tacos + Spanish rice");
+        input.setTextSize(20);
+        new AlertDialog.Builder(this)
+                .setTitle(DAYS_FULL[idx] + " dinner")
+                .setView(input)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        String val = input.getText().toString().trim();
+                        prefs.edit().putString("dinner_" + idx, val).apply();
+                        render();
+                        pushDinner(idx, val);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void pullDinner() {
+        if (!GoogleSheets.connected(this)) return;
+        lastSheetPoll = System.currentTimeMillis();
+        bg(new Runnable() {
+            public void run() {
+                try {
+                    GoogleSheets.ensureSetup(MainActivity.this);
+                    String[] dinner = GoogleSheets.readDinner(MainActivity.this);
+                    SharedPreferences.Editor ed = prefs.edit();
+                    boolean changed = false;
+                    for (int i = 0; i < 7; i++) {
+                        if (!dinner[i].equals(prefs.getString("dinner_" + i, ""))) {
+                            ed.putString("dinner_" + i, dinner[i]);
+                            changed = true;
+                        }
+                    }
+                    ed.apply();
+                    if (changed) ui(new Runnable() {
+                        public void run() { if (tab == TAB_DINNER) render(); }
+                    });
+                } catch (Exception e) {
+                    Logg.log("dinner pull failed: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void pushDinner(final int idx, final String val) {
+        if (!GoogleSheets.connected(this)) return;
+        bg(new Runnable() {
+            public void run() {
+                try {
+                    GoogleSheets.ensureSetup(MainActivity.this);
+                    GoogleSheets.writeDinner(MainActivity.this, idx, val);
+                } catch (Exception e) {
+                    Logg.log("dinner push failed: " + e.getMessage());
+                    ui(new Runnable() { public void run() {
+                        toast("Dinner saved locally; Sheet sync failed"); } });
+                }
+            }
+        });
+    }
+
+    // ---------- shopping ----------
+
+    private List<GoogleSheets.Item> localShop() {
+        List<GoogleSheets.Item> out = new ArrayList<GoogleSheets.Item>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("shop_local", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                GoogleSheets.Item it = new GoogleSheets.Item();
+                it.row = 0;
+                it.title = o.optString("t");
+                it.done = o.optBoolean("d");
+                out.add(it);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void saveLocalShop(List<GoogleSheets.Item> items) {
+        try {
+            JSONArray a = new JSONArray();
+            for (GoogleSheets.Item it : items) {
+                JSONObject o = new JSONObject();
+                o.put("t", it.title);
+                o.put("d", it.done);
+                a.put(o);
+            }
+            prefs.edit().putString("shop_local", a.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private void refreshShopping() {
+        if (!GoogleSheets.connected(this)) {
+            shopItems = localShop();
+            shopLoaded = true;
+            return;
+        }
+        lastSheetPoll = System.currentTimeMillis();
+        bg(new Runnable() {
+            public void run() {
+                try {
+                    GoogleSheets.ensureSetup(MainActivity.this);
+                    final List<GoogleSheets.Item> items =
+                            GoogleSheets.readShopping(MainActivity.this);
+                    ui(new Runnable() { public void run() {
+                        shopItems = items;
+                        shopLoaded = true;
+                        shopStale = false;
+                        saveLocalShop(items); // cache for offline/stale display
+                        if (tab == TAB_SHOP) render();
+                    } });
+                } catch (Exception e) {
+                    Logg.log("shopping pull failed: " + e.getMessage());
+                    ui(new Runnable() { public void run() {
+                        shopStale = true;
+                        if (!shopLoaded) { shopItems = localShop(); shopLoaded = true; }
+                        toast("Shopping sync failed — showing cached list");
+                        if (tab == TAB_SHOP) render();
+                    } });
+                }
+            }
+        });
+    }
+
+    private void renderShopping(LinearLayout page) {
+        boolean connected = GoogleSheets.connected(this);
+        page.addView(text("SHOPPING LIST", 22, Retro.BURNT_ORANGE, true));
+        if (!connected) {
+            LinearLayout banner = card();
+            banner.setBackground(rounded(Retro.HARVEST_GOLD, 12));
+            banner.addView(text("⚠ Local-only list — not synced. Connect the shared "
+                    + "Google Sheet in ⚙ Settings so you and your household edit the same list.",
+                    16, Retro.CHOC, false));
+            page.addView(banner);
+        }
+        if (connected && shopStale) {
+            LinearLayout stale = card();
+            stale.setBackground(rounded(Retro.HARVEST_GOLD, 12));
+            stale.addView(text("⚠ Couldn't reach the Sheet — showing cached list.",
+                    16, Retro.CHOC, false));
+            page.addView(stale);
+        }
+        // add row
+        LinearLayout addRow = new LinearLayout(this);
+        addRow.setOrientation(LinearLayout.HORIZONTAL);
+        final EditText input = new EditText(this);
+        input.setHint("Add item…");
+        input.setTextSize(20);
+        input.setBackground(rounded(Retro.CARD, 10));
+        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+        addRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button add = bigButton("ADD", Retro.AVOCADO);
+        add.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String val = input.getText().toString().trim();
+                if (val.length() == 0) return;
+                input.setText("");
+                addShopItem(val);
+            }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(120), -2);
+        alp.setMargins(dp(8), 0, 0, 0);
+        addRow.addView(add, alp);
+        page.addView(addRow);
+
+        LinearLayout listCard = card();
+        if (!shopLoaded && connected)
+            listCard.addView(text("Loading…", 19, Retro.FADED, false));
+        else if (shopItems.isEmpty())
+            listCard.addView(text("List is empty. 🎉", 20, Retro.CHOC, false));
+        for (final GoogleSheets.Item it : shopItems) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(6), dp(10), dp(6), dp(10));
+            TextView box = text(it.done ? "☑" : "☐", 30,
+                    it.done ? Retro.AVOCADO : Retro.CHOC, false);
+            row.addView(box, new LinearLayout.LayoutParams(dp(52), -2));
+            TextView label = text(it.title
+                    + (it.addedBy.length() > 0 ? "  (" + it.addedBy + ")" : ""),
+                    22, it.done ? Retro.FADED : Retro.CHOC, false);
+            if (it.done) label.setPaintFlags(label.getPaintFlags()
+                    | Paint.STRIKE_THRU_TEXT_FLAG);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { toggleShopItem(it); }
+            });
+            listCard.addView(row);
+        }
+        page.addView(listCard);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        Button clear = bigButton("Clear checked", Retro.BURNT_ORANGE);
+        clear.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { clearShop(); }
+        });
+        btns.addView(clear, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button refresh = bigButton("↻ Refresh", Retro.AVOCADO);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { refreshShopping(); toast("Refreshing…"); }
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        rlp.setMargins(dp(8), 0, 0, 0);
+        btns.addView(refresh, rlp);
+        page.addView(btns);
+    }
+
+    private void addShopItem(final String val) {
+        if (!GoogleSheets.connected(this)) {
+            GoogleSheets.Item it = new GoogleSheets.Item();
+            it.title = val;
+            shopItems.add(it);
+            saveLocalShop(shopItems);
+            render();
+            return;
+        }
+        bg(new Runnable() { public void run() {
+            try {
+                GoogleSheets.ensureSetup(MainActivity.this);
+                GoogleSheets.addShopping(MainActivity.this, val, "Fridge");
+                refreshShopping();
+            } catch (Exception e) {
+                Logg.log("shop add failed: " + e.getMessage());
+                ui(new Runnable() { public void run() { toast("Add failed: " + e.getMessage()); } });
+            }
+        } });
+    }
+
+    private void toggleShopItem(final GoogleSheets.Item it) {
+        it.done = !it.done;
+        render(); // instant feedback
+        if (!GoogleSheets.connected(this)) { saveLocalShop(shopItems); return; }
+        bg(new Runnable() { public void run() {
+            try {
+                GoogleSheets.setShoppingDone(MainActivity.this, it);
+            } catch (Exception e) {
+                Logg.log("shop toggle failed: " + e.getMessage());
+                refreshShopping();
+            }
+        } });
+    }
+
+    private void clearShop() {
+        if (!GoogleSheets.connected(this)) {
+            List<GoogleSheets.Item> keep = new ArrayList<GoogleSheets.Item>();
+            for (GoogleSheets.Item it : shopItems) if (!it.done) keep.add(it);
+            shopItems = keep;
+            saveLocalShop(shopItems);
+            render();
+            return;
+        }
+        bg(new Runnable() { public void run() {
+            try {
+                GoogleSheets.clearCompletedShopping(MainActivity.this);
+                refreshShopping();
+            } catch (Exception e) {
+                Logg.log("shop clear failed: " + e.getMessage());
+            }
+        } });
+    }
+
+    // ---------- weather + sports ----------
+
+    private void refreshWeatherSports(final boolean manual) {
+        bg(new Runnable() { public void run() {
+            boolean any = false;
+            try {
+                String lat = prefs.getString("lat", "40.56");
+                String lon = prefs.getString("lon", "-79.76");
+                String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
+                        + "&longitude=" + lon
+                        + "&current=temperature_2m,weather_code,wind_speed_10m"
+                        + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                        + "&temperature_unit=fahrenheit&wind_speed_unit=mph"
+                        + "&timezone=auto&forecast_days=5";
+                Http.Resp r = Http.get(url, null);
+                if (r.code == 200) {
+                    JSONObject j = new JSONObject(r.body);
+                    if (!j.optBoolean("error")) {
+                        weather = j;
+                        prefs.edit().putString("wx_cache", r.body).apply();
+                        any = true;
+                    } else Logg.log("weather API error: " + j.optString("reason"));
+                } else Logg.log("weather HTTP " + r.code);
+            } catch (Exception e) {
+                Logg.log("weather failed: " + e.getMessage());
+            }
+            try {
+                fetchSteelers();
+                any = true;
+            } catch (Exception e) {
+                Logg.log("sports failed: " + e.getMessage());
+            }
+            if (any) lastWxFetch = System.currentTimeMillis();
+            final boolean anyF = any;
+            ui(new Runnable() { public void run() {
+                if (tab == TAB_WX) render();
+                if (manual) toast(anyF ? "Updated" : "Update failed — showing last data");
+            } });
+        } });
+    }
+
+    private void fetchSteelers() throws Exception {
+        Http.Resp r = Http.get(
+                "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/pit/schedule",
+                null);
+        if (r.code != 200) throw new Exception("ESPN HTTP " + r.code);
+        JSONObject j = new JSONObject(r.body);
+        JSONObject team = j.optJSONObject("team");
+        if (team != null) sportsRecord = team.optString("recordSummary", "");
+        JSONArray evs = j.optJSONArray("events");
+        if (evs == null) return;
+        long now = System.currentTimeMillis();
+        String next = "", last = "";
+        SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", Locale.US);
+        iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        SimpleDateFormat show = new SimpleDateFormat("EEE MMM d, h:mm a", Locale.US);
+        for (int i = 0; i < evs.length(); i++) {
+            JSONObject ev = evs.getJSONObject(i);
+            long t;
+            try { t = iso.parse(ev.optString("date")).getTime(); }
+            catch (Exception e) { continue; }
+            String name = ev.optString("name");
+            String score = "";
+            JSONArray comps = ev.optJSONArray("competitions");
+            if (comps != null && comps.length() > 0) {
+                JSONArray competitors = comps.getJSONObject(0).optJSONArray("competitors");
+                if (competitors != null && competitors.length() == 2) {
+                    String a = competitors.getJSONObject(0).optJSONObject("team") != null
+                            ? competitors.getJSONObject(0).getJSONObject("team")
+                                    .optString("abbreviation") : "?";
+                    String b = competitors.getJSONObject(1).optJSONObject("team") != null
+                            ? competitors.getJSONObject(1).getJSONObject("team")
+                                    .optString("abbreviation") : "?";
+                    String sa = competitors.getJSONObject(0).optString("score", "");
+                    String sb = competitors.getJSONObject(1).optString("score", "");
+                    if (sa.length() > 0 && sb.length() > 0)
+                        score = "  (" + a + " " + sa + " – " + b + " " + sb + ")";
+                }
+            }
+            if (t > now && next.length() == 0)
+                next = name + "\n" + show.format(new Date(t));
+            if (t <= now) last = name + score + "\n" + show.format(new Date(t));
+        }
+        if (next.length() > 0) sportsNext = next;
+        if (last.length() > 0) sportsLast = last;
+        prefs.edit().putString("sports_next", sportsNext)
+                .putString("sports_last", sportsLast)
+                .putString("sports_record", sportsRecord).apply();
+    }
+
+    private String wxDesc(int code) {
+        if (code == 0) return "☀ Clear";
+        if (code <= 2) return "🌤 Partly cloudy";
+        if (code == 3) return "☁ Overcast";
+        if (code == 45 || code == 48) return "🌫 Fog";
+        if (code >= 51 && code <= 57) return "🌦 Drizzle";
+        if (code >= 61 && code <= 67) return "🌧 Rain";
+        if (code >= 71 && code <= 77) return "❄ Snow";
+        if (code >= 80 && code <= 82) return "🌦 Showers";
+        if (code == 85 || code == 86) return "🌨 Snow showers";
+        if (code >= 95) return "⛈ Thunderstorms";
+        return "—";
+    }
+
+    private void renderWeather(LinearLayout page) {
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout wxCol = new LinearLayout(this);
+        wxCol.setOrientation(LinearLayout.VERTICAL);
+        wxCol.addView(text("WEATHER", 20, Retro.BURNT_ORANGE, true));
+        LinearLayout wxCard = card();
+        if (weather == null) {
+            wxCard.addView(text("Weather unavailable right now.", 20, Retro.CHOC, false));
+            wxCard.addView(text("Check Wi-Fi, then tap Refresh.", 16, Retro.FADED, false));
+        } else {
+            try {
+                JSONObject cur = weather.getJSONObject("current");
+                JSONObject daily = weather.getJSONObject("daily");
+                double temp = cur.getDouble("temperature_2m");
+                int code = cur.optInt("weather_code", -1);
+                wxCard.addView(text(Math.round(temp) + "°F", 64, Retro.CHOC, true));
+                wxCard.addView(text(wxDesc(code) + "   •   Wind "
+                        + Math.round(cur.optDouble("wind_speed_10m", 0)) + " mph",
+                        20, Retro.CHOC, false));
+                JSONArray hi = daily.getJSONArray("temperature_2m_max");
+                JSONArray lo = daily.getJSONArray("temperature_2m_min");
+                JSONArray codes = daily.getJSONArray("weather_code");
+                JSONArray times = daily.getJSONArray("time");
+                wxCard.addView(text("Today: H " + Math.round(hi.getDouble(0))
+                        + "°  L " + Math.round(lo.getDouble(0)) + "°",
+                        19, Retro.AVOCADO_DEEP, true));
+                SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                SimpleDateFormat out = new SimpleDateFormat("EEE", Locale.US);
+                for (int i = 1; i < Math.min(5, times.length()); i++) {
+                    String day = out.format(in.parse(times.getString(i)));
+                    wxCard.addView(text(day + "   " + wxDesc(codes.optInt(i, -1))
+                            + "   H " + Math.round(hi.getDouble(i))
+                            + "°  L " + Math.round(lo.getDouble(i)) + "°",
+                            19, Retro.CHOC, false));
+                }
+            } catch (Exception e) {
+                wxCard.addView(text("Weather data unreadable.", 19, Retro.DEEP_RED, false));
+                Logg.log("wx render: " + e.getMessage());
+            }
+        }
+        wxCol.addView(wxCard);
+        cols.addView(wxCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout spCol = new LinearLayout(this);
+        spCol.setOrientation(LinearLayout.VERTICAL);
+        spCol.setPadding(dp(14), 0, 0, 0);
+        spCol.addView(text("STEELERS" + (sportsRecord.length() > 0
+                ? "  (" + sportsRecord + ")" : ""), 20, Retro.BURNT_ORANGE, true));
+        LinearLayout spCard = card();
+        spCard.setBackground(rounded(Retro.PANEL_DARK, 12));
+        spCard.addView(text("NEXT GAME", 16, Retro.HARVEST_GOLD, true));
+        spCard.addView(text(sportsNext.length() > 0 ? sportsNext : "Unavailable",
+                22, Color.WHITE, true));
+        spCard.addView(text("LAST GAME", 16, Retro.HARVEST_GOLD, true));
+        spCard.addView(text(sportsLast.length() > 0 ? sportsLast : "Unavailable",
+                20, Retro.CREAM, false));
+        spCol.addView(spCard);
+        cols.addView(spCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        page.addView(cols);
+
+        Button refresh = bigButton("↻  Refresh weather + sports", Retro.AVOCADO);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { refreshWeatherSports(true); }
+        });
+        page.addView(refresh);
+    }
+
+    // ---------- settings ----------
+
+    private EditText field(LinearLayout parent, String label, String value,
+                           String hint, boolean password) {
+        parent.addView(text(label, 16, Retro.AVOCADO_DEEP, true));
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setHint(hint);
+        e.setTextSize(17);
+        e.setSingleLine(true);
+        e.setBackground(rounded(Retro.CARD, 8));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        if (password) e.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(2), 0, dp(10));
+        parent.addView(e, lp);
+        return e;
+    }
+
+    private void renderSettings(LinearLayout page) {
+        page.addView(text("SETTINGS", 22, Retro.BURNT_ORANGE, true));
+
+        LinearLayout cal = card();
+        cal.addView(text("CALENDARS (secret iCal URLs)", 18, Retro.CHOC, true));
+        cal.addView(text("Google Calendar on a computer → ⚙ Settings → your calendar → "
+                + "“Integrate calendar” → copy “Secret address in iCal format”. "
+                + "Treat it like a password. Up to 3 calendars.", 14, Retro.FADED, false));
+        final EditText[] urlF = new EditText[3];
+        final EditText[] labelF = new EditText[3];
+        for (int i = 0; i < 3; i++) {
+            labelF[i] = field(cal, "Calendar " + (i + 1) + " label",
+                    prefs.getString("ical_label_" + i, i == 0 ? "Family" : ""),
+                    "e.g. Family / Work / Futsal", false);
+            urlF[i] = field(cal, "Calendar " + (i + 1) + " secret iCal URL",
+                    prefs.getString("ical_url_" + i, ""), "https://calendar.google.com/calendar/ical/…", false);
+        }
+        final EditText kwF = field(cal, "Futsal/soccer keywords (comma separated)",
+                prefs.getString("futsal_keywords", "futsal, dragons, soccer"),
+                "futsal, dragons, soccer", false);
+        page.addView(cal);
+
+        LinearLayout loc = card();
+        loc.addView(text("WEATHER LOCATION", 18, Retro.CHOC, true));
+        final EditText latF = field(loc, "Latitude", prefs.getString("lat", "40.56"),
+                "40.56", false);
+        final EditText lonF = field(loc, "Longitude", prefs.getString("lon", "-79.76"),
+                "-79.76", false);
+        page.addView(loc);
+
+        LinearLayout disp = card();
+        disp.addView(text("DISPLAY", 18, Retro.CHOC, true));
+        final CheckBox keepOn = new CheckBox(this);
+        keepOn.setText("Keep screen on while Fridge Hub is open");
+        keepOn.setTextSize(17);
+        keepOn.setChecked(prefs.getBoolean("keep_on", true));
+        disp.addView(keepOn);
+        final CheckBox dim = new CheckBox(this);
+        dim.setText("Night dim (10 PM – 6 AM)");
+        dim.setTextSize(17);
+        dim.setChecked(prefs.getBoolean("night_dim", true));
+        disp.addView(dim);
+        page.addView(disp);
+
+        Button save = bigButton("SAVE SETTINGS", Retro.BURNT_ORANGE);
+        save.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                SharedPreferences.Editor ed = prefs.edit();
+                for (int i = 0; i < 3; i++) {
+                    ed.putString("ical_url_" + i, urlF[i].getText().toString().trim());
+                    ed.putString("ical_label_" + i, labelF[i].getText().toString().trim());
+                }
+                ed.putString("futsal_keywords", kwF.getText().toString().trim());
+                ed.putString("lat", latF.getText().toString().trim());
+                ed.putString("lon", lonF.getText().toString().trim());
+                ed.putBoolean("keep_on", keepOn.isChecked());
+                ed.putBoolean("night_dim", dim.isChecked());
+                ed.apply();
+                applyKeepOn();
+                applyDim();
+                toast("Saved — refreshing");
+                lastCalFetch = 0;
+                refreshCalendar(true);
+                refreshWeatherSports(false);
+            }
+        });
+        page.addView(save);
+
+        // Shared Sheet via Apps Script web app (Shopping + Dinner)
+        LinearLayout gt = card();
+        gt.addView(text("SHARED GOOGLE SHEET (Shopping + Dinner sync)", 18, Retro.CHOC, true));
+        gt.addView(text("One-time setup (full steps in SETUP.txt): 1) Create a Google "
+                + "Sheet and Share it with your household as Editor. 2) In the sheet: Extensions → "
+                + "Apps Script, paste Code.gs, set TOKEN to your secret word. 3) Deploy → "
+                + "New deployment → Web app, Execute as Me, Who has access: Anyone → copy "
+                + "the /exec URL. 4) Paste that URL + the same token below → CONNECT. "
+                + "No Google sign-in on the tablet, nothing expires. The script creates "
+                + "“Shopping” and “Dinner” tabs if they're missing.",
+                14, Retro.FADED, false));
+        final EditText scriptUrlF = field(gt, "Web App URL (ends in /exec)",
+                prefs.getString("script_url", ""),
+                "https://script.google.com/macros/s/…/exec", false);
+        final EditText tokF = field(gt, "Token (same secret word as in Code.gs)",
+                prefs.getString("script_token", ""), "your secret word", true);
+        if (syncStatus.length() > 0)
+            gt.addView(text(syncStatus, 20, Retro.CHOC, true));
+        gt.addView(text(GoogleSheets.connected(this)
+                ? "Status: CONNECTED ✓ (shopping + dinner syncing)"
+                : "Status: not connected", 17,
+                GoogleSheets.connected(this) ? Retro.AVOCADO_DEEP : Retro.FADED, true));
+        LinearLayout gtBtns = new LinearLayout(this);
+        gtBtns.setOrientation(LinearLayout.HORIZONTAL);
+        Button connect = bigButton("CONNECT", Retro.AVOCADO);
+        connect.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                connectSheet(scriptUrlF.getText().toString(),
+                        tokF.getText().toString());
+            }
+        });
+        gtBtns.addView(connect, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (GoogleSheets.connected(this)
+                || prefs.getString("script_token", "").trim().length() > 0) {
+            Button disc = bigButton("DISCONNECT", Retro.DEEP_RED);
+            disc.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    GoogleSheets.disconnect(MainActivity.this);
+                    syncStatus = "";
+                    render();
+                    toast("Disconnected — token forgotten");
+                }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, -2, 1f);
+            dlp.setMargins(dp(8), 0, 0, 0);
+            gtBtns.addView(disc, dlp);
+        }
+        gt.addView(gtBtns);
+        page.addView(gt);
+
+        Button export = bigButton("EXPORT LOG (for debugging)", Retro.PANEL_DARK);
+        export.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_SUBJECT, "Fridge Hub log");
+                i.putExtra(Intent.EXTRA_TEXT, Logg.dump());
+                startActivity(Intent.createChooser(i, "Send log"));
+            }
+        });
+        page.addView(export);
+        page.addView(text("Fridge Hub 1.1 • Fire HD 8 (2017) • Calendar refresh 15 min, "
+                + "weather/sports 30 min.", 14, Retro.FADED, false));
+    }
+
+    /** Save Web App URL + token, then test with a real read before
+     *  calling it connected. Failure leaves sync off and says why. */
+    private void connectSheet(String rawUrl, String rawToken) {
+        final String url;
+        try {
+            url = GoogleSheets.normalizeUrl(rawUrl);
+        } catch (Exception e) {
+            syncStatus = e.getMessage();
+            render();
+            return;
+        }
+        final String token = rawToken.trim();
+        if (token.length() == 0) {
+            syncStatus = "Enter the token — the secret word you set in Code.gs";
+            render();
+            return;
+        }
+        prefs.edit().putString("script_url", url)
+                .putString("script_token", token)
+                .putBoolean("script_ok", false).apply();
+        syncStatus = "Testing connection…";
+        render();
+        bg(new Runnable() { public void run() {
+            try {
+                final int count = GoogleSheets.testConnection(MainActivity.this);
+                prefs.edit().putBoolean("script_ok", true).apply();
+                ui(new Runnable() { public void run() {
+                    syncStatus = "Connected ✓ — sheet reachable, " + count
+                            + (count == 1 ? " shopping item" : " shopping items")
+                            + " synced. Shopping + Dinner tabs are ready.";
+                    toast("Google Sheet connected");
+                    refreshShopping();
+                    pullDinner();
+                    if (tab == TAB_SET) render();
+                    updateStatus();
+                } });
+            } catch (final Exception e) {
+                Logg.log("connect failed: " + e.getMessage());
+                ui(new Runnable() { public void run() {
+                    syncStatus = "Connect failed: " + e.getMessage();
+                    if (tab == TAB_SET) render();
+                    updateStatus();
+                } });
+            }
+        } });
+    }
+}

@@ -1,0 +1,72 @@
+FRIDGE HUB v1.1 - SHOPPING + DINNER SYNC SETUP
+==============================================
+One-time, about 5 minutes, on a computer. No Google Cloud project,
+no sign-in on the tablet, nothing expires or needs reconnecting.
+Your household never does any of this - they just edit the Sheet.
+
+You need two files from Muse: Fridge-Hub.apk (install on the Fire HD 8)
+and Code.gs (its contents get pasted in step 2 below).
+
+STEP 1 - CREATE THE SHEET
+  - Go to sheets.google.com and create a blank spreadsheet
+    (any name, e.g. "Fridge Hub").
+  - Click Share (top right) and add your household as Editor.
+    That is the whole point: you, your household, and the fridge all edit
+    the same shopping list and dinner menu.
+
+STEP 2 - ADD THE SCRIPT
+  - In that sheet: Extensions menu > Apps Script.
+  - Delete whatever sample code is in the editor.
+  - Paste in the ENTIRE contents of Code.gs.
+  - At the top, change this line:
+        var TOKEN = 'CHANGE-ME-to-a-secret-word';
+    Replace the words inside the quotes with your own secret word
+    (one word, no spaces - you will type it once on the tablet).
+    Example:  var TOKEN = 'purple-fridge-42';
+  - Click the save (floppy disk) icon. Name the project anything
+    if it asks, e.g. "Fridge Hub".
+
+STEP 3 - DEPLOY IT AS A WEB APP
+  - Click Deploy (top right) > New deployment.
+  - Click the gear icon next to "Select type" and choose Web app.
+  - Set:  Execute as: Me
+          Who has access: Anyone
+  - Click Deploy. Google will ask you to authorize:
+    pick your account, then if it warns "Google hasn't verified
+    this app", click Advanced > "Go to ... (unsafe)" > Allow.
+    (That warning is normal - it is your own script.)
+  - Copy the Web app URL it shows. It ends in /exec.
+    Keep this URL and your token private - together they are the
+    only key to the lists. Anyone who has both can read and
+    change the shopping list and dinner menu (nothing else).
+
+STEP 4 - CONNECT THE TABLET
+  - Install Fridge-Hub.apk on the Fire HD 8 and open Fridge Hub.
+  - Go to the gear (Settings) tab, "SHARED GOOGLE SHEET" section.
+  - Paste the /exec URL, type the same token from step 2,
+    and tap CONNECT.
+  - It tests the connection right away and tells you plainly:
+    "Connected" with the shopping item count, or what went wrong.
+  - The Shopping and Dinner tabs in the sheet are created
+    automatically on first connect. Anyone with access can type items straight
+    into the Shopping tab from her phone; TRUE (or x, or a ticked
+    checkbox) in column B means done.
+
+IF IT DOESN'T CONNECT
+  - "Bad token" - the token in the app does not match TOKEN in
+    Code.gs. Check spelling/capitalization in both places.
+  - "Got a web page instead of data" - the deployment access is
+    not set to Anyone, or the URL is not the /exec one.
+    Redo step 3 and copy the URL again.
+  - "/dev test URL" - you copied the test URL; use the deployment
+    URL ending in /exec (Deploy > Manage deployments shows it).
+
+LATER, IF YOU EDIT THE SCRIPT
+  Editing Code.gs alone changes nothing live. After any edit:
+  Deploy > Manage deployments > pencil icon > Version: New version
+  > Deploy. That keeps the same /exec URL, so the tablet needs
+  no changes. (Creating a brand-new deployment instead gives a
+  new URL, which you would have to paste into the app again.)
+
+Calendar setup is separate - secret iCal URLs go in the same
+Settings tab; see BUILD_NOTES.md.

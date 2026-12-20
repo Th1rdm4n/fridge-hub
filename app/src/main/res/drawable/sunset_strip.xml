@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sunset stripe band, 24dp tall: gold / orange / red / brown, 6dp each.
+     Draw in a view exactly 24dp high. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#3E2417" />
+        </shape>
+    </item>
+    <item android:bottom="6dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#B33F1F" />
+        </shape>
+    </item>
+    <item android:bottom="12dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#D95D27" />
+        </shape>
+    </item>
+    <item android:bottom="18dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#E3A72F" />
+        </shape>
+    </item>
+</layer-list>
