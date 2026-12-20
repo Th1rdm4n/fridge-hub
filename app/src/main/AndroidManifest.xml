@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.muse.fridgehub"
-    android:versionCode="3"
-    android:versionName="1.1.1">
+    android:versionCode="4"
+    android:versionName="1.1.2">
 
     <!-- Fire HD 8 (2017) is API 22. targetSdk kept low: no runtime-permission
          surprises, no cleartext/traffic policy changes on the old tablet. -->

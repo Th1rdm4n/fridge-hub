@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
         prefs = GoogleSheets.prefs(this);
         Logg.log("Fridge Hub start");
         buildShell();
+        hideSystemBars();
         applyKeepOn();
         applyDim();
         loadCached();
@@ -85,6 +86,30 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         handler.removeCallbacks(tick);
         super.onDestroy();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        hideSystemBars();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    // Kiosk feel: hide system bars (swipe brings them back briefly).
+    // Deliberately NO LAYOUT_HIDE_NAVIGATION / LAYOUT_FULLSCREEN: Fire OS
+    // keeps the nav bar visible despite immersive flags (seen in Dec 19
+    // on-device photos), and laying out behind it clipped the bottom
+    // content row under the bar. Without the LAYOUT_* flags, if the bar
+    // insists on showing, content insets above it instead of clipping.
+    private void hideSystemBars() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     private final Runnable tick = new Runnable() {
@@ -169,14 +194,7 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        // kiosk feel: hide system bars (swipe brings them back briefly)
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        hideSystemBars();
     }
 
     private void showTab(int t) {
@@ -197,7 +215,7 @@ public class MainActivity extends Activity {
         sv.setFillViewport(true);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(4), dp(16), dp(20));
+        page.setPadding(dp(16), dp(4), dp(16), dp(64)); // clear of nav bar
         sv.addView(page, new ScrollView.LayoutParams(-1, -2));
         content.addView(sv);
         try {
@@ -528,25 +546,26 @@ public class MainActivity extends Activity {
         ICal.Event next = fut.get(0);
         LinearLayout hero = card();
         hero.setBackground(rounded(Retro.AVOCADO_DEEP, 12));
-        hero.addView(text("NEXT UP", 18, Retro.HARVEST_GOLD, true));
-        TextView t = text(next.title, 30, Color.WHITE, true);
+        hero.setPadding(dp(16), dp(8), dp(16), dp(8));
+        hero.addView(text("NEXT UP", 16, Retro.HARVEST_GOLD, true));
+        TextView t = text(next.title, 26, Color.WHITE, true);
         hero.addView(t);
         String when = new SimpleDateFormat("EEEE MMM d, h:mm a", Locale.US)
                 .format(new Date(next.startMs));
-        hero.addView(text(when, 21, Retro.CREAM, false));
+        hero.addView(text(when, 19, Retro.CREAM, false));
         if (next.location.length() > 0)
-            hero.addView(text("📍 " + next.location, 19, Retro.CREAM, false));
-        hero.addView(text(countdown(next.startMs), 24, Retro.HARVEST_GOLD, true));
+            hero.addView(text("📍 " + next.location, 17, Retro.CREAM, false));
+        hero.addView(text(countdown(next.startMs), 21, Retro.HARVEST_GOLD, true));
         page.addView(hero);
 
-        page.addView(text("UPCOMING", 20, Retro.BURNT_ORANGE, true));
+        page.addView(text("UPCOMING", 18, Retro.BURNT_ORANGE, true));
         SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
         LinearLayout c = card();
         for (ICal.Event e : fut) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(6), 0, dp(6));
+            row.setPadding(0, dp(4), 0, dp(4));
             TextView d = text(dayFmt.format(new Date(e.startMs)), 18, Retro.AVOCADO_DEEP, true);
             row.addView(d, new LinearLayout.LayoutParams(dp(120), -2));
             LinearLayout col = new LinearLayout(this);

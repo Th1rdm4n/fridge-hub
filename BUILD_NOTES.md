@@ -4,13 +4,26 @@ Kitchen kiosk app for an Amazon Fire HD 8 (2017, 7th Gen, "douglas",
 Fire OS / Android 5.1, API 22, 1280×800 landscape). Tier-1 debloat route
 (Fire Toolbox) — no root/unlock needed; just sideload the APK.
 
-- Package `com.muse.fridgehub`, v1.1.1 (versionCode 3), minSdk 22, targetSdk 22
+- Package `com.muse.fridgehub`, v1.1.2 (versionCode 4), minSdk 22, targetSdk 22
   (kept low on purpose: no runtime-permission or traffic-policy surprises
   on the old tablet).
 - Framework-only Java, programmatic views, no AndroidX, no external libs.
   HTTP via HttpURLConnection, JSON via org.json, iCal parsed by hand.
 - Manual pipeline `./build.sh`: aapt → javac (release 8) → d8 `--min-api 22`
   → zipalign → apksigner (debug keystore). Verified + badging checked.
+- v1.1.2 fix (Dec 19, 2026, from on-device photos — Futsal + Calendar
+  tabs, real calendar and Sheet connected and working): Fire OS keeps
+  the nav bar visible despite immersive flags, and
+  LAYOUT_HIDE_NAVIGATION | LAYOUT_FULLSCREEN made content lay out BEHIND
+  it, clipping the third UPCOMING row at rest. Fix: hideSystemBars()
+  helper (HIDE_NAVIGATION | FULLSCREEN | IMMERSIVE_STICKY |
+  LAYOUT_STABLE, layout-behind flags dropped so content insets above a
+  persistent bar) called from onCreate/onResume/onWindowFocusChanged;
+  page bottom padding dp(20) -> dp(64); Futsal tab compacted modestly
+  (hero title 30->26sp, smaller when/location/countdown, upcoming row
+  padding dp(6)->dp(4)) so hero + 3 rows + kit reminder fit the
+  1280x800 panel without scrolling. On-device visual verification
+  pending.
 - v1.1.1 fix (Dec 19, 2026, from on-device photos): ESPN schedule scores
   can arrive as objects {"value":27,"displayValue":"27"} instead of
   strings; optString() dumped raw JSON into the LAST GAME line.
