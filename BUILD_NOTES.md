@@ -4,13 +4,19 @@ Kitchen kiosk app for an Amazon Fire HD 8 (2017, 7th Gen, "douglas",
 Fire OS / Android 5.1, API 22, 1280×800 landscape). Tier-1 debloat route
 (Fire Toolbox) — no root/unlock needed; just sideload the APK.
 
-- Package `com.muse.fridgehub`, v1.1 (versionCode 2), minSdk 22, targetSdk 22
+- Package `com.muse.fridgehub`, v1.1.1 (versionCode 3), minSdk 22, targetSdk 22
   (kept low on purpose: no runtime-permission or traffic-policy surprises
   on the old tablet).
 - Framework-only Java, programmatic views, no AndroidX, no external libs.
   HTTP via HttpURLConnection, JSON via org.json, iCal parsed by hand.
 - Manual pipeline `./build.sh`: aapt → javac (release 8) → d8 `--min-api 22`
   → zipalign → apksigner (debug keystore). Verified + badging checked.
+- v1.1.1 fix (Dec 19, 2026, from on-device photos): ESPN schedule scores
+  can arrive as objects {"value":27,"displayValue":"27"} instead of
+  strings; optString() dumped raw JSON into the LAST GAME line.
+  scoreText() now extracts displayValue/value and handles both forms.
+  On-device demo verified Dec 19: all 5 tabs render on the Fire HD 8,
+  weather live, next game correct.
 - v1.1 change: Shopping/Dinner sync backend swapped from the v1.0 Google
   sign-in flow (Cloud project + weekly reconnect in Testing mode) to a Google
   Apps Script web app bound to the shared Sheet (`apps-script/Code.gs`).

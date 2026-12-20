@@ -957,8 +957,8 @@ public class MainActivity extends Activity {
                     String b = competitors.getJSONObject(1).optJSONObject("team") != null
                             ? competitors.getJSONObject(1).getJSONObject("team")
                                     .optString("abbreviation") : "?";
-                    String sa = competitors.getJSONObject(0).optString("score", "");
-                    String sb = competitors.getJSONObject(1).optString("score", "");
+                    String sa = scoreText(competitors.getJSONObject(0));
+                    String sb = scoreText(competitors.getJSONObject(1));
                     if (sa.length() > 0 && sb.length() > 0)
                         score = "  (" + a + " " + sa + " – " + b + " " + sb + ")";
                 }
@@ -972,6 +972,29 @@ public class MainActivity extends Activity {
         prefs.edit().putString("sports_next", sportsNext)
                 .putString("sports_last", sportsLast)
                 .putString("sports_record", sportsRecord).apply();
+    }
+
+    // ESPN schedule scores arrive either as a plain string ("27") or as an
+    // object {"value":27,"displayValue":"27"} depending on endpoint/state.
+    // optString() on the object form returns raw JSON — extract properly.
+    private String scoreText(JSONObject competitor) {
+        Object s = competitor.opt("score");
+        if (s == null || s == JSONObject.NULL) return "";
+        if (s instanceof JSONObject) {
+            JSONObject o = (JSONObject) s;
+            String dv = o.optString("displayValue", "");
+            if (dv.length() > 0) return dv;
+            if (o.has("value") && !o.isNull("value")) {
+                double v = o.optDouble("value", Double.NaN);
+                if (!Double.isNaN(v)) {
+                    if (v == Math.floor(v)) return String.valueOf((long) v);
+                    return String.valueOf(v);
+                }
+                return o.optString("value", "");
+            }
+            return "";
+        }
+        return String.valueOf(s).trim();
     }
 
     private String wxDesc(int code) {
