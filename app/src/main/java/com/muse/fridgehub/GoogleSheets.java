@@ -19,7 +19,7 @@ import java.util.List;
  * Sheet layout (tabs/headers created by the script if missing):
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by
  *   "Dinner":   A=day (Mon..Sun), B=menu text   (rows 2-8, Mon first)
- * The sheet is shared with your household as Editor, so every phone + fridge
+ * The sheet is shared with your household as Editor, so both phones + fridge
  * edit the same lists — the thing Google Tasks could not do.
  */
 public final class GoogleSheets {

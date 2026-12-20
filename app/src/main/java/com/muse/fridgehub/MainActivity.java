@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
     private static final String[] TAB_NAMES =
             {"CALENDAR", "FUTSAL", "DINNER", "SHOPPING", "WEATHER + SPORTS", "⚙"};
     private static final int[] CAL_COLORS =
-            {Retro.BURNT_ORANGE, Retro.AVOCADO, Retro.MUSTARD};
+            {Retro.ORANGE, Retro.TEAL, Retro.MUSTARD};
     private static final String[] DAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
     private static final String[] DAYS_FULL =
             {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
@@ -65,6 +65,14 @@ public class MainActivity extends Activity {
     private boolean shopLoaded = false, shopStale = false;
     private long lastSheetPoll = 0;
     private String syncStatus = "";
+    // v2.0 month view state
+    private int calYear, calMonth; // month 0-11
+    private long selectedDayMs = 0;
+    // Ambient Weather station
+    private Ambient.Station station;
+    private long lastAmbientFetch = 0, stationUpdatedMs = 0;
+    private String stationError = "";
+    private double prevPressure = Double.NaN;
 
     // ---------- lifecycle / shell ----------
 
@@ -76,10 +84,15 @@ public class MainActivity extends Activity {
         hideSystemBars();
         applyKeepOn();
         applyDim();
+        Calendar nowCal = Calendar.getInstance();
+        calYear = nowCal.get(Calendar.YEAR);
+        calMonth = nowCal.get(Calendar.MONTH);
+        selectedDayMs = startOfDay(System.currentTimeMillis());
         loadCached();
         showTab(TAB_CAL);
         refreshCalendar(false);
         refreshWeatherSports(false);
+        refreshAmbient(false);
         handler.postDelayed(tick, 30000);
     }
 
@@ -119,6 +132,7 @@ public class MainActivity extends Activity {
             long now = System.currentTimeMillis();
             if (now - lastCalFetch > 15 * 60000L) refreshCalendar(false);
             if (now - lastWxFetch > 30 * 60000L) refreshWeatherSports(false);
+            if (now - lastAmbientFetch > 5 * 60000L) refreshAmbient(false);
             if ((tab == TAB_SHOP || tab == TAB_DINNER)
                     && GoogleSheets.connected(MainActivity.this)
                     && now - lastSheetPoll > 3 * 60000L) {
@@ -135,23 +149,15 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Retro.CREAM_PANEL);
 
-        // sunset strip
-        LinearLayout strip = new LinearLayout(this);
-        strip.setOrientation(LinearLayout.VERTICAL);
-        int[] bands = {Retro.DEEP_RED, Retro.BURNT_ORANGE, Retro.HARVEST_GOLD, Retro.AVOCADO};
-        for (int b : bands) {
-            View v = new View(this);
-            v.setBackgroundColor(b);
-            strip.addView(v, new LinearLayout.LayoutParams(-1, dp(4)));
-        }
-        root.addView(strip);
+        // orange wave accent band (wall-calendar inspiration)
+        root.addView(new WaveView(this), new LinearLayout.LayoutParams(-1, dp(20)));
 
         // header: title | clock/date | status
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(6), dp(16), dp(2));
-        TextView title = text("FRIDGE HUB", 26, Retro.CHOC, true);
+        TextView title = text("FRIDGE HUB", 26, Retro.ORANGE_DARK, true);
         header.addView(title);
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
@@ -201,7 +207,7 @@ public class MainActivity extends Activity {
         tab = t;
         for (int i = 0; i < tabButtons.length; i++) {
             boolean sel = i == t;
-            tabButtons[i].setBackground(rounded(sel ? Retro.BURNT_ORANGE : Retro.CREAM, 10));
+            tabButtons[i].setBackground(rounded(sel ? Retro.ORANGE : Retro.CREAM, 14));
             tabButtons[i].setTextColor(sel ? Color.WHITE : Retro.CHOC);
         }
         if (t == TAB_SHOP) refreshShopping();
@@ -249,6 +255,8 @@ public class MainActivity extends Activity {
         else if (lastCalFetch > 0) sb.append("Calendar updated ")
                 .append(new SimpleDateFormat("h:mm a", Locale.US)
                         .format(new Date(lastCalFetch))).append('\n');
+        if (station != null && station.hasData())
+            sb.append("Backyard ").append(Math.round(station.tempF)).append("°F\n");
         sb.append(GoogleSheets.connected(this) ? "Google Sheet: connected"
                 : "Google Sheet: not connected");
         statusView.setText(sb.toString());
@@ -294,10 +302,22 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private GradientDrawable cardBg() {
+        GradientDrawable g = rounded(Retro.CARD, 16);
+        g.setStroke(dp(1), Retro.LINE_GREY);
+        return g;
+    }
+
+    private GradientDrawable cellBg(int fill, int strokeColor, int strokeDp) {
+        GradientDrawable g = rounded(fill, 10);
+        if (strokeDp > 0) g.setStroke(dp(strokeDp), strokeColor);
+        return g;
+    }
+
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(rounded(Retro.CARD, 12));
+        c.setBackground(cardBg());
         c.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(5), 0, dp(5));
@@ -342,6 +362,17 @@ public class MainActivity extends Activity {
         sportsNext = prefs.getString("sports_next", "");
         sportsLast = prefs.getString("sports_last", "");
         sportsRecord = prefs.getString("sports_record", "");
+        String amb = prefs.getString("ambient_cache", "");
+        if (amb.length() > 0) {
+            try {
+                station = Ambient.parse(amb);
+                stationUpdatedMs = prefs.getLong("ambient_cache_ms", 0);
+            } catch (Exception ignored) {}
+        }
+        String pp = prefs.getString("ambient_prev_pressure", "");
+        if (pp.length() > 0) {
+            try { prevPressure = Double.parseDouble(pp); } catch (Exception ignored) {}
+        }
         if (!hasCalUrls()) events = demoEvents();
     }
 
@@ -363,8 +394,8 @@ public class MainActivity extends Activity {
         bg(new Runnable() {
             public void run() {
                 long now = System.currentTimeMillis();
-                long winStart = startOfDay(now) - 86400000L;
-                long winEnd = now + 60L * 86400000L;
+                long winStart = startOfDay(now) - 45L * 86400000L;
+                long winEnd = now + 120L * 86400000L;
                 List<ICal.Event> all = new ArrayList<ICal.Event>();
                 boolean anyOk = false, anyFail = false;
                 for (int i = 0; i < 3; i++) {
@@ -472,47 +503,218 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    // ---------- v2.0 full-month calendar ----------
+
+    private List<ICal.Event> eventsOnDay(long dayMs) {
+        List<ICal.Event> out = new ArrayList<ICal.Event>();
+        for (ICal.Event e : events)
+            if (e.startMs < dayMs + 86400000L && e.endMs > dayMs) out.add(e);
+        return out;
+    }
+
+    private void shiftCalMonth(int delta) {
+        int[] ym = MonthGrid.shiftMonth(calYear, calMonth, delta);
+        calYear = ym[0]; calMonth = ym[1];
+        render();
+    }
+
+    private Button navButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(17);
+        b.setTypeface(Retro.HEAD);
+        b.setAllCaps(false);
+        b.setTextColor(Retro.ORANGE_DARK);
+        b.setBackground(rounded(Retro.ORANGE_SOFT, 12));
+        b.setMinHeight(dp(48));
+        b.setPadding(dp(14), 0, dp(14), 0);
+        return b;
+    }
+
     private void renderCalendar(LinearLayout page) {
         long today = startOfDay(System.currentTimeMillis());
-        LinearLayout todayCard = card();
-        todayCard.addView(text("TODAY", 20, Retro.BURNT_ORANGE, true));
-        boolean any = false;
-        for (ICal.Event e : events) {
-            if (e.startMs < today + 86400000L && e.endMs > today) {
-                todayCard.addView(eventRow(e, true));
-                any = true;
-            }
-        }
-        if (!any) todayCard.addView(text("Nothing on the calendar today. 🎉",
-                22, Retro.CHOC, false));
-        page.addView(todayCard);
+        if (selectedDayMs == 0) selectedDayMs = today;
+        String[] monthNames = {"January","February","March","April","May","June",
+                "July","August","September","October","November","December"};
 
-        page.addView(text("NEXT 7 DAYS", 20, Retro.BURNT_ORANGE, true));
-        SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
-        long lastDay = -1;
-        LinearLayout dayCard = null;
-        any = false;
-        for (ICal.Event e : events) {
-            long d = startOfDay(e.startMs);
-            if (d <= today || d > today + 7 * 86400000L) continue;
-            if (d != lastDay) {
-                dayCard = card();
-                dayCard.addView(text(dayFmt.format(new Date(d)).toUpperCase(Locale.US),
-                        17, Retro.AVOCADO_DEEP, true));
-                page.addView(dayCard);
-                lastDay = d;
+        // Header band: big month + year, nav, wave underneath
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView monthTitle = text(monthNames[calMonth].toUpperCase(Locale.US), 40,
+                Retro.INK, true);
+        head.addView(monthTitle);
+        TextView yearTitle = text("  " + calYear, 40, Retro.ORANGE, true);
+        head.addView(yearTitle);
+        View spacer = new View(this);
+        head.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        Button prev = navButton("‹ Prev");
+        prev.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { shiftCalMonth(-1); }
+        });
+        head.addView(prev);
+        Button todayBtn = navButton("TODAY");
+        todayBtn.setTextColor(Color.WHITE);
+        todayBtn.setBackground(rounded(Retro.ORANGE, 12));
+        todayBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Calendar c = Calendar.getInstance();
+                calYear = c.get(Calendar.YEAR);
+                calMonth = c.get(Calendar.MONTH);
+                selectedDayMs = startOfDay(System.currentTimeMillis());
+                render();
             }
-            dayCard.addView(eventRow(e, false));
-            any = true;
-        }
-        if (!any) page.addView(text("Nothing scheduled in the next 7 days.",
-                19, Retro.FADED, false));
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.setMargins(dp(8), 0, dp(8), 0);
+        head.addView(todayBtn, tlp);
+        Button next = navButton("Next ›");
+        next.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { shiftCalMonth(1); }
+        });
+        head.addView(next);
+        page.addView(head);
+        page.addView(new WaveView(this), new LinearLayout.LayoutParams(-1, dp(16)));
 
-        Button refresh = bigButton("↻  Refresh calendar", Retro.AVOCADO);
+        // Main row: month grid (left) + selected-day panel (right)
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout gridCol = new LinearLayout(this);
+        gridCol.setOrientation(LinearLayout.VERTICAL);
+
+        String[] dow = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 7; i++) {
+            TextView chip = text(dow[i], 16, Color.WHITE, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(rounded(i == 0 || i == 6 ? Retro.RED : Retro.ORANGE, 8));
+            chip.setPadding(0, dp(5), 0, dp(5));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
+            clp.setMargins(dp(2), dp(2), dp(2), dp(4));
+            chips.addView(chip, clp);
+        }
+        gridCol.addView(chips);
+
+        int heightDp = (int) (getResources().getDisplayMetrics().heightPixels
+                / getResources().getDisplayMetrics().density);
+        int cellH = Math.max(52, Math.min(92, (heightDp - 290) / 6));
+        int maxTitles = cellH >= 84 ? 3 : 2;
+
+        for (int row = 0; row < 6; row++) {
+            LinearLayout week = new LinearLayout(this);
+            week.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 7; col++) {
+                final long dayMs = MonthGrid.cellDayMs(calYear, calMonth, row, col);
+                boolean inMonth = MonthGrid.inMonth(dayMs, calYear, calMonth);
+                boolean isToday = dayMs == today;
+                boolean isSelected = dayMs == selectedDayMs;
+                boolean weekend = col == 0 || col == 6;
+                Calendar dc = Calendar.getInstance();
+                dc.setTimeInMillis(dayMs);
+                int dayNum = dc.get(Calendar.DAY_OF_MONTH);
+
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setPadding(dp(6), dp(3), dp(6), dp(3));
+                int fill = isToday ? Retro.ORANGE
+                        : (inMonth ? Color.WHITE : Retro.CREAM);
+                cell.setBackground(cellBg(fill,
+                        isSelected && !isToday ? Retro.TEAL : Retro.LINE_GREY,
+                        isSelected && !isToday ? 3 : 1));
+                TextView num = text(String.valueOf(dayNum), 19,
+                        isToday ? Color.WHITE
+                                : (!inMonth ? Retro.GREY
+                                : (weekend ? Retro.RED : Retro.INK)), true);
+                cell.addView(num);
+                List<ICal.Event> dayEvents = eventsOnDay(dayMs);
+                int shown = Math.min(maxTitles, dayEvents.size());
+                for (int i = 0; i < shown; i++) {
+                    ICal.Event e = dayEvents.get(i);
+                    TextView et = text("● " + e.title, 11,
+                            isToday ? Color.WHITE : e.color, true);
+                    et.setSingleLine(true);
+                    et.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    cell.addView(et);
+                }
+                if (dayEvents.size() > shown) {
+                    cell.addView(text("+" + (dayEvents.size() - shown) + " more", 11,
+                            isToday ? Color.WHITE : Retro.GREY, false));
+                }
+                cell.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        selectedDayMs = dayMs;
+                        Calendar c = Calendar.getInstance();
+                        c.setTimeInMillis(dayMs);
+                        if (c.get(Calendar.MONTH) != calMonth
+                                || c.get(Calendar.YEAR) != calYear) {
+                            calYear = c.get(Calendar.YEAR);
+                            calMonth = c.get(Calendar.MONTH);
+                        }
+                        render();
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(cellH), 1f);
+                lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                week.addView(cell, lp);
+            }
+            gridCol.addView(week);
+        }
+        main.addView(gridCol, new LinearLayout.LayoutParams(0, -2, 2.6f));
+
+        // Selected-day panel + next-month mini calendar
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setPadding(dp(12), 0, 0, 0);
+        LinearLayout dayCard = card();
+        String dayTitle = new SimpleDateFormat("EEEE, MMMM d", Locale.US)
+                .format(new Date(selectedDayMs));
+        dayCard.addView(text(dayTitle.toUpperCase(Locale.US), 19, Retro.ORANGE_DARK, true));
+        List<ICal.Event> sel = eventsOnDay(selectedDayMs);
+        if (sel.isEmpty()) {
+            dayCard.addView(text("Nothing scheduled. 🎉", 19, Retro.INK, false));
+        } else {
+            for (ICal.Event e : sel) dayCard.addView(eventRow(e, false));
+        }
+        side.addView(dayCard);
+        side.addView(miniMonthCard());
+        Button refresh = bigButton("↻  Refresh calendar", Retro.TEAL);
         refresh.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { refreshCalendar(true); toast("Refreshing…"); }
         });
-        page.addView(refresh);
+        side.addView(refresh);
+        main.addView(side, new LinearLayout.LayoutParams(0, -2, 1f));
+        page.addView(main);
+    }
+
+    private View miniMonthCard() {
+        int[] ym = MonthGrid.shiftMonth(calYear, calMonth, 1);
+        String[] monthNames = {"January","February","March","April","May","June",
+                "July","August","September","October","November","December"};
+        LinearLayout c = card();
+        c.addView(text(monthNames[ym[1]] + " " + ym[0], 17, Retro.ORANGE_DARK, true));
+        long today = startOfDay(System.currentTimeMillis());
+        StringBuilder sb = new StringBuilder("Su Mo Tu We Th Fr Sa\n");
+        for (int row = 0; row < 6; row++) {
+            StringBuilder line = new StringBuilder();
+            for (int col = 0; col < 7; col++) {
+                long dayMs = MonthGrid.cellDayMs(ym[0], ym[1], row, col);
+                if (!MonthGrid.inMonth(dayMs, ym[0], ym[1])) {
+                    line.append("   ");
+                } else {
+                    Calendar dc = Calendar.getInstance();
+                    dc.setTimeInMillis(dayMs);
+                    int n = dc.get(Calendar.DAY_OF_MONTH);
+                    if (dayMs == today) line.append(String.format(Locale.US, "[%d]", n));
+                    else line.append(String.format(Locale.US, "%2d ", n));
+                }
+            }
+            if (line.toString().trim().length() > 0) sb.append(line).append('\n');
+        }
+        TextView t = text(sb.toString().trim(), 14, Retro.INK, false);
+        t.setTypeface(Retro.MONO);
+        c.addView(t);
+        return c;
     }
 
     private List<ICal.Event> futsalEvents() {
@@ -558,7 +760,7 @@ public class MainActivity extends Activity {
         hero.addView(text(countdown(next.startMs), 21, Retro.HARVEST_GOLD, true));
         page.addView(hero);
 
-        page.addView(text("UPCOMING", 18, Retro.BURNT_ORANGE, true));
+        page.addView(text("UPCOMING", 18, Retro.ORANGE_DARK, true));
         SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
         LinearLayout c = card();
         for (ICal.Event e : fut) {
@@ -601,7 +803,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderDinner(LinearLayout page) {
-        page.addView(text("WEEKLY DINNER MENU", 22, Retro.BURNT_ORANGE, true));
+        page.addView(text("WEEKLY DINNER MENU", 22, Retro.ORANGE_DARK, true));
         page.addView(text(GoogleSheets.connected(this)
                 ? "Synced with the shared Google Sheet (Dinner tab). Tap a day to edit."
                 : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap a day to edit.",
@@ -767,7 +969,7 @@ public class MainActivity extends Activity {
 
     private void renderShopping(LinearLayout page) {
         boolean connected = GoogleSheets.connected(this);
-        page.addView(text("SHOPPING LIST", 22, Retro.BURNT_ORANGE, true));
+        page.addView(text("SHOPPING LIST", 22, Retro.ORANGE_DARK, true));
         if (!connected) {
             LinearLayout banner = card();
             banner.setBackground(rounded(Retro.HARVEST_GOLD, 12));
@@ -1030,13 +1232,163 @@ public class MainActivity extends Activity {
         return "—";
     }
 
+    // ---------- Ambient Weather station (WS-2902) ----------
+
+    private boolean ambientConfigured() {
+        return prefs.getString("ambient_api_key", "").trim().length() > 0
+                && prefs.getString("ambient_app_key", "").trim().length() > 0;
+    }
+
+    private void refreshAmbient(final boolean manual) {
+        if (!ambientConfigured()) return;
+        lastAmbientFetch = System.currentTimeMillis();
+        final String apiKey = prefs.getString("ambient_api_key", "");
+        final String appKey = prefs.getString("ambient_app_key", "");
+        bg(new Runnable() { public void run() {
+            try {
+                // Never log this URL: it carries both keys.
+                Http.Resp r = Http.get(Ambient.devicesUrl(appKey, apiKey), null);
+                if (r.code == 401 || r.code == 403)
+                    throw new Exception("Ambient Weather rejected the keys (HTTP "
+                            + r.code + ") — re-copy both keys in Settings");
+                if (r.code != 200)
+                    throw new Exception("Ambient Weather HTTP " + r.code);
+                final Ambient.Station st = Ambient.parse(r.body);
+                final String body = r.body;
+                ui(new Runnable() { public void run() {
+                    // Pressure trend: compare against the reading from
+                    // at least ~30 min ago, then rotate the stored value.
+                    long prevMs = prefs.getLong("ambient_prev_pressure_ms", 0);
+                    if (!Double.isNaN(st.pressureIn)
+                            && System.currentTimeMillis() - prevMs > 30 * 60000L) {
+                        if (station != null && !Double.isNaN(station.pressureIn)) {
+                            prevPressure = station.pressureIn;
+                            prefs.edit()
+                                .putString("ambient_prev_pressure",
+                                        String.valueOf(prevPressure))
+                                .putLong("ambient_prev_pressure_ms",
+                                        System.currentTimeMillis()).apply();
+                        }
+                    }
+                    station = st;
+                    stationError = "";
+                    stationUpdatedMs = System.currentTimeMillis();
+                    prefs.edit().putString("ambient_cache", body)
+                            .putLong("ambient_cache_ms", stationUpdatedMs).apply();
+                    Logg.log("ambient ok: " + Math.round(st.tempF) + "F");
+                    if (tab == TAB_WX) render();
+                    updateStatus();
+                    if (manual) toast("Backyard weather updated");
+                } });
+            } catch (final Exception e) {
+                Logg.log("ambient failed: " + e.getMessage());
+                ui(new Runnable() { public void run() {
+                    stationError = e.getMessage();
+                    if (tab == TAB_WX) render();
+                    if (manual) toast("Station: " + e.getMessage());
+                } });
+            }
+        } });
+    }
+
+    private String pressureTrend() {
+        if (station == null || Double.isNaN(station.pressureIn)
+                || Double.isNaN(prevPressure)) return "";
+        double d = station.pressureIn - prevPressure;
+        if (d > 0.02) return " ↗ rising";
+        if (d < -0.02) return " ↘ falling";
+        return " → steady";
+    }
+
+    private View metricCell(String label, String value) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
+        c.setPadding(dp(12), dp(8), dp(12), dp(8));
+        c.addView(text(label, 14, Retro.GREY, true));
+        c.addView(text(value, 24, Retro.INK, true));
+        return c;
+    }
+
+    private void renderBackyard(LinearLayout page) {
+        page.addView(text("BACKYARD — YOUR WEATHER STATION", 22, Retro.ORANGE_DARK, true));
+        LinearLayout card = card();
+        if (!ambientConfigured()) {
+            card.addView(text("Connect your Ambient Weather station to see real "
+                    + "backyard conditions here.", 20, Retro.INK, true));
+            card.addView(text("Get free keys at ambientweather.net → sign in → "
+                    + "Settings (gear) → API Keys → create an API key and an "
+                    + "application key, then paste both in ⚙ Settings below. "
+                    + "Forecast + Steelers still work without it.",
+                    16, Retro.GREY, false));
+            page.addView(card);
+            return;
+        }
+        if (station == null || !station.hasData()) {
+            card.addView(text(stationError.length() > 0
+                    ? "Station unavailable: " + stationError
+                    : "Contacting your station…", 20, Retro.INK, true));
+            page.addView(card);
+            return;
+        }
+        Ambient.Station st = station;
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(text(Math.round(st.tempF) + "°F", 76, Retro.ORANGE_DARK, true));
+        LinearLayout sub = new LinearLayout(this);
+        sub.setOrientation(LinearLayout.VERTICAL);
+        sub.setPadding(dp(16), 0, 0, 0);
+        sub.addView(text("Feels like " + Ambient.fmt(st.feelsLike, "°F")
+                + "  •  Dew point " + Ambient.fmt(st.dewPoint, "°F"), 20, Retro.INK, false));
+        sub.addView(text("Humidity " + Ambient.fmt(st.humidity, "%")
+                + "  •  Indoor " + Ambient.fmt(st.tempInF, "°F")
+                + " / " + Ambient.fmt(st.humidityIn, "%"), 20, Retro.INK, false));
+        String upd = stationUpdatedMs > 0
+                ? "Updated " + new SimpleDateFormat("h:mm a", Locale.US)
+                        .format(new Date(stationUpdatedMs)) : "";
+        if (System.currentTimeMillis() - stationUpdatedMs > 15 * 60000L)
+            upd += "  ⚠ may be stale";
+        if (stationError.length() > 0) upd += "  ⚠ " + stationError;
+        sub.addView(text(upd, 15, Retro.GREY, false));
+        top.addView(sub, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(top);
+
+        String wind = Ambient.fmt(st.windMph, " mph");
+        if (!Double.isNaN(st.gustMph) && st.gustMph > st.windMph)
+            wind += " gust " + Math.round(st.gustMph);
+        String dir = Ambient.compass(st.windDir);
+        if (dir.length() > 0) wind += " " + dir;
+        String[][] metrics = {
+            {"WIND", wind},
+            {"RAIN TODAY", Ambient.fmt2(st.rainDaily, " in")},
+            {"RAIN (1 HR)", Ambient.fmt2(st.rainHourly, " in")},
+            {"PRESSURE", Ambient.fmt2(st.pressureIn, " inHg") + pressureTrend()},
+            {"UV INDEX", Ambient.fmt(st.uv, "")},
+            {"SOLAR", Ambient.fmt(st.solar, " W/m²")},
+        };
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < 3; i++) {
+                View cell = metricCell(metrics[r * 3 + i][0], metrics[r * 3 + i][1]);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                row.addView(cell, lp);
+            }
+            card.addView(row);
+        }
+        page.addView(card);
+    }
+
     private void renderWeather(LinearLayout page) {
+        renderBackyard(page);
         LinearLayout cols = new LinearLayout(this);
         cols.setOrientation(LinearLayout.HORIZONTAL);
 
         LinearLayout wxCol = new LinearLayout(this);
         wxCol.setOrientation(LinearLayout.VERTICAL);
-        wxCol.addView(text("WEATHER", 20, Retro.BURNT_ORANGE, true));
+        wxCol.addView(text("WEATHER — NEW KENSINGTON", 20, Retro.BURNT_ORANGE, true));
         LinearLayout wxCard = card();
         if (weather == null) {
             wxCard.addView(text("Weather unavailable right now.", 20, Retro.CHOC, false));
@@ -1092,9 +1444,9 @@ public class MainActivity extends Activity {
         cols.addView(spCol, new LinearLayout.LayoutParams(0, -2, 1f));
         page.addView(cols);
 
-        Button refresh = bigButton("↻  Refresh weather + sports", Retro.AVOCADO);
+        Button refresh = bigButton("↻  Refresh station + forecast + sports", Retro.TEAL);
         refresh.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { refreshWeatherSports(true); }
+            public void onClick(View v) { refreshWeatherSports(true); refreshAmbient(true); }
         });
         page.addView(refresh);
     }
@@ -1120,7 +1472,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderSettings(LinearLayout page) {
-        page.addView(text("SETTINGS", 22, Retro.BURNT_ORANGE, true));
+        page.addView(text("SETTINGS", 22, Retro.ORANGE_DARK, true));
 
         LinearLayout cal = card();
         cal.addView(text("CALENDARS (secret iCal URLs)", 18, Retro.CHOC, true));
@@ -1149,6 +1501,26 @@ public class MainActivity extends Activity {
                 "-79.76", false);
         page.addView(loc);
 
+        LinearLayout amb = card();
+        amb.addView(text("AMBIENT WEATHER STATION (backyard conditions)", 18, Retro.CHOC, true));
+        amb.addView(text("Free keys: ambientweather.net → sign in → Settings (gear) "
+                + "→ API Keys → create an API key AND an application key. Paste both "
+                + "below and SAVE — backyard temp/wind/rain appears on the Weather tab "
+                + "and in the header. Keys stay on this tablet only.",
+                14, Retro.FADED, false));
+        final EditText ambApiF = field(amb, "Ambient API key",
+                prefs.getString("ambient_api_key", ""), "paste API key", true);
+        final EditText ambAppF = field(amb, "Ambient application key",
+                prefs.getString("ambient_app_key", ""), "paste application key", true);
+        amb.addView(text(ambientConfigured()
+                ? (station != null && station.hasData()
+                        ? "Status: CONNECTED ✓ — backyard " + Math.round(station.tempF) + "°F"
+                        : "Status: keys saved — station not reached yet"
+                                + (stationError.length() > 0 ? " (" + stationError + ")" : ""))
+                : "Status: not connected", 17,
+                ambientConfigured() ? Retro.TEAL_DEEP : Retro.FADED, true));
+        page.addView(amb);
+
         LinearLayout disp = card();
         disp.addView(text("DISPLAY", 18, Retro.CHOC, true));
         final CheckBox keepOn = new CheckBox(this);
@@ -1174,6 +1546,8 @@ public class MainActivity extends Activity {
                 ed.putString("futsal_keywords", kwF.getText().toString().trim());
                 ed.putString("lat", latF.getText().toString().trim());
                 ed.putString("lon", lonF.getText().toString().trim());
+                ed.putString("ambient_api_key", ambApiF.getText().toString().trim());
+                ed.putString("ambient_app_key", ambAppF.getText().toString().trim());
                 ed.putBoolean("keep_on", keepOn.isChecked());
                 ed.putBoolean("night_dim", dim.isChecked());
                 ed.apply();
@@ -1183,6 +1557,7 @@ public class MainActivity extends Activity {
                 lastCalFetch = 0;
                 refreshCalendar(true);
                 refreshWeatherSports(false);
+                refreshAmbient(true);
             }
         });
         page.addView(save);
@@ -1248,8 +1623,22 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(export);
-        page.addView(text("Fridge Hub 1.1 • Fire HD 8 (2017) • Calendar refresh 15 min, "
-                + "weather/sports 30 min.", 14, Retro.FADED, false));
+
+        Button github = bigButton("VIEW ON GITHUB — github.com/Th1rdm4n/fridge-hub",
+                Retro.ORANGE_DARK);
+        github.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/Th1rdm4n/fridge-hub")));
+                } catch (Exception e) {
+                    toast("No browser available for that link");
+                }
+            }
+        });
+        page.addView(github);
+        page.addView(text("Fridge Hub 2.0.0 • Duet / Fire HD 8 • Calendar 15 min, "
+                + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 
     /** Save Web App URL + token, then test with a real read before

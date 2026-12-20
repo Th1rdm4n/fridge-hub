@@ -1,18 +1,21 @@
 # Fridge Hub
 
-A kitchen kiosk app that turns an old Amazon Fire HD 8 (2017, 7th Gen,
-codename "douglas", Fire OS / Android 5.1) into a fridge-mounted family
-hub: calendar, kids' soccer/futsal schedule, weekly dinner menu, shared
-shopping list, weather, and sports scores. Big type, big touch targets,
-readable across the kitchen, cream + retro-70s sunset styling, night
-dimming (10 PM–6 AM).
+A kitchen kiosk app that turns a tablet (Lenovo Chromebook Duet 10.1"
+primary; Amazon Fire HD 8 2017 still supported) into a fridge-mounted
+family hub: full-month calendar, kids' soccer/futsal schedule, weekly
+dinner menu, shared shopping list, backyard weather-station conditions,
+forecast, and sports scores. Big type, big touch targets, readable
+across the kitchen — clean paper/charcoal wall-calendar styling with
+vivid orange accents, night dimming (10 PM–6 AM).
 
 No root or bootloader unlock needed — debloat with Fire Toolbox if you
 like, then sideload the APK from the Releases page.
 
 ## Tabs
 
-- **Calendar** — today agenda + next 7 days, from up to 3 Google Calendar
+- **Calendar** — full month grid (orange weekday chips, red weekends,
+  today highlighted, event titles in cells), tap a day for details in
+  the side panel, next-month mini calendar. From up to 3 Google Calendar
   "secret address in iCal format" feeds (labels/colors, 15-min refresh,
   cached with a stale warning when offline). Demo events until configured.
 - **Futsal** — the same calendar data filtered by keywords (default
@@ -20,8 +23,10 @@ like, then sideload the APK from the Releases page.
   upcoming games with court/location.
 - **Dinner** — Mon–Sun menu grid, tap a day to edit.
 - **Shopping** — shared list, tap to check off, add items from the fridge.
-- **Weather + Sports** — current conditions, hi/lo, 5-day forecast
-  (Open-Meteo, no API key; location editable in Settings) and NFL
+- **Weather + Sports** — backyard conditions from your own Ambient
+  Weather station (free API + application keys from ambientweather.net,
+  pasted in Settings; temp/feels-like, wind/gust, rain, pressure trend,
+  UV/solar, indoor), then Open-Meteo forecast (no key) and NFL
   next/last game via ESPN's public scoreboard API.
 
 ## How sync works (no Google Cloud project)
@@ -72,7 +77,7 @@ always-plugged battery swelling warning).
 
 ## Status
 
-v1.1. Built and signed; on-device testing in progress. The Apps Script
+v2.0. Built and signed; on-device visual confirmation in progress. The Apps Script
 sync path is implemented against the documented web-app contract but is
 still being verified against a live deployment — the app reports plain
 reasons if CONNECT fails.

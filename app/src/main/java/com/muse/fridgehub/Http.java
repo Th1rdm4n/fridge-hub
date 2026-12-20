@@ -26,7 +26,7 @@ public final class Http {
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
         c.setRequestMethod(method);
-        c.setRequestProperty("User-Agent", "FridgeHub/1.1 (FireHD8)");
+        c.setRequestProperty("User-Agent", "FridgeHub/2.0");
         c.setRequestProperty("Accept", "application/json, text/calendar, */*");
         if (bearer != null && bearer.length() > 0)
             c.setRequestProperty("Authorization", "Bearer " + bearer);
