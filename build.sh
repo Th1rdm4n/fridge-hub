@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fridge Hub — manual build-tools pipeline (no Gradle).
-# aapt package -> javac -> d8 (min-api 22 for Fire HD 8 2017) -> zipalign
+# aapt package -> javac -> d8 (min-api 26, modern devices) -> zipalign
 # -> apksigner (debug key) -> verify + badging
 set -euo pipefail
 
@@ -28,8 +28,8 @@ echo "== javac =="
 javac -encoding UTF-8 --release 8 -cp "$AJAR" -d "$BUILD/classes" \
     $(find "$SRC/java" "$BUILD/gen" -name '*.java')
 
-echo "== d8 (min-api 22) =="
-"$BT/d8" --min-api 22 --lib "$AJAR" --output "$BUILD/dex" \
+echo "== d8 (min-api 26) =="
+"$BT/d8" --min-api 26 --lib "$AJAR" --output "$BUILD/dex" \
     $(find "$BUILD/classes" -name '*.class')
 
 echo "== add classes.dex =="

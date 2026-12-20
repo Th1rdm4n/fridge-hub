@@ -1637,7 +1637,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.0.0 • Duet / Fire HD 8 • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.1.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.muse.fridgehub"
-    android:versionCode="5"
-    android:versionName="2.0.0">
+    android:versionCode="6"
+    android:versionName="2.1.0">
 
-    <!-- Fire HD 8 (2017) is API 22. targetSdk kept low: no runtime-permission
-         surprises, no cleartext/traffic policy changes on the old tablet. -->
-    <uses-sdk android:minSdkVersion="22" android:targetSdkVersion="22" />
+    <!-- Modern devices only (Duet/ChromeOS, phones). Fire HD 8 dropped
+         Dec 20, 2026; v2.0.0 was the last build for it. -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -14,7 +14,8 @@
 
     <application
         android:label="Fridge Hub"
-        android:icon="@drawable/ic_launcher_fg"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
         android:allowBackup="false">
 

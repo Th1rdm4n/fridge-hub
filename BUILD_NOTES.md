@@ -2,16 +2,20 @@
 
 Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 (1920×1200, ChromeOS Android app — the Fire HD 8 proved too small);
-still runs on the Fire HD 8 (2017, API 22, 1280×800 landscape).
+Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.0.0 (versionCode 5), minSdk 22, targetSdk 22
-  (kept low on purpose: no runtime-permission or traffic-policy surprises
-  on the old tablet).
+- Package `com.muse.fridgehub`, v2.1.0 (versionCode 6), minSdk 26, targetSdk 34.
 - Framework-only Java, programmatic views, no AndroidX, no external libs.
   HTTP via HttpURLConnection, JSON via org.json, iCal parsed by hand.
-- Manual pipeline `./build.sh`: aapt → javac (release 8) → d8 `--min-api 22`
+- Manual pipeline `./build.sh`: aapt → javac (release 8) → d8 `--min-api 26`
   → zipalign → apksigner (debug keystore). Verified + badging checked.
+- v2.1.0 modernization: minSdk 26, targetSdk 34 (no more 'older
+  version of Android' sideload warning on ChromeOS; Fire HD 8 no
+  longer supported, v2.0.0 was last for it). New fridge+calendar
+  launcher icon: legacy PNG mipmaps + adaptive icon (the old
+  layer-list drawable icon failed to decode in the ChromeOS
+  launcher). Settings preserved on upgrade.
 - v2.0.0 redesign (Dec 20, 2026, user direction + wall-calendar
   inspiration image): paper/charcoal/vivid-orange palette with orange
   wave accent (WaveView), big readable type. CALENDAR is now a FULL

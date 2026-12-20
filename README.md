@@ -1,15 +1,14 @@
 # Fridge Hub
 
 A kitchen kiosk app that turns a tablet (Lenovo Chromebook Duet 10.1"
-primary; Amazon Fire HD 8 2017 still supported) into a fridge-mounted
+primary; Android 8.0+ / ChromeOS — Fire HD 8 dropped in v2.1.0, use v2.0.0 there) into a fridge-mounted
 family hub: full-month calendar, kids' soccer/futsal schedule, weekly
 dinner menu, shared shopping list, backyard weather-station conditions,
 forecast, and sports scores. Big type, big touch targets, readable
 across the kitchen — clean paper/charcoal wall-calendar styling with
 vivid orange accents, night dimming (10 PM–6 AM).
 
-No root or bootloader unlock needed — debloat with Fire Toolbox if you
-like, then sideload the APK from the Releases page.
+No root needed. like, then sideload the APK from the Releases page.
 
 ## Tabs
 
@@ -43,7 +42,7 @@ shopping list and dinner menu (nothing else in your account).
 
 ## Setup
 
-1. **Install** `Fridge-Hub.apk` from Releases on the Fire HD 8
+1. **Install** `Fridge-Hub.apk` from Releases (Chromebook: sideload via ADB in the Linux container)
    (allow installs from unknown sources; landscape, keep plugged in).
 2. **Calendar:** on a computer, Google Calendar → Settings → your
    calendar → Integrate calendar → copy the "Secret address in iCal
