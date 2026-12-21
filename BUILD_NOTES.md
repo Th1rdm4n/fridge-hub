@@ -5,7 +5,26 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.4.2 (versionCode 11), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.4.3 (versionCode 12), minSdk 26, targetSdk 34.
+- v2.4.3 LEAVE BY simplification (Dec 20, 2026, Matthew photos: PPG
+  Paints Arena correct 41 min/25 mi, Huston MS correct 4 min/1.3 mi,
+  but Lochlan orthodontist "Pediatric Dentistry of Pittsburgh, 1600
+  Pacific Ave Ste 1&2, Natrona Heights, PA 15065, USA" -> "Couldn't
+  find the event location" -- business prefix + suite breaks
+  Nominatim). Query variants now simplify progressively: raw (trailing
+  ", USA"/"United States" stripped) -> suite/unit/floor/court stripped
+  (segment + inline, incl. "Ste 1&2", "#4", "Fl 12", "\u2014 Court 2"
+  tail) -> street-address-only (first house-number segment onward:
+  "1600 Pacific Ave, Natrona Heights, PA 15065") -> business +
+  city/state -> v2.4.2 locality-enriched form. All bounded attempts
+  first in that order, then unbounded; deduped, limit=5 nearest
+  candidate, sanity gate + cache-only-sane unchanged (failed geocodes
+  were never cached, so no cache-version bump needed). Desktop tests
+  175/175 (13 new: exact ortho chain, PPG/Huston regressions, court
+  tail, state-name). Live smoke Dec 20: street-only bounded query
+  resolves 1600 Pacific Ave, Natrona Heights; OSRM from New Kensington
+  center 13 min / 5.4 mi (leave ~2:37 PM for Jan 7 3 PM w/ 10-min
+  buffer). On-device tap test pending.
 - v2.4.2 LEAVE BY geocode fix (Dec 20, 2026, Matthew photo: Huston
   Middle School drive 25h52m / 1,377 mi, leave Mon for Tue practice —
   Nominatim limit=1 + bounded=0 bias resolved a far same-name school

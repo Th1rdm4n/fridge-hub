@@ -1532,7 +1532,7 @@ public class MainActivity extends Activity {
         return "in " + m + " min — time to leave soon!";
     }
 
-    // ---------- drive time / LEAVE BY (v2.2.0, geocode fix v2.4.2) ----------
+    // ---------- drive time / LEAVE BY (v2.2.0, geocode fixes v2.4.2/v2.4.3) ----------
     // Tap a location -> approx drive from the home address in Settings
     // (Nominatim geocode + OSRM route, both cached in prefs; no live
     // traffic, no directions). Home address lives only in prefs and is
@@ -1781,8 +1781,9 @@ public class MainActivity extends Activity {
         return best;
     }
 
-    /** Destination geocode (v2.4.2): enriched/raw query variants,
-     *  bounded around home first; nearest candidate; only sane
+    /** Destination geocode (v2.4.2/v2.4.3): progressively simplified
+     *  query variants, bounded around home first; nearest candidate;
+     *  only sane
      *  (<=120 mi straight) results cached. A far-only match is returned
      *  so the caller can warn instead of showing a bogus leave-by. */
     private DriveTime.Place geocodeDest(String dest, String destKey,
@@ -2794,7 +2795,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.4.2 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.4.3 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 

@@ -183,10 +183,11 @@ public class TestFridge {
                 && DriveTime.hasLocality("School, Lower Burrell, PA"));
         java.util.List<String[]> vars =
                 DriveTime.queryVariants("Huston Middle School", homeAddr);
+        // v2.4.3 order: raw bounded, enriched bounded, then unbounded
         check("v242 variants order", vars.size() == 4
-                && vars.get(0)[0].endsWith("New Kensington, PA")
+                && vars.get(0)[0].equals("Huston Middle School")
                 && vars.get(0)[1].equals("1")
-                && vars.get(1)[0].equals("Huston Middle School")
+                && vars.get(1)[0].endsWith("New Kensington, PA")
                 && vars.get(1)[1].equals("1")
                 && vars.get(2)[1].equals("0") && vars.get(3)[1].equals("0"));
         check("v242 variants dedupe localized",
@@ -251,6 +252,94 @@ public class TestFridge {
                 && !DriveTime.isDriveCacheKey(null));
         check("v242 fmt miles thousands",
                 DriveTime.fmtMiles(1377).equals("1,377 mi"));
+
+        // ---- LEAVE BY simplification (v2.4.3): suite/business prefix ----
+        String ortho = "Pediatric Dentistry of Pittsburgh, 1600 Pacific "
+                + "Ave Ste 1&2, Natrona Heights, PA 15065, USA";
+        check("v243 strip country", DriveTime.stripCountry(ortho).equals(
+                "Pediatric Dentistry of Pittsburgh, 1600 Pacific Ave Ste "
+                + "1&2, Natrona Heights, PA 15065")
+                && DriveTime.stripCountry("Arena, Pittsburgh, PA, United "
+                        + "States").equals("Arena, Pittsburgh, PA")
+                && DriveTime.stripCountry("Huston Middle School")
+                        .equals("Huston Middle School")
+                && DriveTime.stripCountry(null).equals(""));
+        check("v243 strip suite inline", DriveTime.stripSuite(ortho).equals(
+                "Pediatric Dentistry of Pittsburgh, 1600 Pacific Ave, "
+                + "Natrona Heights, PA 15065"));
+        check("v243 strip suite segment", DriveTime.stripSuite(
+                "Clinic, 500 Main St, Suite 200, Pittsburgh, PA 15201")
+                .equals("Clinic, 500 Main St, Pittsburgh, PA 15201")
+                && DriveTime.stripSuite("500 Main St #4, Pittsburgh, PA")
+                        .equals("500 Main St, Pittsburgh, PA")
+                && DriveTime.stripSuite("Tower, 1 Grant St, Fl 12, "
+                        + "Pittsburgh, PA")
+                        .equals("Tower, 1 Grant St, Pittsburgh, PA"));
+        check("v243 street only ortho",
+                DriveTime.streetAddressOnly(ortho).equals(
+                        "1600 Pacific Ave, Natrona Heights, PA 15065"));
+        check("v243 business+city ortho",
+                DriveTime.businessPlusCity(ortho, homeAddr).equals(
+                        "Pediatric Dentistry of Pittsburgh, "
+                        + "Natrona Heights, PA"));
+        java.util.List<String> oq =
+                DriveTime.simplifiedQueries(ortho, homeAddr);
+        check("v243 ortho query chain", oq.size() == 4
+                && oq.get(0).endsWith("PA 15065")
+                && !oq.get(0).contains("USA")
+                && oq.get(1).equals("Pediatric Dentistry of Pittsburgh, "
+                        + "1600 Pacific Ave, Natrona Heights, PA 15065")
+                && oq.get(2).equals(
+                        "1600 Pacific Ave, Natrona Heights, PA 15065")
+                && oq.get(3).equals("Pediatric Dentistry of Pittsburgh, "
+                        + "Natrona Heights, PA"));
+        java.util.List<String[]> ov =
+                DriveTime.queryVariants(ortho, homeAddr);
+        check("v243 ortho variants bounded first", ov.size() == 8
+                && ov.get(0)[1].equals("1") && ov.get(3)[1].equals("1")
+                && ov.get(4)[1].equals("0") && ov.get(7)[1].equals("0")
+                && ov.get(2)[0].equals(
+                        "1600 Pacific Ave, Natrona Heights, PA 15065"));
+        // regressions: PPG (already correct 41 min) and Huston (4 min)
+        java.util.List<String> pq = DriveTime.simplifiedQueries(
+                "PPG Paints Arena, Pittsburgh, PA", homeAddr);
+        check("v243 ppg regression", pq.size() == 1
+                && pq.get(0).equals("PPG Paints Arena, Pittsburgh, PA")
+                && DriveTime.queryVariants(
+                        "PPG Paints Arena, Pittsburgh, PA", homeAddr)
+                        .size() == 2);
+        java.util.List<String> hq = DriveTime.simplifiedQueries(
+                "Huston Middle School", homeAddr);
+        check("v243 huston regression", hq.size() == 2
+                && hq.get(0).equals("Huston Middle School")
+                && hq.get(1).equals(
+                        "Huston Middle School, New Kensington, PA"));
+        check("v243 huston full address", DriveTime.streetAddressOnly(
+                "Huston Middle School, 1020 Puckety Church Rd, "
+                + "Lower Burrell, PA 15068").equals(
+                "1020 Puckety Church Rd, Lower Burrell, PA 15068")
+                && DriveTime.businessPlusCity(
+                        "Huston Middle School, 1020 Puckety Church Rd, "
+                        + "Lower Burrell, PA 15068", homeAddr).equals(
+                        "Huston Middle School, Lower Burrell, PA"));
+        // futsal venue: court tail must not poison the street query
+        check("v243 court tail stripped", DriveTime.streetAddressOnly(
+                "ALL AMERICAN+ Field House, 1 Racquet Ln, Monroeville, "
+                + "PA 15146 \u2014 Court 2").equals(
+                "1 Racquet Ln, Monroeville, PA 15146"));
+        check("v243 no street no business variant",
+                DriveTime.streetAddressOnly("PPG Paints Arena, Pittsburgh, PA")
+                        .equals("")
+                && DriveTime.businessPlusCity(
+                        "PPG Paints Arena, Pittsburgh, PA", homeAddr)
+                        .equals("")
+                && DriveTime.businessPlusCity(
+                        "1600 Pacific Ave, Natrona Heights, PA", homeAddr)
+                        .equals(""));
+        check("v243 state name business+city",
+                DriveTime.businessPlusCity("Clinic, 500 Main St, "
+                        + "Pittsburgh, Pennsylvania", homeAddr).equals(
+                        "Clinic, Pittsburgh, Pennsylvania"));
 
         // ---- Keegan's Work filter/hours (v2.3.0) ----
         java.util.List<String> kk = KeeganWork.parseKeywords("Keegan, Walmart");
