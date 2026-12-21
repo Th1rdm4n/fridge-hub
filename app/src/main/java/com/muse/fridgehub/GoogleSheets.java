@@ -18,9 +18,11 @@ import java.util.List;
  *
  * Sheet layout (tabs/headers created by the script if missing):
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by
- *   "Dinner":   A=day (Mon..Sun), B=menu text, C=recipeId (optional,
- *               v2.5.0; rows 2-8, Mon first). Older scripts have no
- *               column C and dinner rows simply carry no recipeId.
+ *   "Dinner":   A=day (Mon..Sun), B=entry names joined " + ",
+ *               C=entries JSON array string (v2.6.0 multi-entry days;
+ *               rows 2-8, Mon first). Legacy sheets have C as a plain
+ *               recipeId (v2.5.0) or no column C at all; both read as
+ *               single/manual entries via DinnerLink's fallback.
  * The sheet is shared with Kelly as Editor, so both phones + fridge
  * edit the same lists — the thing Google Tasks could not do.
  */
@@ -199,9 +201,10 @@ public final class GoogleSheets {
     // ---------- Dinner ----------
 
     /**
-     * Returns DinnerLink.Entry[7] Mon..Sun (menu + optional recipeId).
-     * Parsing lives in DinnerLink so it is desktop-tested; a script that
-     * predates the recipeId column just yields blank ids.
+     * Returns DinnerLink.Entry[7] Mon..Sun, each holding its entry list
+     * (menu/recipeId are the joined/first-linked derived view). Parsing
+     * lives in DinnerLink so it is desktop-tested; a script that
+     * predates multi-entry just yields legacy single entries.
      */
     public static DinnerLink.Entry[] readDinnerEntries(Context c)
             throws Exception {
@@ -223,13 +226,11 @@ public final class GoogleSheets {
     }
 
     /**
-     * Write one day's menu + recipeId ("" clears the link). Sent as the
-     * long-standing action=dinner with a recipeId param: new scripts store
-     * it in Dinner column C, old scripts ignore the extra param (menu still
-     * saves; the link clear only takes effect once the new Code.gs is
-     * deployed). If a future script renames the action to dinnerSet (the
-     * name Recipe Box uses), an "Unknown action" answer retries once
-     * under that name with the same params.
+     * Legacy single-entry write: one day's menu + recipeId ("" clears
+     * the link) as action=dinner. Kept for the old-script fallback in
+     * MainActivity; the edit dialog writes dinnerEntries instead. An
+     * "Unknown action" answer retries once as dinnerSet (the name
+     * Recipe Box uses) with the same params.
      */
     public static void writeDinner(Context c, int dayIdx, String menu,
                                    String recipeId) throws Exception {
@@ -241,6 +242,21 @@ public final class GoogleSheets {
             Logg.log("dinner action unknown, retrying as dinnerSet");
             mutate(c, "dinnerSet", params);
         }
+    }
+
+    /**
+     * Write one day's full entry list (v2.6.0) as action=dinnerEntries:
+     * the script stores B = names joined " + " and C = the entries JSON
+     * (empty list clears both). Throws "Unknown action: dinnerEntries"
+     * on a pre-v2.6.0 script — the caller falls back to the legacy
+     * single write (joined text + first link) and tells Matthew to
+     * redeploy Code.gs, so no dinner text is lost either way.
+     */
+    public static void writeDinnerEntries(Context c, int dayIdx,
+                                          List<DinnerLink.Item> items)
+            throws Exception {
+        mutate(c, "dinnerEntries",
+                DinnerLink.entriesWriteParams(dayIdx, items));
     }
 
     // ---------- Keegan shifts -> Google Calendar (v2.4.0) ----------

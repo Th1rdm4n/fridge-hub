@@ -33,12 +33,16 @@ No root needed. like, then sideload the APK from the Releases page.
 - **Futsal** — the same calendar data filtered by keywords (default
   `futsal, dragons, soccer`, editable), next-game countdown card,
   upcoming games with court/location.
-- **Dinner** — Mon–Sun menu grid, tap a day to edit. A dinner planned
-  from Recipe Box shows a book marker + underline; tapping its name opens
-  that exact recipe in Recipe Box (editing the name by hand unlinks it).
+- **Dinner** — Mon–Sun menu grid; each day holds a list of dishes
+  (stacked), with an EDIT button per day to add/remove/clear manually.
+  A dish planned from Recipe Box shows a book marker + underline;
+  tapping its name opens that exact recipe in Recipe Box, and planning
+  onto a day that already has dishes adds to it instead of replacing.
   OPEN RECIPE BOX button launches the companion Recipe Box app (which has
   a FRIDGE HUB button back) — pull the tablet off the fridge and cook
-  from the card.
+  from the card. In the shared Sheet, column B is the readable menu
+  (names joined " + ", editable by hand — links follow dish names);
+  column C holds the machine-readable entries JSON.
 - **Shopping** — shared list, tap to check off, add items from the fridge.
 - **Weather + Sports** — backyard conditions from your own Ambient
   Weather station (free API + application keys from ambientweather.net,
@@ -87,7 +91,7 @@ libraries (hand-rolled HTTP, JSON, and iCal parsing). Manual build-tools
 pipeline, no Gradle:
 
 ```sh
-./build.sh   # aapt -> javac -> d8 (min-api 22) -> zipalign -> apksigner
+./build.sh   # aapt -> javac -> d8 (min-api 26) -> zipalign -> apksigner
 ```
 
 Requires Android SDK build-tools 34 + platform android-34, and a debug
@@ -97,10 +101,9 @@ always-plugged battery swelling warning).
 
 ## Status
 
-v2.2.0. Built and signed; on-device visual confirmation in progress. The Apps Script
-sync path is implemented against the documented web-app contract but is
-still being verified against a live deployment — the app reports plain
-reasons if CONNECT fails.
+v2.6.0. Built and signed (manual pipeline, apksigner + badging verified);
+on-device confirmation of each revision happens on the fridge tablet.
+Desktop tests: 236 Java checks + 51 Apps Script checks (mocked Sheets).
 
 ## License
 

@@ -676,6 +676,182 @@ public class TestFridge {
                 && DinnerLink.cleanId(null).equals("")
                 && DinnerLink.cleanId(" r-1 ").equals("r-1"));
 
+
+        // ---- Multi-entry dinner days (v2.6.0) ----
+        // New script payload: entries authoritative, menu joined,
+        // recipeId = first LINKED entry (not necessarily the first).
+        DinnerLink.Entry[] multiDay = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"menu\":\"Spanish rice + Tacos\","
+            + "\"recipeId\":\"r-1\",\"entries\":["
+            + "{\"name\":\"Spanish rice\",\"recipeId\":\"\"},"
+            + "{\"name\":\"Tacos\",\"recipeId\":\"r-1\"}]},"
+            + "{\"day\":\"Tue\",\"menu\":\"\",\"recipeId\":\"\","
+            + "\"entries\":[]},"
+            + "{\"day\":\"Wed\",\"entries\":[{\"name\":\"Soup\","
+            + "\"recipeId\":\"r-2\"},{\"name\":\"Bread\"}]}]");
+        check("multiDay entries parsed", multiDay[0].entries.size() == 2
+                && multiDay[0].entries.get(0).name.equals("Spanish rice")
+                && !multiDay[0].entries.get(0).hasRecipe()
+                && multiDay[0].entries.get(1).hasRecipe());
+        check("multiDay joined menu + first linked id",
+                multiDay[0].menu.equals("Spanish rice + Tacos")
+                && multiDay[0].recipeId.equals("r-1") && multiDay[0].hasRecipe());
+        check("multiDay empty day", multiDay[1].entries.isEmpty()
+                && multiDay[1].menu.equals("") && multiDay[1].recipeId.equals(""));
+        check("multiDay entries without menu field authoritative",
+                multiDay[2].entries.size() == 2
+                && multiDay[2].menu.equals("Soup + Bread")
+                && multiDay[2].recipeId.equals("r-2"));
+        // Hand-edited B (menu) disagrees with entries: B wins, ids by name
+        DinnerLink.Entry[] hand = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"menu\":\"Tacos + Guac\","
+            + "\"recipeId\":\"r-1\",\"entries\":["
+            + "{\"name\":\"Tacos\",\"recipeId\":\"r-1\"},"
+            + "{\"name\":\"Spanish rice\",\"recipeId\":\"\"}]},"
+            + "{\"day\":\"Tue\",\"menu\":\"\",\"recipeId\":\"r-9\","
+            + "\"entries\":[{\"name\":\"Chili\",\"recipeId\":\"r-9\"}]},"
+            + "{\"day\":\"Wed\",\"menu\":\"Burritos\","
+            + "\"entries\":[{\"name\":\"Tacos\",\"recipeId\":\"r-1\"}]}]");
+        check("hand-edit menu wins, link follows name",
+                hand[0].entries.size() == 2
+                && hand[0].entries.get(0).recipeId.equals("r-1")
+                && hand[0].entries.get(1).name.equals("Guac")
+                && hand[0].entries.get(1).recipeId.equals(""));
+        check("hand-edit cleared menu clears day",
+                hand[1].entries.isEmpty() && hand[1].recipeId.equals(""));
+        check("hand-edit rename unlinks",
+                hand[2].entries.size() == 1
+                && hand[2].entries.get(0).name.equals("Burritos")
+                && hand[2].entries.get(0).recipeId.equals(""));
+        // Nested entry name/recipeId never shadow the row's own fields
+        DinnerLink.Entry[] nested = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"entries\":[{\"name\":\"Tacos\","
+            + "\"recipeId\":\"r-1\"}]}]");
+        check("nested name not read as menu",
+                nested[0].menu.equals("Tacos")
+                && nested[0].entries.size() == 1);
+        // Stringified entries + aliases + numeric id + string item
+        DinnerLink.Entry[] strEntries = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"menu\":\"Stew + Bread\","
+            + "\"entries\":\"[{\\\"menu\\\":\\\"Stew\\\","
+            + "\\\"recipe_id\\\":42},\\\"Bread\\\"]\"}]");
+        check("stringified entries parsed with aliases",
+                strEntries[0].entries.size() == 2
+                && strEntries[0].entries.get(0).recipeId.equals("42")
+                && strEntries[0].entries.get(1).name.equals("Bread"));
+        // Legacy fallback: linked menu with " + " stays ONE entry;
+        // unlinked hand-typed " + " splits into manual entries.
+        DinnerLink.Entry[] legacy = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"menu\":\"Mac + cheese\","
+            + "\"recipeId\":\"r-5\"},"
+            + "{\"day\":\"Tue\",\"menu\":\"Soup + Salad\"},"
+            + "{\"day\":\"Wed\",\"menu\":\"Pizza\"}]");
+        check("legacy linked plus-name single entry",
+                legacy[0].entries.size() == 1
+                && legacy[0].entries.get(0).name.equals("Mac + cheese")
+                && legacy[0].recipeId.equals("r-5"));
+        check("legacy unlinked plus splits manual",
+                legacy[1].entries.size() == 2
+                && legacy[1].menu.equals("Soup + Salad")
+                && legacy[1].recipeId.equals(""));
+        check("legacy single plain", legacy[2].entries.size() == 1
+                && legacy[2].entries.get(0).name.equals("Pizza"));
+        // Positional row with entries JSON in column C
+        DinnerLink.Entry[] posMulti = DinnerLink.parse(
+            "[[\"Mon\",\"Tacos + Rice\","
+            + "[{\"name\":\"Tacos\",\"recipeId\":\"r-1\"},"
+            + "{\"name\":\"Rice\",\"recipeId\":\"\"}]]]");
+        check("positional entries JSON", posMulti[0].entries.size() == 2
+                && posMulti[0].recipeId.equals("r-1"));
+        // entriesJson round-trip incl. quotes/backslash/newline/unicode
+        java.util.List<DinnerLink.Item> tricky =
+                new java.util.ArrayList<DinnerLink.Item>();
+        tricky.add(new DinnerLink.Item("Mac \"n\" cheese \\ big", "r-\"1"));
+        tricky.add(new DinnerLink.Item("Line\nbreak é", ""));
+        String trickyJson = DinnerLink.entriesJson(tricky);
+        java.util.List<DinnerLink.Item> trickyBack =
+                DinnerLink.parseEntriesJson(trickyJson);
+        check("entriesJson round-trip escapes",
+                DinnerLink.sameEntries(tricky, trickyBack)
+                && trickyBack.get(0).name.equals("Mac \"n\" cheese \\ big"));
+        check("entriesJson empty", DinnerLink.entriesJson(
+                new java.util.ArrayList<DinnerLink.Item>()).equals("[]")
+                && DinnerLink.parseEntriesJson("[]").isEmpty());
+        check("parseEntriesJson legacy id null",
+                DinnerLink.parseEntriesJson("r-123") == null
+                && DinnerLink.parseEntriesJson(null) == null
+                && DinnerLink.parseEntriesJson("[not json") == null);
+        check("parseEntriesJson drops blank/orphan",
+                DinnerLink.parseEntriesJson(
+                        "[{\"name\":\"\",\"recipeId\":\"r-x\"},"
+                        + "{\"name\":\"Soup\"},42]").size() == 1);
+        // Joined label / first id / display per item
+        check("joinedLabel", DinnerLink.joinedLabel(tricky)
+                .startsWith("Mac \"n\" cheese")
+                && DinnerLink.joinedLabel(null).equals(""));
+        check("firstRecipeId skips manual",
+                DinnerLink.firstRecipeId(multiDay[0].entries).equals("r-1")
+                && DinnerLink.firstRecipeId(legacy[1].entries).equals(""));
+        check("display item linked book",
+                DinnerLink.displayText(multiDay[0].entries.get(1))
+                        .contains("\uD83D\uDCD6")
+                && DinnerLink.displayText(multiDay[0].entries.get(0))
+                        .equals("Spanish rice"));
+        // Edit logic: add/delete/clear pure parts, input never mutated
+        java.util.List<DinnerLink.Item> base =
+                DinnerLink.copyEntries(multiDay[0].entries);
+        java.util.List<DinnerLink.Item> added =
+                DinnerLink.addManual(base, "  Guac ");
+        check("edit add manual appends trimmed",
+                added.size() == 3 && added.get(2).name.equals("Guac")
+                && added.get(2).recipeId.equals("")
+                && base.size() == 2);
+        check("edit add blank no-op",
+                DinnerLink.addManual(base, "   ").size() == 2
+                && DinnerLink.addManual(base, null).size() == 2);
+        java.util.List<DinnerLink.Item> removed =
+                DinnerLink.removeAt(added, 1);
+        check("edit delete linked entry",
+                removed.size() == 2
+                && DinnerLink.firstRecipeId(removed).equals("")
+                && added.size() == 3);
+        check("edit delete out-of-range no-op",
+                DinnerLink.removeAt(base, 9).size() == 2
+                && DinnerLink.removeAt(base, -1).size() == 2);
+        check("edit clear via empty list",
+                DinnerLink.entriesJson(
+                        DinnerLink.removeAt(
+                                DinnerLink.removeAt(base, 0), 0))
+                        .equals("[]"));
+        check("sameEntries", DinnerLink.sameEntries(base, multiDay[0].entries)
+                && !DinnerLink.sameEntries(base, added)
+                && DinnerLink.sameEntries(null, null));
+        // Reconcile duplicate names consume ids once, case-insensitive
+        java.util.List<DinnerLink.Item> dupes =
+                new java.util.ArrayList<DinnerLink.Item>();
+        dupes.add(new DinnerLink.Item("Tacos", "r-1"));
+        dupes.add(new DinnerLink.Item("Tacos", "r-2"));
+        java.util.List<DinnerLink.Item> dupesBack =
+                DinnerLink.reconcile("tacos + Tacos + Tacos", dupes);
+        check("reconcile duplicate names consume ids once",
+                dupesBack.size() == 3
+                && dupesBack.get(0).recipeId.equals("r-1")
+                && dupesBack.get(1).recipeId.equals("r-2")
+                && dupesBack.get(2).recipeId.equals(""));
+        check("reconcile unchanged keeps entries",
+                DinnerLink.sameEntries(
+                        DinnerLink.reconcile("Tacos + Tacos", dupes), dupes));
+        // Write params + demo data
+        String[][] ep = DinnerLink.entriesWriteParams(4, added);
+        check("entries write params", ep[0][1].equals("Fri")
+                && ep[1][0].equals("entries")
+                && DinnerLink.sameEntries(
+                        DinnerLink.parseEntriesJson(ep[1][1]), added));
+        java.util.List<DinnerLink.Item> demo = DinnerLink.demoEntries();
+        check("demo multiDay-entry generic", demo.size() == 2
+                && demo.get(0).hasRecipe() && !demo.get(1).hasRecipe()
+                && DinnerLink.joinedLabel(demo).contains(" + "));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

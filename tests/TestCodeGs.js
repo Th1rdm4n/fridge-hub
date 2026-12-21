@@ -115,8 +115,12 @@ let r = call({ action: 'get' });
 check('get ok, dinner 7 days', r.ok && r.dinner.length === 7, JSON.stringify(r.dinner[0]));
 check('old Dinner gains recipeId ""', r.dinner[0].menu === 'Leftovers'
   && r.dinner[0].recipeId === '', JSON.stringify(r.dinner[0]));
-check('Dinner header C = RecipeId',
-  ss.sheets.Dinner.getRange(1, 3).getValue() === 'RecipeId', '');
+check('Dinner header C = Entries (JSON)',
+  ss.sheets.Dinner.getRange(1, 3).getValue() === 'Entries (JSON)', '');
+check('legacy day entries synthesized',
+  JSON.stringify(r.dinner[0].entries)
+    === JSON.stringify([{ name: 'Leftovers', recipeId: '' }]),
+  JSON.stringify(r.dinner[0].entries));
 r = call({ action: 'add', item: 'Milk', by: 'Fridge' });
 check('shopping add still works', r.ok && r.item === 'Milk', JSON.stringify(r));
 r = call({ action: 'dinner', day: 'Tue', menu: 'Soup' }); // old client, no recipeId
@@ -134,6 +138,144 @@ check('get returns linked dinner', r.dinner[1].menu === 'Tacos (spicy)'
   && r.dinner[1].recipeId === 'id-1', JSON.stringify(r.dinner[1]));
 r = call({ action: 'dinnerSet', day: 'Tue', menu: 'Pizza', recipeId: '' });
 check('empty recipeId unlinks', r.ok && r.recipeId === '', JSON.stringify(r));
+
+
+// ---- dinner multi-entry (v2.6.0): dinnerEntries write/read ----
+const dinnerSheet = ss.sheets.Dinner;
+function dinnerCells(row) { // row 2=Mon .. 8=Sun
+  return dinnerSheet.getRange(row, 1, 1, 3).getValues()[0];
+}
+r = call({ action: 'dinnerEntries', day: 'Wed', entries: JSON.stringify([
+  { name: 'Tacos', recipeId: 'id-9' },
+  { name: 'Spanish rice', recipeId: '' },
+  { name: 'Salad', recipeId: 'id-10' },
+]) });
+check('dinnerEntries multi write', r.ok
+  && r.menu === 'Tacos + Spanish rice + Salad'
+  && r.recipeId === 'id-9' && r.entries.length === 3
+  && r.entries[1].recipeId === '', JSON.stringify(r));
+check('B joined, C JSON authoritative',
+  dinnerCells(4)[1] === 'Tacos + Spanish rice + Salad'
+  && JSON.parse(dinnerCells(4)[2]).length === 3
+  && JSON.parse(dinnerCells(4)[2])[2].recipeId === 'id-10',
+  JSON.stringify(dinnerCells(4)));
+r = call({ action: 'get' });
+check('get returns multi entries + first-linked recipeId',
+  r.dinner[2].entries.length === 3 && r.dinner[2].recipeId === 'id-9'
+  && r.dinner[2].menu === 'Tacos + Spanish rice + Salad',
+  JSON.stringify(r.dinner[2]));
+r = call({ action: 'dinnerEntries', day: 'Thu', entries: JSON.stringify([
+  { name: 'Rice' }, { name: 'Curry', recipeId: 'id-11' },
+]) }, true); // POST form, like recipe actions
+check('dinnerEntries POST form + first LINKED id (not first entry)',
+  r.ok && r.recipeId === 'id-11' && r.entries[0].recipeId === '',
+  JSON.stringify(r));
+r = JSON.parse(sandbox.doPost({
+  parameter: {},
+  postData: { type: 'application/json', contents: JSON.stringify({
+    token: 'test-token', action: 'dinnerEntries', day: 'Thu',
+    entries: [{ name: 'Soup', recipeId: 'id-12' }, 'Bread'],
+  }) },
+}).text);
+check('dinnerEntries JSON body array + string entry cleaned',
+  r.ok && r.menu === 'Soup + Bread' && r.entries[1].recipeId === '',
+  JSON.stringify(r));
+r = call({ action: 'dinnerEntries', day: 'Thu', entries: JSON.stringify([
+  { name: '  ', recipeId: 'id-orphan' },
+  { menu: 'Stew', recipe_id: 'id-13' },
+]) });
+check('dinnerEntries drops blank names, menu/recipe_id aliases',
+  r.ok && r.entries.length === 1 && r.entries[0].name === 'Stew'
+  && r.entries[0].recipeId === 'id-13', JSON.stringify(r.entries));
+r = call({ action: 'dinnerEntries', day: 'Wed', entries: '[]' });
+check('empty entries clears B and C', r.ok && r.menu === ''
+  && r.recipeId === '' && r.entries.length === 0
+  && dinnerCells(4)[1] === '' && dinnerCells(4)[2] === '',
+  JSON.stringify(dinnerCells(4)));
+r = call({ action: 'dinnerEntries', day: 'Wed', entries: '[not json' });
+check('invalid entries JSON refused', !r.ok && /not valid JSON/.test(r.error),
+  r.error || '');
+r = call({ action: 'dinnerEntries', day: 'Wed' });
+check('missing entries refused', !r.ok && /Missing entries/.test(r.error),
+  r.error || '');
+r = call({ action: 'dinnerEntries', day: 'Wed', entries: '{"name":"x"}' });
+check('non-array entries refused', !r.ok && /must be a JSON array/.test(r.error),
+  r.error || '');
+r = call({ action: 'dinnerEntries', day: 'Funday', entries: '[]' });
+check('bad day refused', !r.ok && /Bad day/.test(r.error), r.error || '');
+
+// Legacy single write against multi/single days (backward compat).
+call({ action: 'dinnerEntries', day: 'Fri', entries: JSON.stringify([
+  { name: 'Pizza', recipeId: 'id-20' }, { name: 'Wings', recipeId: 'id-21' },
+]) });
+r = call({ action: 'dinner', day: 'Fri', menu: 'Soup' }); // absent recipeId
+check('old write on multi day: single entry, no link smearing',
+  r.ok && r.entries.length === 1 && r.recipeId === ''
+  && dinnerCells(6)[1] === 'Soup'
+  && JSON.parse(dinnerCells(6)[2]).length === 1, JSON.stringify(r));
+call({ action: 'dinnerSet', day: 'Sat', menu: 'Chili', recipeId: 'id-7' });
+r = call({ action: 'dinner', day: 'Sat', menu: 'Chili (spicy)' });
+check('old write absent id preserves SINGLE link, C stays JSON',
+  r.ok && r.recipeId === 'id-7' && r.entries.length === 1
+  && JSON.parse(dinnerCells(7)[2])[0].recipeId === 'id-7',
+  JSON.stringify(r));
+r = call({ action: 'dinnerSet', day: 'Sat', menu: '', recipeId: 'id-7' });
+check('legacy blank menu clears both cells', r.ok && r.entries.length === 0
+  && dinnerCells(7)[1] === '' && dinnerCells(7)[2] === '',
+  JSON.stringify(dinnerCells(7)));
+
+// Legacy plain-recipeId C cell (pre-v2.6 sheet, never rewritten).
+dinnerSheet.getRange(8, 1, 1, 3).setValues([['Sun', 'Mac + cheese', 'legacy-1']]);
+r = call({ action: 'get' });
+check('legacy C id: whole B is one linked entry (never split)',
+  r.dinner[6].entries.length === 1
+  && r.dinner[6].entries[0].name === 'Mac + cheese'
+  && r.dinner[6].recipeId === 'legacy-1', JSON.stringify(r.dinner[6]));
+r = call({ action: 'dinner', day: 'Sun', menu: 'Mac + cheese bowl' });
+check('old write preserves legacy-cell link', r.ok
+  && r.recipeId === 'legacy-1' && r.entries.length === 1, JSON.stringify(r));
+
+// Kelly hand-editing B in the Sheet: B wins, ids preserved by name.
+call({ action: 'dinnerEntries', day: 'Wed', entries: JSON.stringify([
+  { name: 'Tacos', recipeId: 'id-9' }, { name: 'Spanish rice' },
+]) });
+dinnerSheet.getRange(4, 2).setValue('Spanish rice + Tacos + Guac');
+r = call({ action: 'get' });
+check('hand-edit B reorder+add: links follow names, new entry manual',
+  r.dinner[2].entries.length === 3
+  && r.dinner[2].entries[0].recipeId === ''
+  && r.dinner[2].entries[1].recipeId === 'id-9'
+  && r.dinner[2].entries[2].name === 'Guac'
+  && r.dinner[2].recipeId === 'id-9', JSON.stringify(r.dinner[2].entries));
+dinnerSheet.getRange(4, 2).setValue('Burritos + Spanish rice');
+r = call({ action: 'get' });
+check('hand-edit B rename unlinks renamed dish',
+  r.dinner[2].entries[0].name === 'Burritos'
+  && r.dinner[2].entries[0].recipeId === ''
+  && r.dinner[2].recipeId === '', JSON.stringify(r.dinner[2].entries));
+dinnerSheet.getRange(4, 2).setValue('');
+r = call({ action: 'get' });
+check('hand-edit B cleared clears day despite stale C',
+  r.dinner[2].entries.length === 0 && r.dinner[2].menu === ''
+  && r.dinner[2].recipeId === '', JSON.stringify(r.dinner[2]));
+call({ action: 'dinnerEntries', day: 'Wed', entries: JSON.stringify([
+  { name: 'Tacos', recipeId: 'id-1' }, { name: 'Tacos', recipeId: 'id-2' },
+]) });
+dinnerSheet.getRange(4, 2).setValue('tacos + Tacos + Tacos');
+r = call({ action: 'get' });
+check('hand-edit duplicate names consume each id once',
+  r.dinner[2].entries.map(e => e.recipeId).join(',')
+    === 'id-1,id-2,', JSON.stringify(r.dinner[2].entries));
+dinnerSheet.getRange(2, 1, 1, 3).setValues([['Mon', 'Soup + Salad', '']]);
+r = call({ action: 'get' });
+check('hand-typed B with no C splits into manual entries',
+  r.dinner[0].entries.length === 2 && r.dinner[0].recipeId === ''
+  && r.dinner[0].menu === 'Soup + Salad', JSON.stringify(r.dinner[0]));
+dinnerSheet.getRange(2, 3).setValue('[not json');
+r = call({ action: 'get' });
+check('garbled C JSON falls back to manual B split',
+  r.dinner[0].entries.length === 2 && r.dinner[0].recipeId === '',
+  JSON.stringify(r.dinner[0]));
 
 // ---- recipes: first claim, edit-by-anyone, owner preserved ----
 r = call({ action: 'recipeUpsert', id: 'id-1', owner: 'Matthew',

@@ -1885,7 +1885,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- dinner ----------
+    // ---------- dinner (multi-entry days, v2.6.0) ----------
+    // A day is a list of entries {name, recipeId?}: linked Recipe Box
+    // dishes (📖, underlined, tap opens that recipe) plus manual dishes
+    // typed here or in the Sheet. Local prefs per day: dinner_entries_i
+    // (JSON, the real model) plus dinner_i (joined " + ") and
+    // dinner_recipe_i (first linked id) kept in sync for downgrade /
+    // old-client compat. Sync: action=dinnerEntries via GoogleSheets,
+    // with a legacy single-write fallback on a pre-v2.6.0 script.
 
     private String[] dinnerLocal() {
         String[] d = new String[7];
@@ -1901,14 +1908,46 @@ public class MainActivity extends Activity {
         return d;
     }
 
+    /** Entry list for one day; legacy prefs synthesize a single entry. */
+    private List<DinnerLink.Item> dinnerEntriesLocal(int idx) {
+        if (prefs.contains("dinner_entries_" + idx)) {
+            List<DinnerLink.Item> parsed = DinnerLink.parseEntriesJson(
+                    prefs.getString("dinner_entries_" + idx, ""));
+            if (parsed != null) return parsed;
+        }
+        return DinnerLink.legacyEntries(dinnerLocal()[idx],
+                dinnerRecipeLocal()[idx]);
+    }
+
+    /** Store a day locally: entries JSON + joined/first-link compat. */
+    private void saveDinnerLocal(int idx, List<DinnerLink.Item> items) {
+        List<DinnerLink.Item> clean = DinnerLink.cleanEntries(items);
+        prefs.edit()
+                .putString("dinner_entries_" + idx,
+                        DinnerLink.entriesJson(clean))
+                .putString("dinner_" + idx, DinnerLink.joinedLabel(clean))
+                .putString("dinner_recipe_" + idx,
+                        DinnerLink.firstRecipeId(clean))
+                .apply();
+    }
+
+    /** True on a fresh install (no dinner ever saved/pulled): the tab
+     *  shows one generic demo day instead of seven blanks. */
+    private boolean dinnerNeverSaved() {
+        for (int i = 0; i < 7; i++)
+            if (prefs.contains("dinner_" + i)
+                    || prefs.contains("dinner_entries_" + i)) return false;
+        return true;
+    }
+
     private void renderDinner(LinearLayout page) {
         page.addView(text("WEEKLY DINNER MENU", 22, Retro.ORANGE_DARK, true));
         page.addView(text(GoogleSheets.connected(this)
-                ? "Synced with the shared Google Sheet (Dinner tab). Tap a day to edit; tap a 📖 dinner to open its recipe."
-                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap a day to edit; tap a 📖 dinner to open its recipe.",
+                ? "Synced with the shared Google Sheet (Dinner tab). Tap EDIT on a day to add or remove dishes — a day can hold several. Tap a 📖 dish to open its recipe."
+                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap EDIT on a day to add or remove dishes — a day can hold several. Tap a 📖 dish to open its recipe.",
                 15, Retro.FADED, false));
-        String[] dinner = dinnerLocal();
-        String[] dinnerRecipe = dinnerRecipeLocal();
+        boolean showDemo = dinnerNeverSaved()
+                && !GoogleSheets.connected(this);
         int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7; // Mon=0
         LinearLayout row1 = new LinearLayout(this);
         LinearLayout row2 = new LinearLayout(this);
@@ -1920,34 +1959,55 @@ public class MainActivity extends Activity {
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setBackground(rounded(i == todayIdx ? Retro.HARVEST_GOLD : Retro.CARD, 12));
             cell.setPadding(dp(12), dp(10), dp(12), dp(10));
-            cell.setMinimumHeight(dp(150));
+            cell.setMinimumHeight(dp(170));
             cell.addView(text(DAYS_FULL[i].toUpperCase(Locale.US)
                     + (i == todayIdx ? "  • TODAY" : ""), 16,
                     i == todayIdx ? Retro.CHOC : Retro.AVOCADO_DEEP, true));
-            DinnerLink.Entry entry = new DinnerLink.Entry();
-            entry.menu = dinner[i];
-            entry.recipeId = dinnerRecipe[i];
-            if (entry.hasRecipe()) {
-                // Linked dinner (planned from Recipe Box): name is the
-                // link — 📖 + underline, tap opens that recipe. The rest
-                // of the cell still tap-to-edits like every other day.
-                final String recipeId = entry.recipeId;
-                TextView link = text(DinnerLink.displayText(entry), 21,
-                        Retro.ORANGE_DARK, true);
-                link.setPaintFlags(link.getPaintFlags()
-                        | Paint.UNDERLINE_TEXT_FLAG);
-                link.setPadding(0, dp(4), 0, dp(4));
-                link.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) { launchRecipeBox(recipeId); }
-                });
-                cell.addView(link);
-                cell.addView(text("tap name for recipe • tap day to edit",
-                        13, Retro.FADED, false));
+            boolean demo = showDemo && i == 4; // Friday demo example
+            List<DinnerLink.Item> items = demo
+                    ? DinnerLink.demoEntries() : dinnerEntriesLocal(i);
+            if (demo)
+                cell.addView(text("DEMO EXAMPLE — tap EDIT to plan yours",
+                        12, Retro.FADED, true));
+            if (items.isEmpty()) {
+                cell.addView(text("— nothing planned —",
+                        19, Retro.FADED, false));
             } else {
-                cell.addView(text(dinner[i].length() > 0 ? dinner[i]
-                                : "— tap to plan —",
-                        21, Retro.CHOC, dinner[i].length() > 0));
+                for (DinnerLink.Item item : items) {
+                    if (item.hasRecipe() && !demo) {
+                        // Linked dish: name is the link — 📖 + underline,
+                        // tap opens that exact recipe in Recipe Box.
+                        final String recipeId = item.recipeId;
+                        TextView link = text(DinnerLink.displayText(item),
+                                20, Retro.ORANGE_DARK, true);
+                        link.setPaintFlags(link.getPaintFlags()
+                                | Paint.UNDERLINE_TEXT_FLAG);
+                        link.setPadding(0, dp(3), 0, dp(3));
+                        link.setOnClickListener(new View.OnClickListener() {
+                            public void onClick(View v) {
+                                launchRecipeBox(recipeId);
+                            }
+                        });
+                        cell.addView(link);
+                    } else {
+                        TextView plain = text(DinnerLink.displayText(item),
+                                20, Retro.CHOC, true);
+                        plain.setPadding(0, dp(3), 0, dp(3));
+                        cell.addView(plain);
+                    }
+                }
             }
+            Button edit = bigButton("✎  EDIT", Retro.TEAL);
+            edit.setTextSize(15);
+            edit.setMinHeight(dp(46));
+            LinearLayout.LayoutParams elp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            elp.setMargins(0, dp(8), 0, 0);
+            edit.setLayoutParams(elp);
+            edit.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { editDinner(idx); }
+            });
+            cell.addView(edit);
             cell.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { editDinner(idx); }
             });
@@ -1971,44 +2031,195 @@ public class MainActivity extends Activity {
         });
         page.addView(recipes);
         page.addView(text("Pull the tablet off the fridge and cook from the card. "
-                + "Recipe Box has a FRIDGE HUB button to come back.",
+                + "Recipe Box has a FRIDGE HUB button to come back. "
+                + "Planning a recipe for a day that already has dishes adds to it — nothing is replaced.",
                 15, Retro.FADED, false));
     }
 
+    /**
+     * EDIT dialog for one day (Matthew, Dec 20 2026: "put an edit
+     * button on the fridge list to manually edit days" + multiple
+     * recipes per day): lists what the day already holds, delete per
+     * entry, add a manual dish, clear the day; Save writes the whole
+     * list via dinnerEntries. Plain LinearLayout-in-ScrollView form,
+     * try/catch + toast on every entry point (Dec 19 dialog lesson).
+     */
     private void editDinner(final int idx) {
-        final String oldMenu = dinnerLocal()[idx];
-        final String oldRecipeId = dinnerRecipeLocal()[idx];
-        final EditText input = new EditText(this);
-        input.setText(oldMenu);
-        input.setHint("e.g. Tacos + Spanish rice");
-        input.setTextSize(20);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(8), dp(20), dp(4));
-        if (oldRecipeId.length() > 0 && oldMenu.length() > 0)
-            form.addView(text("📖 Linked to a Recipe Box recipe. Saving the "
-                    + "same name keeps the link; typing a different dinner "
-                    + "removes it.", 15, Retro.FADED, false));
-        form.addView(input);
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(DAYS_FULL[idx] + " dinner")
-                .setView(form);
-        b.setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        String val = input.getText().toString().trim();
-                        // Unchanged name keeps the recipe link; a manually
-                        // changed/cleared dinner drops it (DinnerLink rule).
-                        String recipeId = DinnerLink.resolveRecipeId(
-                                oldMenu, oldRecipeId, val);
-                        prefs.edit().putString("dinner_" + idx, val)
-                                .putString("dinner_recipe_" + idx, recipeId)
-                                .apply();
-                        render();
-                        pushDinner(idx, val, recipeId);
+        try {
+            final List<DinnerLink.Item> working =
+                    DinnerLink.copyEntries(dinnerEntriesLocal(idx));
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            form.setPadding(dp(20), dp(8), dp(20), dp(4));
+            form.addView(text("Dishes on " + DAYS_FULL[idx]
+                    + " — changes apply when you tap Save. "
+                    + "📖 dishes stay linked unless you delete them here; "
+                    + "dishes typed here are manual (plan from Recipe Box "
+                    + "to link a recipe).", 15, Retro.FADED, false));
+            final LinearLayout entriesBox = new LinearLayout(this);
+            entriesBox.setOrientation(LinearLayout.VERTICAL);
+            form.addView(entriesBox);
+
+            final EditText input = new EditText(this);
+            input.setHint("Add a dish, e.g. Spanish rice");
+            input.setTextSize(19);
+            input.setSingleLine(true);
+            Button add = bigButton("＋ ADD", Retro.ORANGE_DARK);
+            add.setTextSize(16);
+            add.setMinHeight(dp(52));
+            LinearLayout addRow = new LinearLayout(this);
+            addRow.setOrientation(LinearLayout.HORIZONTAL);
+            addRow.setGravity(Gravity.CENTER_VERTICAL);
+            addRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams alp =
+                    new LinearLayout.LayoutParams(dp(130), -2);
+            alp.setMargins(dp(8), 0, 0, 0);
+            addRow.addView(add, alp);
+            form.addView(addRow);
+
+            Button clear = bigButton("CLEAR DAY", Retro.DEEP_RED);
+            clear.setTextSize(15);
+            clear.setMinHeight(dp(46));
+            LinearLayout.LayoutParams clp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            clp.setMargins(0, dp(10), 0, dp(4));
+            clear.setLayoutParams(clp);
+            form.addView(clear);
+
+            final Runnable rebuild = new Runnable() {
+                public void run() {
+                    try {
+                        entriesBox.removeAllViews();
+                        if (working.isEmpty()) {
+                            entriesBox.addView(text(
+                                    "Nothing planned yet — add a dish below.",
+                                    17, Retro.FADED, false));
+                        }
+                        for (int i = 0; i < working.size(); i++) {
+                            final int entryIdx = i;
+                            DinnerLink.Item item = working.get(i);
+                            LinearLayout row = new LinearLayout(
+                                    MainActivity.this);
+                            row.setOrientation(LinearLayout.HORIZONTAL);
+                            row.setGravity(Gravity.CENTER_VERTICAL);
+                            row.setPadding(0, dp(4), 0, dp(4));
+                            TextView name = text(
+                                    DinnerLink.displayText(item)
+                                            + (item.hasRecipe()
+                                                    ? "  (linked recipe)"
+                                                    : ""),
+                                    19, item.hasRecipe()
+                                            ? Retro.ORANGE_DARK : Retro.CHOC,
+                                    true);
+                            row.addView(name, new LinearLayout.LayoutParams(
+                                    0, -2, 1f));
+                            Button del = bigButton("✕ DELETE",
+                                    Retro.DEEP_RED);
+                            del.setTextSize(14);
+                            del.setMinHeight(dp(44));
+                            del.setOnClickListener(
+                                    new View.OnClickListener() {
+                                public void onClick(View v) {
+                                    try {
+                                        List<DinnerLink.Item> next =
+                                                DinnerLink.removeAt(
+                                                        working, entryIdx);
+                                        working.clear();
+                                        working.addAll(next);
+                                        run();
+                                    } catch (Exception e) {
+                                        Logg.log("dinner delete error: " + e);
+                                        toast("Couldn't delete: "
+                                                + e.getMessage());
+                                    }
+                                }
+                            });
+                            row.addView(del, new LinearLayout.LayoutParams(
+                                    dp(140), -2));
+                            entriesBox.addView(row);
+                        }
+                    } catch (Exception e) {
+                        Logg.log("dinner edit rebuild error: " + e);
+                        toast("Couldn't draw the dish list: "
+                                + e.getMessage());
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                }
+            };
+            rebuild.run();
+
+            add.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        String val = input.getText().toString().trim();
+                        if (val.length() == 0) {
+                            toast("Type a dish name first");
+                            return;
+                        }
+                        List<DinnerLink.Item> next =
+                                DinnerLink.addManual(working, val);
+                        working.clear();
+                        working.addAll(next);
+                        input.setText("");
+                        rebuild.run();
+                    } catch (Exception e) {
+                        Logg.log("dinner add error: " + e);
+                        toast("Couldn't add: " + e.getMessage());
+                    }
+                }
+            });
+            clear.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        working.clear();
+                        input.setText("");
+                        rebuild.run();
+                        toast(DAYS_FULL[idx]
+                                + " cleared — tap Save to keep it");
+                    } catch (Exception e) {
+                        Logg.log("dinner clear error: " + e);
+                        toast("Couldn't clear: " + e.getMessage());
+                    }
+                }
+            });
+
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(form, new ScrollView.LayoutParams(-1, -2));
+            new AlertDialog.Builder(this)
+                    .setTitle(DAYS_FULL[idx] + " dinner")
+                    .setView(scroll)
+                    .setPositiveButton("Save",
+                            new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            try {
+                                // Text typed but not ADDed still counts.
+                                String pending = input.getText()
+                                        .toString().trim();
+                                List<DinnerLink.Item> toSave = pending
+                                        .length() > 0
+                                        ? DinnerLink.addManual(working,
+                                                pending)
+                                        : DinnerLink.copyEntries(working);
+                                saveDinnerLocal(idx, toSave);
+                                render();
+                                toast(toSave.isEmpty()
+                                        ? DAYS_FULL[idx] + " cleared"
+                                        : DAYS_FULL[idx] + ": "
+                                                + DinnerLink.joinedLabel(
+                                                        toSave));
+                                pushDinnerEntries(idx, toSave);
+                            } catch (Exception e) {
+                                Logg.log("dinner save error: " + e);
+                                toast("Couldn't save dinner: "
+                                        + e.getMessage());
+                            }
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } catch (Exception e) {
+            Logg.log("dinner edit open error: " + e);
+            toast("Couldn't open dinner editor: " + e.getMessage());
+        }
     }
 
     private void pullDinner() {
@@ -2023,13 +2234,17 @@ public class MainActivity extends Activity {
                     SharedPreferences.Editor ed = prefs.edit();
                     boolean changed = false;
                     for (int i = 0; i < 7; i++) {
-                        if (!dinner[i].menu.equals(
-                                prefs.getString("dinner_" + i, ""))) {
+                        String entriesJson = DinnerLink.entriesJson(
+                                dinner[i].entries);
+                        if (!entriesJson.equals(prefs.getString(
+                                "dinner_entries_" + i, null))
+                                || !dinner[i].menu.equals(
+                                        prefs.getString("dinner_" + i, ""))
+                                || !dinner[i].recipeId.equals(
+                                        DinnerLink.cleanId(prefs.getString(
+                                                "dinner_recipe_" + i, "")))) {
+                            ed.putString("dinner_entries_" + i, entriesJson);
                             ed.putString("dinner_" + i, dinner[i].menu);
-                            changed = true;
-                        }
-                        if (!dinner[i].recipeId.equals(DinnerLink.cleanId(
-                                prefs.getString("dinner_recipe_" + i, "")))) {
                             ed.putString("dinner_recipe_" + i,
                                     dinner[i].recipeId);
                             changed = true;
@@ -2046,19 +2261,47 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void pushDinner(final int idx, final String val,
-                            final String recipeId) {
+    private void pushDinnerEntries(final int idx,
+                                   final List<DinnerLink.Item> items) {
         if (!GoogleSheets.connected(this)) return;
         bg(new Runnable() {
             public void run() {
                 try {
                     GoogleSheets.ensureSetup(MainActivity.this);
-                    GoogleSheets.writeDinner(MainActivity.this, idx, val,
-                            recipeId);
+                    GoogleSheets.writeDinnerEntries(MainActivity.this,
+                            idx, items);
+                    Logg.log("dinnerEntries push ok day=" + DAYS[idx]
+                            + " entries=" + items.size());
                 } catch (Exception e) {
-                    Logg.log("dinner push failed: " + e.getMessage());
+                    if (ShiftEntry.isUnknownAction(e.getMessage())) {
+                        // Pre-v2.6.0 Code.gs: save the joined text +
+                        // first link the old way so nothing is lost,
+                        // and say plainly what unlocks multi-dish.
+                        Logg.log("dinnerEntries unknown action, "
+                                + "legacy fallback push");
+                        try {
+                            GoogleSheets.writeDinner(MainActivity.this,
+                                    idx, DinnerLink.joinedLabel(items),
+                                    DinnerLink.firstRecipeId(items));
+                            ui(new Runnable() { public void run() {
+                                toast("Saved as one line — redeploy "
+                                        + "Code.gs as a new version for "
+                                        + "multi-dish days");
+                            } });
+                        } catch (Exception e2) {
+                            Logg.log("dinner legacy push failed: "
+                                    + e2.getMessage());
+                            ui(new Runnable() { public void run() {
+                                toast("Dinner saved locally; Sheet sync "
+                                        + "failed");
+                            } });
+                        }
+                        return;
+                    }
+                    Logg.log("dinnerEntries push failed: " + e.getMessage());
                     ui(new Runnable() { public void run() {
-                        toast("Dinner saved locally; Sheet sync failed"); } });
+                        toast("Dinner saved locally; Sheet sync failed");
+                    } });
                 }
             }
         });

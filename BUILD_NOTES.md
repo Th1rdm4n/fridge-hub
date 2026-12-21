@@ -5,7 +5,46 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.5.0 (versionCode 14), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.6.0 (versionCode 15), minSdk 26, targetSdk 34.
+- v2.6.0 multi-entry dinner days + EDIT button (Dec 20, 2026, Matthew:
+  "put an edit button on the fridge list to manually edit days" + "add
+  multiple recipes to one day. Maybe when adding just confirm what
+  exists? And add to it?"): a dinner day is now a LIST of entries
+  {name, recipeId?} (shared spec with Recipe Box + Code.gs). Sheet
+  Dinner tab: B = names joined " + " (Kelly-readable/editable), C =
+  JSON array string of entries (authoritative when present/parseable;
+  legacy plain-recipeId C still reads as one linked entry, whole B as
+  its name). action=get rows {day, menu joined, recipeId = first
+  linked entry id or "" (old-client compat), entries:[{name,
+  recipeId}]}. New write action dinnerEntries (day + entries JSON
+  array string; GET param, POST form, or JSON body; empty clears B+C).
+  Legacy dinner/dinnerSet single write sets one entry B/C-consistent;
+  recipeId absent preserves the link only when the day currently holds
+  exactly one entry (backward-compat tests green; no link smearing
+  from a multi-entry day). Kelly hand-editing B: if B differs from the
+  joined C names, B wins — split on " + ", recipeId preserved only by
+  name match (exact, then case-insensitive, each id consumed once);
+  renaming unlinks, clearing B clears the day. DINNER tab stacks
+  entries per day (each linked 📖 underlined tappable -> Recipe Box
+  recipe_id deep link as v2.5.0; manual plain), explicit ✎ EDIT button
+  per day (cell tap also edits) -> dialog listing existing entries
+  with per-entry DELETE, add-manual field (+ ADD; typed-but-not-added
+  text counts on Save), CLEAR DAY, Save via dinnerEntries; plain
+  LinearLayout-in-ScrollView, try/catch+toast on open/add/delete/
+  clear/save, refresh after save; OPEN RECIPE BOX kept. Local prefs
+  dinner_entries_i JSON + dinner_i/dinner_recipe_i compat mirrors.
+  Old script (dinnerEntries unknown action): falls back to legacy
+  joined-text + first-link write with a redeploy toast — no text lost.
+  Fresh install (no dinner saved, not connected) shows one generic
+  Friday demo day (linked + manual); never stored/synced. Pure logic
+  DinnerLink.java (entries parse legacy/new, reconcile, joined label,
+  JSON round-trip, add/delete); desktop tests 236/236 (30 new) +
+  Code.gs tests 51/51 (23 new: multi write/read GET/POST/JSON-body,
+  legacy compat, hand-edit B reorder/rename/clear/duplicates, clear,
+  old dinner write). Requires updated Code.gs redeployed as a NEW
+  VERSION (same /exec, same TOKEN, no new permission) for multi-entry
+  sync; until then the tab works locally + legacy fallback. On-device
+  tap test pending.
 - v2.5.0 dinner -> Recipe Box linking (Dec 20, 2026): a dinner planned
   from Recipe Box carries its recipe id through the shared Sheet (Dinner
   tab column C `recipeId`; action=get rows gain optional `recipeId`,
@@ -227,10 +266,13 @@ Sideload the APK; no root/unlock needed.
 - **FUTSAL** — same events filtered by keywords (default
   `futsal, dragons, lochy, soccer`, editable), next-up countdown card,
   upcoming list with location/court.
-- **DINNER** — Mon–Sun grid, tap a day to edit; a dinner planned from
-  Recipe Box shows 📖 + underline and tapping its name opens that recipe.
-  Local storage; syncs to the shared Sheet's "Dinner" tab (incl. recipeId
-  column C) via the Apps Script when connected.
+- **DINNER** — Mon–Sun grid; each day holds a list of dishes (stacked),
+  ✎ EDIT per day to add/remove/clear manually. A dish planned from
+  Recipe Box shows 📖 + underline and tapping its name opens that recipe;
+  planning onto a day that already has dishes adds to it. Local storage;
+  syncs to the shared Sheet's "Dinner" tab (B = names joined " + ",
+  C = entries JSON) via the Apps Script when connected. Kelly editing
+  column B directly works: " + " separates dishes, links follow names.
 - **SHOPPING** — shared Sheet's "Shopping" tab via the Apps Script: tap to
   check off (writes back, script verifies the row still holds that item),
   add item (append, added-by "Fridge"), clear checked (script deletes
@@ -367,3 +409,14 @@ Fridge app dinner-tap deep link is a separate Fridge Hub revision:
 launch com.muse.recipebox with extra "recipe_id"=<uuid> (or
 recipebox://recipe/<uuid>); manual dinner edits must send recipeId=""
 to unlink, preserving sends the stored recipeId.
+
+## Code.gs multi-entry dinners (Dec 20, 2026, with Fridge Hub v2.6.0)
+Dinner column C is now the entries JSON array (header "Entries (JSON)",
+auto-renamed from "RecipeId"; legacy plain-id cells still read). New
+action dinnerEntries; get rows gain entries[]; legacy dinner/dinnerSet
+unchanged in shape. Hand-edited column B wins over C with name-match
+link preservation (see v2.6.0 entry above). Matthew must paste +
+redeploy as NEW VERSION (same /exec, same TOKEN) before multi-entry
+sync / Recipe Box add-to-day works; no new Google permission. Tests:
+tests/TestCodeGs.js 51/51 + node --check (via a .js copy; node rejects
+the .gs extension directly).

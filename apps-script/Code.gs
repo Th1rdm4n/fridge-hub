@@ -19,9 +19,18 @@
  *
  * Sheet layout (tabs/headers/day rows are created automatically if missing):
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by   (row 1 = header)
- *   "Dinner":   A=day (Mon..Sun), B=menu text, C=recipeId (rows 2-8;
- *               recipeId = Recipe Box recipe UUID linked to that day,
- *               "" = plain menu text with no linked recipe)
+ *   "Dinner":   A=day (Mon..Sun), B=menu text, C=entries JSON (rows 2-8;
+ *               a day is a LIST of entries {name, recipeId?} — e.g. a
+ *               linked recipe plus a manual side. B holds the entry
+ *               names joined " + " so Kelly can read/edit it directly
+ *               in the Sheet; C holds the JSON array string and is
+ *               authoritative when present/parseable. Kelly hand-editing
+ *               B: if B no longer matches the joined C names, B wins —
+ *               it is split on " + " into manual entries, preserving a
+ *               recipeId only where a name still matches a C entry
+ *               (exact, then case-insensitive; each id used once).
+ *               Legacy sheets: C as a plain recipeId (pre-v2.6) still
+ *               reads as one linked entry named by the whole B text.)
  *   "Recipes":  A=id (UUID), B=owner, C=updatedAt (epoch ms),
  *               D=deleted (TRUE/FALSE tombstone), E=json (full recipe card
  *               as a JSON string; favorites/notes/cooked are shared)
@@ -37,12 +46,25 @@
  *   ?token=T&action=add&item=Milk&by=Fridge
  *   ?token=T&action=toggle&row=3&done=TRUE&item=Milk   (item optional check)
  *   ?token=T&action=clear                              (delete checked rows)
+ *   ?token=T&action=dinnerEntries&day=Mon&entries=<JSON array string>
+ *        entries = [{"name":"Tacos","recipeId":"<uuid>"},
+ *                   {"name":"Spanish rice"}]  (recipeId optional/""
+ *        = manual entry). Writes B = names joined " + " and
+ *        C = the JSON array; an empty array clears both B and C.
+ *        Accepted as GET params, POST form fields, or a JSON body
+ *        (entries as an actual array), like the recipe actions.
  *   ?token=T&action=dinner&day=Mon&menu=Tacos&recipeId=<uuid or "">
  *   ?token=T&action=dinnerSet&day=Mon&menu=Tacos&recipeId=<uuid or "">
- *        (dinnerSet is an alias of dinner. recipeId present = set/clear the
- *         link; recipeId ABSENT = leave the stored link unchanged, so old
- *         menu-only clients don't destroy it. A client editing the menu
- *         text by hand should send recipeId="" to unlink.)
+ *        (dinnerSet is an alias of dinner; legacy single-entry write:
+ *         sets ONE entry {name:menu, recipeId}, B/C kept consistent.
+ *         recipeId present = set/clear the link; recipeId ABSENT =
+ *         preserve the stored link only when the day currently holds
+ *         exactly one entry, so old menu-only clients don't destroy a
+ *         single link — and never smear one link from a multi-entry
+ *         day onto a replacement menu.)
+ *   action=get dinner rows: {day, menu (joined " + "), recipeId (first
+ *        linked entry's id or "", for old clients), entries:[{name,
+ *        recipeId}]}.
  *   ?token=T&action=recipesList[&since=<epoch ms>]
  *        -> {ok, recipes:[{id,owner,updatedAt,deleted,title,json}]}
  *           json is a STRING holding the full card; tombstones included.
@@ -139,6 +161,8 @@ function handle_(e) {
       if (action === 'clear') return json_(clearDone_(shopping));
       if (action === 'dinner' || action === 'dinnerSet')
         return json_(writeDinner_(dinner, p));
+      if (action === 'dinnerEntries')
+        return json_(writeDinnerEntries_(dinner, p));
       if (action === 'recipesList')
         return json_(listRecipes_(ensureRecipes_(ss), p));
       if (action === 'recipeUpsert')
@@ -177,10 +201,15 @@ function ensureDinner_(ss) {
   var sh = ss.getSheetByName('Dinner');
   if (!sh) sh = ss.insertSheet('Dinner');
   if (String(sh.getRange(1, 1).getValue()).trim() === '') {
-    sh.getRange(1, 1, 1, 3).setValues([['Day', 'Menu', 'RecipeId']]);
-  } else if (String(sh.getRange(1, 3).getValue()).trim() === '') {
-    // Pre-recipe-link sheet: gain column C without touching A/B.
-    sh.getRange(1, 3).setValue('RecipeId');
+    sh.getRange(1, 1, 1, 3).setValues([['Day', 'Menu', 'Entries (JSON)']]);
+  } else {
+    var cHead = String(sh.getRange(1, 3).getValue()).trim();
+    if (cHead === '' || cHead === 'RecipeId') {
+      // Pre-multi-entry sheet: column C now holds the entries JSON
+      // array (a legacy plain recipeId in a data cell still reads
+      // fine). Rename the header only; never touch A/B or data cells.
+      sh.getRange(1, 3).setValue('Entries (JSON)');
+    }
   }
   // Make sure rows 2-8 are Mon..Sun (fill gaps only; never touch menus).
   var days = sh.getRange(2, 1, 7, 1).getValues();
@@ -259,38 +288,206 @@ function clearDone_(sh) {
   return { ok: true, removed: removed, kept: keep.length };
 }
 
-// ---------- dinner ----------
+// ---------- dinner (multi-entry, v2.6.0) ----------
+//
+// A dinner day is a LIST of entries {name, recipeId?}: a Recipe Box
+// recipe, a manual side, leftovers — any mix, in order. Sheet cells:
+//   B menu    = entry names joined " + " (human-readable; Kelly edits
+//               this directly in the Sheet and it just works, below)
+//   C entries = JSON array string of {name, recipeId}, authoritative
+//               when present and parseable; "" when the day is empty.
+// Legacy cells (pre-v2.6): C = a plain recipeId string. That reads as
+// ONE linked entry named by the whole B text (B may itself contain
+// " + " as part of one dish name, so it is never split in that case).
+// With no C at all, a hand-typed B containing " + " splits into manual
+// entries — that is how Kelly adds a second dish from the Sheet.
+//
+// Hand-edit rule (Kelly editing B directly): when C parses but B no
+// longer equals the joined C names, B wins. B is split on " + " into
+// manual entries; a recipeId is preserved only where a split name
+// still matches a C entry's name (exact match first, then
+// case-insensitive; each stored id is consumed at most once, so
+// duplicate names don't duplicate links). Renaming a linked dish in B
+// therefore unlinks it; reordering keeps links; clearing B clears the
+// day even if C still holds entries. The next app write rewrites B/C
+// consistently; reads never mutate the sheet.
+
+function cleanDinnerEntries_(raw) {
+  var out = [];
+  if (!(raw instanceof Array)) return out;
+  for (var i = 0; i < raw.length; i++) {
+    var e = raw[i];
+    var name = '', id = '';
+    if (typeof e === 'string') {
+      name = e.trim();
+    } else if (e && typeof e === 'object') {
+      name = String(e.name || e.menu || e.title || '').trim();
+      id = String(e.recipeId || e.recipe_id || '').trim();
+    }
+    if (name === '') continue; // a link with no name is meaningless
+    out.push({ name: name, recipeId: id });
+  }
+  return out;
+}
+
+function joinedDinnerNames_(entries) {
+  var names = [];
+  for (var i = 0; i < entries.length; i++) names.push(entries[i].name);
+  return names.join(' + ');
+}
+
+function firstDinnerRecipeId_(entries) {
+  for (var i = 0; i < entries.length; i++)
+    if (entries[i].recipeId) return entries[i].recipeId;
+  return '';
+}
+
+/** Parse a C cell as an entries JSON array; null if it isn't one
+ *  (legacy plain recipeId, blank, or garbled JSON). */
+function parseDinnerEntriesCell_(cell) {
+  var text = String(cell || '').trim();
+  if (text.charAt(0) !== '[') return null;
+  try {
+    var parsed = JSON.parse(text);
+    if (parsed instanceof Array) return cleanDinnerEntries_(parsed);
+  } catch (ignored) {}
+  return null;
+}
+
+/** Split hand-edited B text on " + ", preserving ids by name match. */
+function splitHandEditedMenu_(menu, storedEntries) {
+  var pool = (storedEntries || []).slice();
+  function takeId(name) {
+    var i;
+    for (i = 0; i < pool.length; i++) {
+      if (pool[i].name === name) return pool.splice(i, 1)[0].recipeId;
+    }
+    var lower = name.toLowerCase();
+    for (i = 0; i < pool.length; i++) {
+      if (pool[i].name.toLowerCase() === lower)
+        return pool.splice(i, 1)[0].recipeId;
+    }
+    return '';
+  }
+  var out = [];
+  var parts = String(menu || '').split(' + ');
+  for (var i = 0; i < parts.length; i++) {
+    var name = parts[i].trim();
+    if (name === '') continue;
+    out.push({ name: name, recipeId: takeId(name) });
+  }
+  return out;
+}
+
+/** Entries for one day from its B (menu) and C (entries/id) cells. */
+function dinnerEntriesFromCells_(menuCell, entriesCell) {
+  var menu = String(menuCell || '').trim();
+  var stored = parseDinnerEntriesCell_(entriesCell);
+  if (stored !== null) {
+    if (menu === joinedDinnerNames_(stored)) return stored;
+    return splitHandEditedMenu_(menu, stored); // Kelly edited B: B wins
+  }
+  var legacyId = String(entriesCell || '').trim();
+  if (legacyId !== '' && legacyId.charAt(0) !== '[') {
+    // Legacy single link: whole B is the one entry's name.
+    return menu === '' ? [] : [{ name: menu, recipeId: legacyId }];
+  }
+  // No usable C: hand-typed B, " + " separates manual entries.
+  return splitHandEditedMenu_(menu, []);
+}
+
+function dinnerWire_(day, entries) {
+  return {
+    day: day,
+    menu: joinedDinnerNames_(entries),
+    recipeId: firstDinnerRecipeId_(entries),
+    entries: entries
+  };
+}
 
 function readDinner_(sh) {
   var vals = sh.getRange(2, 1, 7, 3).getValues();
   var byDay = {};
   for (var i = 0; i < vals.length; i++) {
-    byDay[String(vals[i][0]).trim()] = {
-      menu: String(vals[i][1]).trim(),
-      recipeId: String(vals[i][2] || '').trim()
-    };
+    byDay[String(vals[i][0]).trim()] =
+        dinnerEntriesFromCells_(vals[i][1], vals[i][2]);
   }
   var out = [];
-  for (var d = 0; d < 7; d++) {
-    var e = byDay[DAYS[d]] || { menu: '', recipeId: '' };
-    out.push({ day: DAYS[d], menu: e.menu, recipeId: e.recipeId });
-  }
+  for (var d = 0; d < 7; d++)
+    out.push(dinnerWire_(DAYS[d], byDay[DAYS[d]] || []));
   return out;
 }
 
-function writeDinner_(sh, p) {
+/** Write B (joined) + C (JSON) for a day; empty entries clear both. */
+function storeDinnerEntries_(sh, day, entries) {
+  var row = DAYS.indexOf(day) + 2; // Mon=row2 .. Sun=row8
+  var clean = cleanDinnerEntries_(entries);
+  sh.getRange(row, 1, 1, 3).setValues([[
+    day,
+    joinedDinnerNames_(clean),
+    clean.length > 0 ? JSON.stringify(clean) : ''
+  ]]);
+  var wire = dinnerWire_(day, clean);
+  wire.ok = true;
+  return wire;
+}
+
+function dinnerDayIndex_(p) {
   var day = String(p.day || '').trim();
-  var idx = DAYS.indexOf(day);
-  if (idx < 0) return { ok: false, error: 'Bad day: ' + day + ' (use Mon..Sun)' };
+  return DAYS.indexOf(day) < 0 ? null : day;
+}
+
+/**
+ * New multi-entry write: day + entries (JSON array string via GET/POST
+ * form, or an actual array in a JSON body). Empty array clears the day.
+ */
+function writeDinnerEntries_(sh, p) {
+  var day = dinnerDayIndex_(p);
+  if (day === null)
+    return { ok: false, error: 'Bad day: ' + p.day + ' (use Mon..Sun)' };
+  var raw = ('entries' in p) ? p.entries : p.entriesJson;
+  if (raw === undefined || raw === null)
+    return { ok: false, error: 'Missing entries' };
+  var entries = raw;
+  if (typeof raw === 'string') {
+    if (raw.trim() === '') entries = [];
+    else {
+      try { entries = JSON.parse(raw); } catch (e) {
+        return { ok: false, error: 'entries is not valid JSON: ' + e.message };
+      }
+    }
+  }
+  if (!(entries instanceof Array))
+    return { ok: false, error: 'entries must be a JSON array' };
+  return storeDinnerEntries_(sh, day, entries);
+}
+
+/**
+ * Legacy single-entry write (dinner / dinnerSet, old clients and
+ * Recipe Box's one-recipe plan): sets ONE entry {name:menu, recipeId}
+ * with B/C consistent. recipeId present (even "") sets/clears the
+ * link; ABSENT preserves the stored link only when the day currently
+ * holds exactly one entry (old menu-only clients keep their link;
+ * a multi-entry day's links are never smeared onto a new menu).
+ * A blank menu clears the day (both cells) either way.
+ */
+function writeDinner_(sh, p) {
+  var day = dinnerDayIndex_(p);
+  if (day === null)
+    return { ok: false, error: 'Bad day: ' + p.day + ' (use Mon..Sun)' };
   if (!('menu' in p)) return { ok: false, error: 'Missing menu' };
-  var row = idx + 2; // ensureDinner_ lays out Mon=row2 .. Sun=row8
-  // recipeId present (even "") sets/clears the link; absent preserves the
-  // stored link so old menu-only clients stay backward compatible.
-  var recipeId = ('recipeId' in p)
-      ? String(p.recipeId || '').trim()
-      : String(sh.getRange(row, 3).getValue() || '').trim();
-  sh.getRange(row, 1, 1, 3).setValues([[day, String(p.menu), recipeId]]);
-  return { ok: true, day: day, menu: String(p.menu), recipeId: recipeId };
+  var menu = String(p.menu || '').trim();
+  if (menu === '') return storeDinnerEntries_(sh, day, []);
+  var recipeId;
+  if ('recipeId' in p) {
+    recipeId = String(p.recipeId || '').trim();
+  } else {
+    var row = DAYS.indexOf(day) + 2;
+    var current = dinnerEntriesFromCells_(
+        sh.getRange(row, 2).getValue(), sh.getRange(row, 3).getValue());
+    recipeId = current.length === 1 ? current[0].recipeId : '';
+  }
+  return storeDinnerEntries_(sh, day, [{ name: menu, recipeId: recipeId }]);
 }
 
 // ---------- shared Recipe Box cookbook (Recipes tab) ----------

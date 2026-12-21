@@ -5,21 +5,33 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Dinner -> Recipe Box linking (v2.5.0). Pure logic, no Android/org.json
- * deps, so it is desktop-testable (same pattern as Ambient/DriveTime).
+ * Dinner -> Recipe Box linking (v2.5.0) + multi-entry days (v2.6.0).
+ * Pure logic, no Android/org.json deps, so it is desktop-testable
+ * (same pattern as Ambient/DriveTime).
  *
- * Sheet protocol (shared Apps Script, Code.gs owned separately):
- *   Dinner tab: A=day (Mon..Sun), B=menu text, C=recipeId (new, optional)
- *   action=get  -> dinner: [{day, menu, recipeId?}, ...]
- *   action=dinner&day=Mon&menu=Tacos&recipeId=<id or empty>
- * Recipe Box writes a planned dinner with its recipe id (dinnerSet on its
- * side); older scripts / manual Sheet edits simply have no recipeId, and
- * every path here tolerates that (missing, null, numeric, or blank id all
- * mean "plain text dinner", exactly as before v2.5.0).
+ * A dinner day is a LIST of entries {name, recipeId?}: a linked Recipe
+ * Box recipe, a manual side, leftovers — any mix, in order.
  *
- * Edit rule: saving a day with the SAME menu text preserves its recipeId;
- * changing the text (or clearing it) drops the link, so a manually typed
- * dinner never opens some other recipe.
+ * Sheet protocol (shared Apps Script, Code.gs):
+ *   Dinner tab: A=day (Mon..Sun), B=entry names joined " + "
+ *               (human-readable; Kelly edits B directly in the Sheet),
+ *               C=JSON array string of entries, authoritative when
+ *               present/parseable (legacy sheets: C = plain recipeId
+ *               for a single linked entry).
+ *   action=get  -> dinner: [{day, menu (joined), recipeId (first linked
+ *                  entry id or "", old-client compat), entries:[{name,
+ *                  recipeId}]}, ...]
+ *   action=dinnerEntries&day=Mon&entries=<JSON array string>
+ *               writes B joined + C JSON; empty array clears both.
+ *   action=dinner/dinnerSet (legacy single write) sets one entry.
+ * Kelly hand-editing B: if B differs from the joined entry names, B
+ * wins — split on " + ", preserving a recipeId only where a name still
+ * matches a stored entry (exact, then case-insensitive, each id once).
+ * The server applies that rule; reconcile() mirrors it client-side so
+ * a payload whose menu/entries disagree still renders what B says.
+ * Older scripts / manual edits simply have no entries, and every path
+ * here tolerates that (legacy menu+recipeId fallback, exactly the
+ * v2.5.0 behavior for a single linked dinner).
  */
 public final class DinnerLink {
     public static final String[] DAYS =
@@ -28,12 +40,224 @@ public final class DinnerLink {
             {"monday", "tuesday", "wednesday", "thursday", "friday",
              "saturday", "sunday"};
 
+    /** One dish on a day: a name plus an optional Recipe Box link. */
+    public static class Item {
+        public String name = "";
+        public String recipeId = "";
+        public Item() {}
+        public Item(String name, String recipeId) {
+            this.name = cleanMenu(name);
+            this.recipeId = this.name.length() == 0 ? "" : cleanId(recipeId);
+        }
+        public boolean hasRecipe() {
+            return name.length() > 0 && recipeId.length() > 0;
+        }
+        public Item copy() { return new Item(name, recipeId); }
+    }
+
+    /**
+     * One day. entries is the real model (v2.6.0); menu/recipeId are
+     * the derived old-client view (joined names / first linked id),
+     * kept in sync by setEntries() so v2.5.0 callers and tests hold.
+     */
     public static class Entry {
         public String menu = "";
         public String recipeId = "";
+        public List<Item> entries = new ArrayList<Item>();
         public boolean hasRecipe() {
             return menu.length() > 0 && recipeId.length() > 0;
         }
+        public void setEntries(List<Item> items) {
+            entries = cleanEntries(items);
+            menu = joinedLabel(entries);
+            recipeId = firstRecipeId(entries);
+        }
+    }
+
+    /** Trimmed copy with blank names dropped (their links go too). */
+    public static List<Item> cleanEntries(List<Item> items) {
+        List<Item> out = new ArrayList<Item>();
+        if (items == null) return out;
+        for (Item it : items) {
+            if (it == null) continue;
+            Item c = new Item(it.name, it.recipeId);
+            if (c.name.length() > 0) out.add(c);
+        }
+        return out;
+    }
+
+    public static List<Item> copyEntries(List<Item> items) {
+        return cleanEntries(items);
+    }
+
+    /** Names joined " + " — the Sheet column B / old-client menu text. */
+    public static String joinedLabel(List<Item> items) {
+        StringBuilder b = new StringBuilder();
+        for (Item it : cleanEntries(items)) {
+            if (b.length() > 0) b.append(" + ");
+            b.append(it.name);
+        }
+        return b.toString();
+    }
+
+    /** First linked entry's id, or "" (old-client recipeId view). */
+    public static String firstRecipeId(List<Item> items) {
+        if (items != null)
+            for (Item it : items)
+                if (it != null && it.hasRecipe()) return it.recipeId;
+        return "";
+    }
+
+    public static boolean sameEntries(List<Item> a, List<Item> b) {
+        List<Item> x = cleanEntries(a), y = cleanEntries(b);
+        if (x.size() != y.size()) return false;
+        for (int i = 0; i < x.size(); i++)
+            if (!x.get(i).name.equals(y.get(i).name)
+                    || !x.get(i).recipeId.equals(y.get(i).recipeId))
+                return false;
+        return true;
+    }
+
+    // ---------- edit-dialog pure logic (add / delete / clear) ----------
+
+    /** New list with a manual entry appended; blank text adds nothing.
+     *  The input list is never mutated (dialog works on a copy). */
+    public static List<Item> addManual(List<Item> items, String text) {
+        List<Item> out = copyEntries(items);
+        String name = cleanMenu(text);
+        if (name.length() > 0) out.add(new Item(name, ""));
+        return out;
+    }
+
+    /** New list without index idx; out-of-range is a no-op copy. */
+    public static List<Item> removeAt(List<Item> items, int idx) {
+        List<Item> out = copyEntries(items);
+        if (idx >= 0 && idx < out.size()) out.remove(idx);
+        return out;
+    }
+
+    /** Generic fresh-install demo day: one linked + one manual entry.
+     *  Display-only example; never stored or synced. */
+    public static List<Item> demoEntries() {
+        List<Item> out = new ArrayList<Item>();
+        out.add(new Item("Demo: Tacos", "demo"));
+        out.add(new Item("Spanish rice", ""));
+        return out;
+    }
+
+    /**
+     * Hand-edited menu text vs stored entries (Kelly editing Sheet
+     * column B): unchanged joined text keeps entries as-is; anything
+     * else splits on " + ", preserving ids by name match (exact, then
+     * case-insensitive; each id consumed once). Blank text = no entries.
+     */
+    public static List<Item> reconcile(String menuText, List<Item> stored) {
+        String menu = cleanMenu(menuText);
+        List<Item> clean = cleanEntries(stored);
+        if (menu.equals(joinedLabel(clean))) return clean;
+        List<Item> pool = copyEntries(clean);
+        List<Item> out = new ArrayList<Item>();
+        for (String part : menu.split(" \\+ ", -1)) {
+            String name = part.trim();
+            if (name.length() == 0) continue;
+            out.add(new Item(name, takeId(pool, name)));
+        }
+        return out;
+    }
+
+    private static String takeId(List<Item> pool, String name) {
+        for (int i = 0; i < pool.size(); i++)
+            if (pool.get(i).name.equals(name))
+                return pool.remove(i).recipeId;
+        for (int i = 0; i < pool.size(); i++)
+            if (pool.get(i).name.equalsIgnoreCase(name))
+                return pool.remove(i).recipeId;
+        return "";
+    }
+
+    /**
+     * Legacy single-entry fallback: menu + recipeId. A linked menu is
+     * ONE entry even if its name contains " + "; an unlinked menu with
+     * " + " is a hand-typed multi-entry day and splits manual.
+     */
+    public static List<Item> legacyEntries(String menu, String recipeId) {
+        String name = cleanMenu(menu);
+        String id = cleanId(recipeId);
+        List<Item> out = new ArrayList<Item>();
+        if (name.length() == 0) return out;
+        if (id.length() > 0) {
+            out.add(new Item(name, id));
+            return out;
+        }
+        return reconcile(name, out);
+    }
+
+    // ---------- entries JSON (Sheet column C / dinnerEntries param) ---
+
+    /** [{"name":"Tacos","recipeId":"r-1"},{"name":"Rice","recipeId":""}] */
+    public static String entriesJson(List<Item> items) {
+        StringBuilder b = new StringBuilder("[");
+        List<Item> clean = cleanEntries(items);
+        for (int i = 0; i < clean.size(); i++) {
+            if (i > 0) b.append(',');
+            b.append("{\"name\":\"").append(jsonEscape(clean.get(i).name))
+             .append("\",\"recipeId\":\"")
+             .append(jsonEscape(clean.get(i).recipeId)).append("\"}");
+        }
+        return b.append(']').toString();
+    }
+
+    static String jsonEscape(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                case '\b': b.append("\\b"); break;
+                case '\f': b.append("\\f"); break;
+                default:
+                    if (ch < 0x20) b.append(String.format(
+                            Locale.US, "\\u%04x", (int) ch));
+                    else b.append(ch);
+            }
+        }
+        return b.toString();
+    }
+
+    /**
+     * Parse an entries JSON array string. Returns null when the text is
+     * not a JSON array at all (legacy plain id / garbled), so callers
+     * can fall back; a parseable array yields cleaned items (possibly
+     * empty). Item fields: name|menu|title, recipeId|recipe_id, numeric
+     * ids tolerated, bare string items are manual entries.
+     */
+    public static List<Item> parseEntriesJson(String json) {
+        if (json == null) return null;
+        String s = json.trim();
+        if (!s.startsWith("[") || !s.endsWith("]")) return null;
+        List<Item> out = new ArrayList<Item>();
+        for (String raw : topLevelElements(s)) {
+            String item = raw.trim();
+            if (item.startsWith("{")) {
+                String name = topField(item, "name");
+                if (name.length() == 0) name = topField(item, "menu");
+                if (name.length() == 0) name = topField(item, "title");
+                String id = topField(item, "recipeId");
+                if (id.length() == 0) id = topField(item, "recipe_id");
+                if (id.length() == 0) id = topField(item, "recipeID");
+                Item it = new Item(name, id);
+                if (it.name.length() > 0) out.add(it);
+            } else if (item.startsWith("\"")) {
+                Item it = new Item(readString(item, 0), "");
+                if (it.name.length() > 0) out.add(it);
+            }
+            // numbers/objects-without-name/etc. are dropped, not fatal
+        }
+        return out;
     }
 
     /** Trim an id; JSON-ish junk ("null", "undefined", quotes) means none. */
@@ -72,8 +296,14 @@ public final class DinnerLink {
         return e.hasRecipe() ? e.menu + "  \uD83D\uDCD6" : e.menu;
     }
 
-    /** Apps Script params for a dinner write (recipeId always sent, empty
-     *  = clear the link; old scripts ignore the extra param). */
+    /** One stacked line in a day cell: book marker only when linked. */
+    public static String displayText(Item it) {
+        if (it == null || it.name.length() == 0) return "";
+        return it.hasRecipe() ? it.name + "  \uD83D\uDCD6" : it.name;
+    }
+
+    /** Apps Script params for a legacy single-entry dinner write
+     *  (recipeId always sent, empty = clear the link). */
     public static String[][] writeParams(int dayIdx, String menu,
                                          String recipeId) {
         return new String[][]{
@@ -82,12 +312,25 @@ public final class DinnerLink {
                 {"recipeId", cleanId(recipeId)}};
     }
 
+    /** Apps Script params for action=dinnerEntries (v2.6.0). */
+    public static String[][] entriesWriteParams(int dayIdx,
+                                                List<Item> items) {
+        return new String[][]{
+                {"day", DAYS[dayIdx]},
+                {"entries", entriesJson(items)}};
+    }
+
     /**
-     * Parse the dinner array from an action=get response. Accepts the
-     * current object rows {day, menu, recipeId?} (recipe_id / numeric id /
-     * name|title for menu tolerated) and, defensively, positional rows
-     * [day, menu, recipeId?]. Missing/garbled input yields 7 blank entries
-     * rather than throwing, so a script hiccup never blanks the tab logic.
+     * Parse the dinner array from an action=get response. Current rows
+     * {day, menu, recipeId, entries:[{name,recipeId}]}: entries are
+     * authoritative, reconciled against menu when both are present and
+     * disagree (hand-edited Sheet column B wins, ids by name match).
+     * Legacy rows {day, menu, recipeId?} (recipe_id / numeric id /
+     * name|title for menu tolerated) fall back to a single entry — or
+     * manual entries split on " + " when unlinked. Positional rows
+     * [day, menu, recipeId-or-entries-JSON] are accepted defensively.
+     * Missing/garbled input yields 7 blank days rather than throwing,
+     * so a script hiccup never blanks the tab logic.
      */
     public static Entry[] parse(String dinnerArrayJson) {
         Entry[] out = new Entry[7];
@@ -97,28 +340,46 @@ public final class DinnerLink {
         for (int r = 0; r < rows.size(); r++) {
             String row = rows.get(r).trim();
             String day = "", menu = "", id = "";
+            boolean hasMenu = false;
+            List<Item> entries = null;
             if (row.startsWith("{")) {
-                day = field(row, "day");
-                menu = field(row, "menu");
-                if (menu.length() == 0) menu = field(row, "name");
-                if (menu.length() == 0) menu = field(row, "title");
-                id = field(row, "recipeId");
-                if (id.length() == 0) id = field(row, "recipe_id");
-                if (id.length() == 0) id = field(row, "recipeID");
+                day = topField(row, "day");
+                hasMenu = hasField(row, "menu") || hasField(row, "name")
+                        || hasField(row, "title");
+                menu = topField(row, "menu");
+                if (menu.length() == 0) menu = topField(row, "name");
+                if (menu.length() == 0) menu = topField(row, "title");
+                id = topField(row, "recipeId");
+                if (id.length() == 0) id = topField(row, "recipe_id");
+                if (id.length() == 0) id = topField(row, "recipeID");
+                String rawEntries = fieldRaw(row, "entries");
+                if (rawEntries != null) {
+                    String raw = rawEntries.trim();
+                    if (raw.startsWith("\"")) raw = readString(raw, 0);
+                    entries = parseEntriesJson(raw);
+                }
             } else if (row.startsWith("[")) {
                 List<String> cells = topLevelElements(row);
                 if (cells.size() > 0) day = scalar(cells.get(0));
-                if (cells.size() > 1) menu = scalar(cells.get(1));
-                if (cells.size() > 2) id = scalar(cells.get(2));
+                if (cells.size() > 1) { menu = scalar(cells.get(1)); hasMenu = true; }
+                if (cells.size() > 2) {
+                    String third = cells.get(2).trim();
+                    entries = parseEntriesJson(
+                            third.startsWith("\"") ? scalar(third) : third);
+                    if (entries == null) id = scalar(third);
+                }
             } else {
                 continue;
             }
             int idx = dayIndex(day);
             if (idx < 0 && day.trim().length() == 0 && r < 7) idx = r;
             if (idx < 0) continue;
-            out[idx].menu = cleanMenu(menu);
-            // A link with no menu text is meaningless; drop it.
-            out[idx].recipeId = out[idx].menu.length() == 0 ? "" : cleanId(id);
+            if (entries != null) {
+                out[idx].setEntries(hasMenu
+                        ? reconcile(menu, entries) : entries);
+            } else {
+                out[idx].setEntries(legacyEntries(menu, id));
+            }
         }
         return out;
     }
@@ -161,34 +422,100 @@ public final class DinnerLink {
         return out;
     }
 
-    /** Value of "key" in a flat JSON object: string, number, or "" if
-     *  missing/null/object/array. Key match is exact and case-sensitive. */
-    static String field(String objectJson, String key) {
+    /**
+     * Top-level scalar field only: a "name"/"recipeId" nested inside
+     * the entries array must never be mistaken for the row's own.
+     * Missing/null/object/array values read as "".
+     */
+    static String topField(String objectJson, String key) {
+        String raw = fieldRaw(objectJson, key);
+        if (raw == null) return "";
+        String v = raw.trim();
+        if (v.startsWith("{") || v.startsWith("[")) return "";
+        return scalar(v);
+    }
+
+    /** True when "key": appears as a key in this flat-ish object. */
+    static boolean hasField(String objectJson, String key) {
+        return fieldRaw(objectJson, key) != null;
+    }
+
+    /**
+     * Raw JSON substring of "key"'s value (string/object/array/number),
+     * or null when the key is absent. Nested values (the entries
+     * array) come back whole for parseEntriesJson().
+     * Only top-level keys count: a "entries" key nested inside another
+     * value must not shadow the row's own.
+     */
+    static String fieldRaw(String objectJson, String key) {
         String needle = "\"" + key + "\"";
-        int from = 0;
-        while (true) {
-            int at = objectJson.indexOf(needle, from);
-            if (at < 0) return "";
-            int i = at + needle.length();
-            while (i < objectJson.length()
-                    && Character.isWhitespace(objectJson.charAt(i))) i++;
-            if (i >= objectJson.length() || objectJson.charAt(i) != ':') {
-                from = at + needle.length(); // key text inside a value; keep looking
+        int depth = 0;
+        boolean inStr = false, esc = false;
+        for (int i = 0; i < objectJson.length(); i++) {
+            char ch = objectJson.charAt(i);
+            if (inStr) {
+                if (esc) esc = false;
+                else if (ch == '\\') esc = true;
+                else if (ch == '"') inStr = false;
                 continue;
             }
-            i++;
-            while (i < objectJson.length()
-                    && Character.isWhitespace(objectJson.charAt(i))) i++;
-            if (i >= objectJson.length()) return "";
-            char ch = objectJson.charAt(i);
-            if (ch == '"') return readString(objectJson, i);
-            if (ch == '{' || ch == '[') return "";
-            int j = i;
-            while (j < objectJson.length()
-                    && ",}] \t\r\n".indexOf(objectJson.charAt(j)) < 0) j++;
-            String raw = objectJson.substring(i, j).trim();
-            return raw.equalsIgnoreCase("null") ? "" : raw;
+            if (ch == '{' || ch == '[') { depth++; continue; }
+            if (ch == '}' || ch == ']') { depth--; continue; }
+            if (ch != '"') continue;
+            // A string at depth 1 (directly in the row object): is it
+            // our key followed by ':'?
+            if (depth == 1 && objectJson.startsWith(needle, i)) {
+                int j = i + needle.length();
+                while (j < objectJson.length()
+                        && Character.isWhitespace(objectJson.charAt(j))) j++;
+                if (j < objectJson.length() && objectJson.charAt(j) == ':') {
+                    j++;
+                    while (j < objectJson.length()
+                            && Character.isWhitespace(objectJson.charAt(j))) j++;
+                    return rawValueAt(objectJson, j);
+                }
+            }
+            inStr = true;
         }
+        return null;
+    }
+
+    /** Raw JSON value substring starting at i (balanced, string-aware). */
+    private static String rawValueAt(String s, int i) {
+        if (i >= s.length()) return "";
+        char first = s.charAt(i);
+        if (first == '"') {
+            boolean esc = false;
+            for (int j = i + 1; j < s.length(); j++) {
+                char ch = s.charAt(j);
+                if (esc) esc = false;
+                else if (ch == '\\') esc = true;
+                else if (ch == '"') return s.substring(i, j + 1);
+            }
+            return s.substring(i);
+        }
+        if (first == '{' || first == '[') {
+            int depth = 0;
+            boolean inStr = false, esc = false;
+            for (int j = i; j < s.length(); j++) {
+                char ch = s.charAt(j);
+                if (inStr) {
+                    if (esc) esc = false;
+                    else if (ch == '\\') esc = true;
+                    else if (ch == '"') inStr = false;
+                    continue;
+                }
+                if (ch == '"') inStr = true;
+                else if (ch == '{' || ch == '[') depth++;
+                else if (ch == '}' || ch == ']') {
+                    if (--depth == 0) return s.substring(i, j + 1);
+                }
+            }
+            return s.substring(i);
+        }
+        int j = i;
+        while (j < s.length() && ",}] \t\r\n".indexOf(s.charAt(j)) < 0) j++;
+        return s.substring(i, j);
     }
 
     /** A positional cell: quoted string unescaped, bare token as-is. */

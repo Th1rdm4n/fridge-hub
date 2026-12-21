@@ -126,3 +126,34 @@ Rules: anyone can edit a recipe (favorites/notes/cooked are shared);
 only the person who added it can delete it. If you skip this redeploy,
 shopping/dinner/shifts keep working and Recipe Box sync shows a
 reminder to do these steps.
+
+UPDATE v2.6.0 - MULTI-DISH DINNER DAYS + EDIT BUTTON (one-time redeploy)
+========================================================================
+Fridge Hub v2.6.0 lets one day hold several dishes (e.g. a linked
+Recipe Box recipe + a manual side), with an EDIT button on each day
+on the fridge. Recipe Box planning onto a day that already has
+dishes now ADDS to it instead of replacing. The script needs the
+new Code.gs first:
+
+  1. Open the shared Sheet > Extensions > Apps Script.
+  2. Select all the old code and delete it. Paste the ENTIRE new
+     Code.gs. IMPORTANT: set the TOKEN line at the top back to the
+     SAME secret word you already use, or everything disconnects.
+  3. Save, then Deploy > Manage deployments > pencil (edit) >
+     Version: New version > Deploy. (Same /exec URL - nothing to
+     re-paste anywhere. No new Google permission for this update.)
+  4. Install Fridge-Hub.apk v2.6.0 on the Duet (installs over the
+     old version, settings kept).
+
+How the Dinner tab in the Sheet works now:
+  - Column B is the readable menu: dish names joined with " + ",
+    e.g.  Tacos + Spanish rice. Kelly can edit column B directly:
+    type "Soup + Salad" and the fridge shows two dishes. If she
+    reorders or adds a dish, recipe links follow the dish names;
+    renaming a linked dish unlinks it; clearing column B clears
+    the day.
+  - Column C ("Entries (JSON)") is the machine-readable dish list
+    with recipe links. Don't edit column C by hand.
+  - If you skip this redeploy, the fridge still edits dinners
+    locally and saves them to the Sheet as one line, and shows a
+    reminder to redeploy; multi-dish sync starts after step 3.
