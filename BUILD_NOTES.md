@@ -5,7 +5,39 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.6.0 (versionCode 15), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.6.1 (versionCode 16), minSdk 26, targetSdk 34.
+- v2.6.1 dinner NOTES + CLEAR WEEK + pill buttons (Dec 20, 2026,
+  Matthew: "Edit buttons look better. Can we add a notes button beside
+  it for Kelly to put cooking instructions? Do the day menu fields
+  overwrite each week?"): EDIT restyled as a compact orange-outline
+  pill (cream fill, orange text/border) with a matching 📝 NOTES pill
+  beside it (soft-orange tint when a note exists), sized to sit side
+  by side in Duet landscape day cells; buttons bottom-aligned via a
+  weighted spacer. Notes show under the dishes in italic 📝 text
+  (tap the note or NOTES): multiline dialog SAVE / CLEAR NOTE /
+  CANCEL, try/catch+toast, prefs dinner_notes_i, sync action
+  dinnerNotes to Sheet Dinner column D ("Notes" header auto-created
+  when D1 blank). Notes are independent of dishes: entry edit /
+  CLEAR DAY / dinnerEntries / legacy dinner writes preserve D;
+  empty notes clears D only. Old script: note stays local (pull
+  never wipes it — DinnerLink.Entry.hasNotesField distinguishes
+  "no notes field" from "note cleared") + redeploy toast. CLEAR
+  WEEK button beside OPEN RECIPE BOX, confirm dialog, action
+  dinnerClearWeek clears B+C+D all 7 rows; old-script fallback loops
+  legacy per-day clears + toast warning Sheet notes may remain.
+  WEEK ANSWER (verified in code): NO auto-overwrite — days are
+  persistent Mon-Sun slots (prefs dinner_*_0..6, Sheet rows 2-8,
+  no week/date key, no Monday reset anywhere); last week's menu
+  stays until edited/cleared/CLEAR WEEK. Footer on the tab says so.
+  Shared contract with Recipe Box (parallel build). Desktop tests
+  247/247 (11 new: notes parse present/absent/null/positional,
+  cleanNotes, display, params, entry-delete/clear keeps notes,
+  note-only day) + Code.gs tests 70/70 (19 new: D header, notes
+  GET/POST/JSON-body, preserve-D on all entry writes, empty clears
+  D only, hand-typed D, clear week B+C+D/labels/shopping) +
+  node --check. Requires updated Code.gs redeployed as NEW VERSION
+  (same /exec, same TOKEN, no new permission) for notes/clear-week
+  sync. On-device tap test pending.
 - v2.6.0 multi-entry dinner days + EDIT button (Dec 20, 2026, Matthew:
   "put an edit button on the fridge list to manually edit days" + "add
   multiple recipes to one day. Maybe when adding just confirm what
@@ -266,12 +298,14 @@ Sideload the APK; no root/unlock needed.
 - **FUTSAL** — same events filtered by keywords (default
   `futsal, dragons, lochy, soccer`, editable), next-up countdown card,
   upcoming list with location/court.
-- **DINNER** — Mon–Sun grid; each day holds a list of dishes (stacked),
-  ✎ EDIT per day to add/remove/clear manually. A dish planned from
+- **DINNER** — Mon–Sun grid (persistent slots, no Monday auto-clear;
+  CLEAR WEEK button for a fresh start); each day holds a list of dishes
+  (stacked) plus optional 📝 cooking notes under them, ✎ EDIT pill per
+  day to add/remove/clear dishes, 📝 NOTES pill for instructions. A dish planned from
   Recipe Box shows 📖 + underline and tapping its name opens that recipe;
   planning onto a day that already has dishes adds to it. Local storage;
   syncs to the shared Sheet's "Dinner" tab (B = names joined " + ",
-  C = entries JSON) via the Apps Script when connected. Kelly editing
+  C = entries JSON, D = Notes) via the Apps Script when connected. Kelly editing
   column B directly works: " + " separates dishes, links follow names.
 - **SHOPPING** — shared Sheet's "Shopping" tab via the Apps Script: tap to
   check off (writes back, script verifies the row still holds that item),
@@ -420,3 +454,15 @@ redeploy as NEW VERSION (same /exec, same TOKEN) before multi-entry
 sync / Recipe Box add-to-day works; no new Google permission. Tests:
 tests/TestCodeGs.js 51/51 + node --check (via a .js copy; node rejects
 the .gs extension directly).
+
+## Code.gs dinner notes + clear week (Dec 20, 2026, with Fridge Hub v2.6.1)
+Dinner column D = Notes (header auto-created when D1 blank).
+action=get rows gain notes ("" default); new dinnerNotes (day+notes,
+GET/POST form/JSON body; empty clears D only; returns {ok,day,notes});
+dinnerEntries/dinner legacy writes preserve D; new dinnerClearWeek
+clears B+C+D on all 7 day rows, returns {ok}. All existing actions
+backward compatible. Matthew must paste + redeploy as NEW VERSION
+(same /exec, same TOKEN, no new permission) before notes/clear-week
+sync; until then notes stay on the tablet and CLEAR WEEK falls back
+to legacy per-day clears. Tests: tests/TestCodeGs.js 70/70 +
+node --check (via a .js copy).

@@ -20,7 +20,10 @@ import java.util.List;
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by
  *   "Dinner":   A=day (Mon..Sun), B=entry names joined " + ",
  *               C=entries JSON array string (v2.6.0 multi-entry days;
- *               rows 2-8, Mon first). Legacy sheets have C as a plain
+ *               rows 2-8, Mon first), D=Notes cooking instructions
+ *               (v2.6.1). Days are persistent Mon-Sun slots — no
+ *               week key, no Monday auto-clear. Legacy sheets have
+ *               C as a plain
  *               recipeId (v2.5.0) or no column C at all; both read as
  *               single/manual entries via DinnerLink's fallback.
  * The sheet is shared with Kelly as Editor, so both phones + fridge
@@ -257,6 +260,27 @@ public final class GoogleSheets {
             throws Exception {
         mutate(c, "dinnerEntries",
                 DinnerLink.entriesWriteParams(dayIdx, items));
+    }
+
+    /**
+     * Write one day's cooking notes (v2.6.1) as action=dinnerNotes:
+     * column D only, empty clears D only, dishes untouched. Throws
+     * "Unknown action: dinnerNotes" on a pre-v2.6.1 script — the
+     * caller keeps the note locally and tells Matthew to redeploy.
+     */
+    public static void writeDinnerNotes(Context c, int dayIdx, String notes)
+            throws Exception {
+        mutate(c, "dinnerNotes", DinnerLink.notesWriteParams(dayIdx, notes));
+    }
+
+    /**
+     * Manual fresh-week reset (v2.6.1): action=dinnerClearWeek clears
+     * menu + entries + notes on all 7 day rows server-side. Throws
+     * "Unknown action: dinnerClearWeek" on a pre-v2.6.1 script — the
+     * caller falls back to per-day legacy clears (notes may remain).
+     */
+    public static void clearDinnerWeek(Context c) throws Exception {
+        mutate(c, "dinnerClearWeek", null);
     }
 
     // ---------- Keegan shifts -> Google Calendar (v2.4.0) ----------

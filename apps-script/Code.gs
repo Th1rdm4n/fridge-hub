@@ -19,7 +19,12 @@
  *
  * Sheet layout (tabs/headers/day rows are created automatically if missing):
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by   (row 1 = header)
- *   "Dinner":   A=day (Mon..Sun), B=menu text, C=entries JSON (rows 2-8;
+ *   "Dinner":   A=day (Mon..Sun), B=menu text, C=entries JSON,
+ *               D=Notes (cooking instructions for that day; rows 2-8.
+ *               These are persistent Mon-Sun slots with NO week/date
+ *               key: nothing auto-clears or overwrites them when a new
+ *               week starts — a day stays until someone edits it,
+ *               clears it, or runs dinnerClearWeek;
  *               a day is a LIST of entries {name, recipeId?} — e.g. a
  *               linked recipe plus a manual side. B holds the entry
  *               names joined " + " so Kelly can read/edit it directly
@@ -53,6 +58,14 @@
  *        C = the JSON array; an empty array clears both B and C.
  *        Accepted as GET params, POST form fields, or a JSON body
  *        (entries as an actual array), like the recipe actions.
+ *        dinner/dinnerEntries writes touch B+C only and PRESERVE D.
+ *   ?token=T&action=dinnerNotes&day=Mon&notes=<cooking instructions>
+ *        Writes column D only (B/C untouched); empty/blank notes
+ *        clears D only. GET params, POST form, or JSON body.
+ *        Returns {ok, day, notes}.
+ *   ?token=T&action=dinnerClearWeek
+ *        Clears B+C+D on all 7 day rows (A day labels kept) — the
+ *        manual "start a fresh week" button. Returns {ok}.
  *   ?token=T&action=dinner&day=Mon&menu=Tacos&recipeId=<uuid or "">
  *   ?token=T&action=dinnerSet&day=Mon&menu=Tacos&recipeId=<uuid or "">
  *        (dinnerSet is an alias of dinner; legacy single-entry write:
@@ -64,7 +77,7 @@
  *         day onto a replacement menu.)
  *   action=get dinner rows: {day, menu (joined " + "), recipeId (first
  *        linked entry's id or "", for old clients), entries:[{name,
- *        recipeId}]}.
+ *        recipeId}], notes (column D text, "" when none)}.
  *   ?token=T&action=recipesList[&since=<epoch ms>]
  *        -> {ok, recipes:[{id,owner,updatedAt,deleted,title,json}]}
  *           json is a STRING holding the full card; tombstones included.
@@ -163,6 +176,10 @@ function handle_(e) {
         return json_(writeDinner_(dinner, p));
       if (action === 'dinnerEntries')
         return json_(writeDinnerEntries_(dinner, p));
+      if (action === 'dinnerNotes')
+        return json_(writeDinnerNotes_(dinner, p));
+      if (action === 'dinnerClearWeek')
+        return json_(clearDinnerWeek_(dinner));
       if (action === 'recipesList')
         return json_(listRecipes_(ensureRecipes_(ss), p));
       if (action === 'recipeUpsert')
@@ -201,7 +218,8 @@ function ensureDinner_(ss) {
   var sh = ss.getSheetByName('Dinner');
   if (!sh) sh = ss.insertSheet('Dinner');
   if (String(sh.getRange(1, 1).getValue()).trim() === '') {
-    sh.getRange(1, 1, 1, 3).setValues([['Day', 'Menu', 'Entries (JSON)']]);
+    sh.getRange(1, 1, 1, 4)
+        .setValues([['Day', 'Menu', 'Entries (JSON)', 'Notes']]);
   } else {
     var cHead = String(sh.getRange(1, 3).getValue()).trim();
     if (cHead === '' || cHead === 'RecipeId') {
@@ -209,6 +227,11 @@ function ensureDinner_(ss) {
       // array (a legacy plain recipeId in a data cell still reads
       // fine). Rename the header only; never touch A/B or data cells.
       sh.getRange(1, 3).setValue('Entries (JSON)');
+    }
+    if (String(sh.getRange(1, 4).getValue()).trim() === '') {
+      // v2.6.1: column D holds per-day cooking notes. Header only;
+      // never touch data cells.
+      sh.getRange(1, 4).setValue('Notes');
     }
   }
   // Make sure rows 2-8 are Mon..Sun (fill gaps only; never touch menus).
@@ -396,40 +419,81 @@ function dinnerEntriesFromCells_(menuCell, entriesCell) {
   return splitHandEditedMenu_(menu, []);
 }
 
-function dinnerWire_(day, entries) {
+function cleanDinnerNotes_(cell) {
+  var notes = (cell === null || cell === undefined) ? '' : String(cell);
+  return notes.trim() === '' ? '' : notes;
+}
+
+function dinnerWire_(day, entries, notes) {
   return {
     day: day,
     menu: joinedDinnerNames_(entries),
     recipeId: firstDinnerRecipeId_(entries),
-    entries: entries
+    entries: entries,
+    notes: cleanDinnerNotes_(notes)
   };
 }
 
 function readDinner_(sh) {
-  var vals = sh.getRange(2, 1, 7, 3).getValues();
+  var vals = sh.getRange(2, 1, 7, 4).getValues();
   var byDay = {};
   for (var i = 0; i < vals.length; i++) {
-    byDay[String(vals[i][0]).trim()] =
-        dinnerEntriesFromCells_(vals[i][1], vals[i][2]);
+    byDay[String(vals[i][0]).trim()] = {
+      entries: dinnerEntriesFromCells_(vals[i][1], vals[i][2]),
+      notes: cleanDinnerNotes_(vals[i][3])
+    };
   }
   var out = [];
-  for (var d = 0; d < 7; d++)
-    out.push(dinnerWire_(DAYS[d], byDay[DAYS[d]] || []));
+  for (var d = 0; d < 7; d++) {
+    var slot = byDay[DAYS[d]] || { entries: [], notes: '' };
+    out.push(dinnerWire_(DAYS[d], slot.entries, slot.notes));
+  }
   return out;
 }
 
-/** Write B (joined) + C (JSON) for a day; empty entries clear both. */
+/** Write B (joined) + C (JSON) for a day; empty entries clear both.
+ *  Column D (Notes) is deliberately NOT in this range, so editing or
+ *  clearing a day's dishes never erases its cooking notes. */
 function storeDinnerEntries_(sh, day, entries) {
   var row = DAYS.indexOf(day) + 2; // Mon=row2 .. Sun=row8
   var clean = cleanDinnerEntries_(entries);
+  var notes = cleanDinnerNotes_(sh.getRange(row, 4).getValue());
   sh.getRange(row, 1, 1, 3).setValues([[
     day,
     joinedDinnerNames_(clean),
     clean.length > 0 ? JSON.stringify(clean) : ''
   ]]);
-  var wire = dinnerWire_(day, clean);
+  var wire = dinnerWire_(day, clean, notes);
   wire.ok = true;
   return wire;
+}
+
+/**
+ * Per-day cooking notes (v2.6.1): day + notes (GET param, POST form
+ * field, or JSON body, like dinnerEntries). Writes column D only;
+ * empty/blank notes clears D only — dishes in B/C are untouched.
+ */
+function writeDinnerNotes_(sh, p) {
+  var day = dinnerDayIndex_(p);
+  if (day === null)
+    return { ok: false, error: 'Bad day: ' + p.day + ' (use Mon..Sun)' };
+  if (!('notes' in p)) return { ok: false, error: 'Missing notes' };
+  var notes = cleanDinnerNotes_(p.notes);
+  sh.getRange(DAYS.indexOf(day) + 2, 4).setValue(notes);
+  return { ok: true, day: day, notes: notes };
+}
+
+/**
+ * Manual fresh-week reset (v2.6.1): clears B (menu) + C (entries) +
+ * D (notes) on all 7 day rows, keeping the A day labels. Dinner days
+ * are persistent Mon-Sun slots — this action (or editing each day)
+ * is the ONLY way a week gets wiped; nothing auto-clears on Monday.
+ */
+function clearDinnerWeek_(sh) {
+  var blank = [];
+  for (var i = 0; i < 7; i++) blank.push(['', '', '']);
+  sh.getRange(2, 2, 7, 3).setValues(blank);
+  return { ok: true };
 }
 
 function dinnerDayIndex_(p) {

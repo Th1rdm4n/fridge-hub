@@ -852,6 +852,76 @@ public class TestFridge {
                 && demo.get(0).hasRecipe() && !demo.get(1).hasRecipe()
                 && DinnerLink.joinedLabel(demo).contains(" + "));
 
+        // ---- Dinner notes + clear week logic (v2.6.1) ----
+        DinnerLink.Entry[] noted = DinnerLink.parse(
+                "[{\"day\":\"Mon\",\"menu\":\"Tacos + Rice\","
+                + "\"recipeId\":\"r-1\",\"entries\":[{\"name\":\"Tacos\","
+                + "\"recipeId\":\"r-1\"},{\"name\":\"Rice\",\"recipeId\":\"\"}],"
+                + "\"notes\":\"Start rice at 5:30.\\nChicken is marinating.\"},"
+                + "{\"day\":\"Tue\",\"menu\":\"Soup\",\"recipeId\":\"\","
+                + "\"entries\":[{\"name\":\"Soup\",\"recipeId\":\"\"}]}]");
+        check("notes parse + multiline kept",
+                noted[0].notes.equals(
+                        "Start rice at 5:30.\nChicken is marinating.")
+                && noted[0].hasNotes() && noted[0].hasNotesField
+                && noted[0].entries.size() == 2);
+        check("notes absent (old script) flagged, not blank-clear",
+                noted[1].notes.equals("") && !noted[1].hasNotes()
+                && !noted[1].hasNotesField);
+        DinnerLink.Entry[] notedNull = DinnerLink.parse(
+                "[{\"day\":\"Wed\",\"menu\":\"\",\"entries\":[],"
+                + "\"notes\":null},"
+                + "{\"day\":\"Thu\",\"menu\":\"\",\"entries\":[],"
+                + "\"notes\":\"  \"}]");
+        check("notes null/blank read empty but field present",
+                notedNull[2].notes.equals("") && notedNull[2].hasNotesField
+                && notedNull[3].notes.equals("")
+                && notedNull[3].hasNotesField);
+        DinnerLink.Entry[] notedPos = DinnerLink.parse(
+                "[[\"Fri\",\"Pizza\",\"\",\"Dough in fridge\"]]");
+        check("notes positional 4th cell",
+                notedPos[4].notes.equals("Dough in fridge")
+                && notedPos[4].hasNotesField);
+        check("cleanNotes trims outer, keeps lines, junk empty",
+                DinnerLink.cleanNotes("  a\n b  ").equals("a\n b")
+                && DinnerLink.cleanNotes(null).equals("")
+                && DinnerLink.cleanNotes(" null ").equals("")
+                && DinnerLink.cleanNotes("   ").equals(""));
+        check("notesDisplayText marker only when present",
+                DinnerLink.notesDisplayText("Warm tortillas")
+                        .contains("Warm tortillas")
+                && DinnerLink.notesDisplayText("Warm tortillas")
+                        .contains("\uD83D\uDCDD")
+                && DinnerLink.notesDisplayText("").equals("")
+                && DinnerLink.notesDisplayText(null).equals(""));
+        String[][] np = DinnerLink.notesWriteParams(0, "  hi\nthere ");
+        check("notes write params",
+                np[0][0].equals("day") && np[0][1].equals("Mon")
+                && np[1][0].equals("notes")
+                && np[1][1].equals("hi\nthere"));
+        check("notes write params empty clears",
+                DinnerLink.notesWriteParams(6, null)[0][1].equals("Sun")
+                && DinnerLink.notesWriteParams(6, null)[1][1].equals(""));
+        // Entry edits / CLEAR DAY must not disturb the note: the model
+        // keeps notes beside entries, setEntries leaves it alone.
+        DinnerLink.Entry noteDay = noted[0];
+        noteDay.setEntries(DinnerLink.removeAt(noteDay.entries, 0));
+        check("entry delete keeps notes",
+                noteDay.entries.size() == 1
+                && noteDay.notes.equals(
+                        "Start rice at 5:30.\nChicken is marinating."));
+        noteDay.setEntries(new java.util.ArrayList<DinnerLink.Item>());
+        check("clear day entries keeps notes",
+                noteDay.entries.isEmpty() && noteDay.menu.equals("")
+                && noteDay.hasNotes());
+        // A note can exist with no dishes; joined label stays blank.
+        DinnerLink.Entry[] noteOnly = DinnerLink.parse(
+                "[{\"day\":\"Sat\",\"menu\":\"\",\"recipeId\":\"\","
+                + "\"entries\":[],\"notes\":\"Kelly cooking\"}]");
+        check("note-only day parses",
+                noteOnly[5].entries.isEmpty()
+                && noteOnly[5].notes.equals("Kelly cooking"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

@@ -157,3 +157,32 @@ How the Dinner tab in the Sheet works now:
   - If you skip this redeploy, the fridge still edits dinners
     locally and saves them to the Sheet as one line, and shows a
     reminder to redeploy; multi-dish sync starts after step 3.
+
+
+UPDATE v2.6.1 - DINNER NOTES + CLEAR WEEK (one-time redeploy)
+========================================================================
+Fridge Hub v2.6.1 restyles the dinner EDIT buttons, adds a NOTES
+button beside each one (cooking instructions for that day, shown
+under the dishes), and adds a CLEAR WEEK button.
+
+About weeks: the Mon-Sun dinner slots do NOT overwrite or clear
+themselves when a new week starts. Last week's menu stays up until
+you edit a day, clear a day, or tap CLEAR WEEK for a fresh start.
+
+The script needs the new Code.gs first (same steps as v2.6.0):
+  1. Open the shared Sheet > Extensions > Apps Script.
+  2. Select all the old code and delete it. Paste the ENTIRE new
+     Code.gs. IMPORTANT: set the TOKEN line at the top back to the
+     SAME secret word you already use, or everything disconnects.
+  3. Save, then Deploy > Manage deployments > pencil (edit) >
+     Version: New version > Deploy. (Same /exec URL - nothing to
+     re-paste anywhere. No new Google permission for this update.)
+  4. Install Fridge-Hub.apk v2.6.1 on the Duet (installs over the
+     old version, settings kept).
+
+Notes live in column D ("Notes") of the Dinner tab - Kelly can also
+type them straight into the Sheet. Editing or clearing a day's
+dishes never erases its note; clearing a note never touches dishes.
+If you skip this redeploy, notes still work on the tablet but don't
+sync, and CLEAR WEEK clears the Sheet menu the old way (notes
+already in the Sheet may remain until you redeploy).

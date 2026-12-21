@@ -369,6 +369,104 @@ check('huge lists capped/dropped to fit', r.ok && r.truncated
   && JSON.parse(r.recipe.json).ingredients.length > 0,
   'len=' + (r.recipe || {}).json.length);
 
+// ---- dinner notes column D + clear week (v2.6.1) ----
+function dinnerCells4(row) {
+  return dinnerSheet.getRange(row, 1, 1, 4).getValues()[0];
+}
+check('Dinner header D = Notes',
+  dinnerSheet.getRange(1, 4).getValue() === 'Notes', '');
+call({ action: 'dinnerEntries', day: 'Wed', entries: JSON.stringify([
+  { name: 'Tacos', recipeId: 'id-9' }, { name: 'Rice' }]) });
+r = call({ action: 'get' });
+check('get rows carry notes "" by default',
+  r.dinner.every(d => typeof d.notes === 'string')
+  && r.dinner[2].notes === '', JSON.stringify(r.dinner[2]));
+r = call({ action: 'dinnerNotes', day: 'Wed',
+  notes: 'Start rice at 5:30.\nChicken is marinating.' });
+check('dinnerNotes GET write returns ok/day/notes',
+  r.ok && r.day === 'Wed'
+  && r.notes === 'Start rice at 5:30.\nChicken is marinating.',
+  JSON.stringify(r));
+check('dinnerNotes writes D only, B/C untouched',
+  dinnerCells4(4)[1] === 'Tacos + Rice'
+  && JSON.parse(dinnerCells4(4)[2]).length === 2
+  && dinnerCells4(4)[3] === 'Start rice at 5:30.\nChicken is marinating.',
+  JSON.stringify(dinnerCells4(4)));
+r = call({ action: 'get' });
+check('get returns notes with entries',
+  r.dinner[2].notes === 'Start rice at 5:30.\nChicken is marinating.'
+  && r.dinner[2].entries.length === 2, JSON.stringify(r.dinner[2]));
+r = call({ action: 'dinnerEntries', day: 'Wed', entries: JSON.stringify([
+  { name: 'Burritos' }]) });
+check('dinnerEntries preserves D (and reports it)',
+  r.ok && r.notes === 'Start rice at 5:30.\nChicken is marinating.'
+  && dinnerCells4(4)[3] === 'Start rice at 5:30.\nChicken is marinating.'
+  && dinnerCells4(4)[1] === 'Burritos', JSON.stringify(r));
+r = call({ action: 'dinner', day: 'Wed', menu: 'Soup', recipeId: '' });
+check('legacy dinner write preserves D',
+  r.ok && dinnerCells4(4)[3].indexOf('Start rice') === 0
+  && dinnerCells4(4)[1] === 'Soup', JSON.stringify(dinnerCells4(4)));
+r = call({ action: 'dinnerSet', day: 'Wed', menu: '', recipeId: '' });
+check('legacy blank-menu clear preserves D',
+  r.ok && dinnerCells4(4)[1] === '' && dinnerCells4(4)[2] === ''
+  && dinnerCells4(4)[3].indexOf('Start rice') === 0,
+  JSON.stringify(dinnerCells4(4)));
+call({ action: 'dinnerEntries', day: 'Wed',
+  entries: JSON.stringify([{ name: 'Tacos' }]) });
+r = call({ action: 'dinnerNotes', day: 'Wed', notes: '' });
+check('empty notes clears D only',
+  r.ok && r.notes === '' && dinnerCells4(4)[3] === ''
+  && dinnerCells4(4)[1] === 'Tacos'
+  && JSON.parse(dinnerCells4(4)[2]).length === 1,
+  JSON.stringify(dinnerCells4(4)));
+r = call({ action: 'dinnerNotes', day: 'Thu', notes: 'POST note' }, true);
+check('dinnerNotes POST form', r.ok && r.notes === 'POST note'
+  && dinnerCells4(5)[3] === 'POST note', JSON.stringify(r));
+r = JSON.parse(sandbox.doPost({
+  parameter: {},
+  postData: { type: 'application/json', contents: JSON.stringify({
+    token: 'test-token', action: 'dinnerNotes', day: 'Fri',
+    notes: 'JSON body note' }) },
+}).text);
+check('dinnerNotes JSON body', r.ok && r.day === 'Fri'
+  && dinnerCells4(6)[3] === 'JSON body note', JSON.stringify(r));
+r = call({ action: 'dinnerNotes', day: 'Fri', notes: '   ' });
+check('blank notes clears D', r.ok && r.notes === ''
+  && dinnerCells4(6)[3] === '', JSON.stringify(r));
+r = call({ action: 'dinnerNotes', day: 'Fri' });
+check('missing notes refused', !r.ok && /Missing notes/.test(r.error),
+  r.error || '');
+r = call({ action: 'dinnerNotes', day: 'Funday', notes: 'x' });
+check('dinnerNotes bad day refused', !r.ok && /Bad day/.test(r.error),
+  r.error || '');
+dinnerSheet.getRange(3, 4).setValue('Kelly hand-typed note');
+r = call({ action: 'get' });
+check('hand-typed D note reads back',
+  r.dinner[1].notes === 'Kelly hand-typed note',
+  JSON.stringify(r.dinner[1]));
+// Clear week: B+C+D all 7 rows, A labels + shopping untouched.
+call({ action: 'dinnerNotes', day: 'Mon', notes: 'Mon note' });
+const shopBefore = call({ action: 'get' }).shopping.length;
+r = call({ action: 'dinnerClearWeek' });
+check('dinnerClearWeek ok', r.ok === true, JSON.stringify(r));
+let weekBlank = true, labelsKept = true;
+for (let row = 2; row <= 8; row++) {
+  const c = dinnerCells4(row);
+  if (c[1] !== '' || c[2] !== '' || c[3] !== '') weekBlank = false;
+  if (c[0] !== ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][row - 2])
+    labelsKept = false;
+}
+check('clear week empties B+C+D, keeps day labels',
+  weekBlank && labelsKept, '');
+r = call({ action: 'get' });
+check('get after clear week: 7 blank days, shopping untouched',
+  r.dinner.length === 7
+  && r.dinner.every(d => d.menu === '' && d.entries.length === 0
+      && d.notes === '' && d.recipeId === '')
+  && r.shopping.length === shopBefore, JSON.stringify(r.dinner[0]));
+r = call({ action: 'dinnerClearWeek' }, true);
+check('dinnerClearWeek POST too', r.ok === true, JSON.stringify(r));
+
 // ---- token / unknown action unchanged ----
 r = JSON.parse(sandbox.doGet({ parameter: { token: 'wrong', action: 'get' } }).text);
 check('bad token refused', !r.ok && /Bad token/.test(r.error), r.error || '');

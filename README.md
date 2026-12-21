@@ -33,8 +33,10 @@ No root needed. like, then sideload the APK from the Releases page.
 - **Futsal** — the same calendar data filtered by keywords (default
   `futsal, dragons, soccer`, editable), next-game countdown card,
   upcoming games with court/location.
-- **Dinner** — Mon–Sun menu grid; each day holds a list of dishes
-  (stacked), with an EDIT button per day to add/remove/clear manually.
+- **Dinner** — Mon–Sun menu grid (persistent slots — no Monday
+  auto-clear; CLEAR WEEK button for a fresh start); each day holds a
+  list of dishes (stacked) plus optional cooking notes under them,
+  with EDIT and NOTES pill buttons per day.
   A dish planned from Recipe Box shows a book marker + underline;
   tapping its name opens that exact recipe in Recipe Box, and planning
   onto a day that already has dishes adds to it instead of replacing.
@@ -42,7 +44,8 @@ No root needed. like, then sideload the APK from the Releases page.
   a FRIDGE HUB button back) — pull the tablet off the fridge and cook
   from the card. In the shared Sheet, column B is the readable menu
   (names joined " + ", editable by hand — links follow dish names);
-  column C holds the machine-readable entries JSON.
+  column C holds the machine-readable entries JSON; column D holds
+  the day's cooking notes.
 - **Shopping** — shared list, tap to check off, add items from the fridge.
 - **Weather + Sports** — backyard conditions from your own Ambient
   Weather station (free API + application keys from ambientweather.net,
@@ -101,9 +104,9 @@ always-plugged battery swelling warning).
 
 ## Status
 
-v2.6.0. Built and signed (manual pipeline, apksigner + badging verified);
+v2.6.1. Built and signed (manual pipeline, apksigner + badging verified);
 on-device confirmation of each revision happens on the fridge tablet.
-Desktop tests: 236 Java checks + 51 Apps Script checks (mocked Sheets).
+Desktop tests: 247 Java checks + 70 Apps Script checks (mocked Sheets).
 
 ## License
 

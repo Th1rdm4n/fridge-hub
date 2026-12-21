@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -358,6 +359,31 @@ public class MainActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setBackground(rounded(bg, 10));
         b.setMinHeight(dp(52));
+        return b;
+    }
+
+    /**
+     * Compact orange-outline pill (v2.6.1 dinner EDIT / NOTES):
+     * cream fill, orange text + border, small enough that EDIT and
+     * NOTES sit side by side in a Duet landscape day cell. filled =
+     * soft-orange tint (a note exists on that day).
+     */
+    private Button pillButton(String label, boolean filled) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(14);
+        b.setTypeface(Retro.HEAD);
+        b.setAllCaps(false);
+        b.setTextColor(Retro.ORANGE_DARK);
+        GradientDrawable bg = rounded(
+                filled ? Retro.ORANGE_SOFT : Retro.CREAM, 20);
+        bg.setStroke(dp(2), Retro.ORANGE_DARK);
+        b.setBackground(bg);
+        b.setMinHeight(dp(40));
+        b.setMinimumHeight(dp(40));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(dp(6), dp(4), dp(6), dp(4));
         return b;
     }
 
@@ -1885,14 +1911,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- dinner (multi-entry days, v2.6.0) ----------
+    // ---------- dinner (multi-entry days v2.6.0, notes v2.6.1) ----------
     // A day is a list of entries {name, recipeId?}: linked Recipe Box
     // dishes (📖, underlined, tap opens that recipe) plus manual dishes
-    // typed here or in the Sheet. Local prefs per day: dinner_entries_i
-    // (JSON, the real model) plus dinner_i (joined " + ") and
-    // dinner_recipe_i (first linked id) kept in sync for downgrade /
-    // old-client compat. Sync: action=dinnerEntries via GoogleSheets,
-    // with a legacy single-write fallback on a pre-v2.6.0 script.
+    // typed here or in the Sheet, plus free-text cooking NOTES
+    // (Sheet column D). Local prefs per day: dinner_entries_i (JSON,
+    // the real model), dinner_notes_i, plus dinner_i (joined " + ")
+    // and dinner_recipe_i (first linked id) kept in sync for
+    // downgrade / old-client compat. Sync: action=dinnerEntries /
+    // dinnerNotes / dinnerClearWeek via GoogleSheets, with legacy
+    // fallbacks on older scripts.
+    // WEEK BEHAVIOR: the 7 days are persistent Mon-Sun slots (prefs
+    // *_0..*_6, Sheet rows 2-8). There is no week/date key anywhere
+    // and nothing auto-clears or overwrites when a new week starts —
+    // last week's menu stays up until someone edits a day, clears a
+    // day, or taps CLEAR WEEK. (Matthew asked Dec 20, 2026.)
 
     private String[] dinnerLocal() {
         String[] d = new String[7];
@@ -1931,20 +1964,34 @@ public class MainActivity extends Activity {
                 .apply();
     }
 
+    /** Cooking notes for one day (v2.6.1); "" = none. Independent of
+     *  entries: saveDinnerLocal never touches this key, so editing or
+     *  clearing dishes keeps the note. */
+    private String dinnerNotesLocal(int idx) {
+        return DinnerLink.cleanNotes(
+                prefs.getString("dinner_notes_" + idx, ""));
+    }
+
+    private void saveDinnerNotesLocal(int idx, String notes) {
+        prefs.edit().putString("dinner_notes_" + idx,
+                DinnerLink.cleanNotes(notes)).apply();
+    }
+
     /** True on a fresh install (no dinner ever saved/pulled): the tab
      *  shows one generic demo day instead of seven blanks. */
     private boolean dinnerNeverSaved() {
         for (int i = 0; i < 7; i++)
             if (prefs.contains("dinner_" + i)
-                    || prefs.contains("dinner_entries_" + i)) return false;
+                    || prefs.contains("dinner_entries_" + i)
+                    || prefs.contains("dinner_notes_" + i)) return false;
         return true;
     }
 
     private void renderDinner(LinearLayout page) {
         page.addView(text("WEEKLY DINNER MENU", 22, Retro.ORANGE_DARK, true));
         page.addView(text(GoogleSheets.connected(this)
-                ? "Synced with the shared Google Sheet (Dinner tab). Tap EDIT on a day to add or remove dishes — a day can hold several. Tap a 📖 dish to open its recipe."
-                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap EDIT on a day to add or remove dishes — a day can hold several. Tap a 📖 dish to open its recipe.",
+                ? "Synced with the shared Google Sheet (Dinner tab). EDIT adds/removes dishes (a day can hold several); NOTES holds cooking instructions. Tap a 📖 dish to open its recipe."
+                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. EDIT adds/removes dishes (a day can hold several); NOTES holds cooking instructions. Tap a 📖 dish to open its recipe.",
                 15, Retro.FADED, false));
         boolean showDemo = dinnerNeverSaved()
                 && !GoogleSheets.connected(this);
@@ -1997,21 +2044,51 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            Button edit = bigButton("✎  EDIT", Retro.TEAL);
-            edit.setTextSize(15);
-            edit.setMinHeight(dp(46));
-            LinearLayout.LayoutParams elp =
+            final String notes = demo ? "" : dinnerNotesLocal(i);
+            if (notes.length() > 0) {
+                TextView note = text(DinnerLink.notesDisplayText(notes),
+                        15, Retro.GREY, false);
+                note.setTypeface(Typeface.create(
+                        Retro.BODY, Typeface.ITALIC));
+                note.setPadding(0, dp(6), 0, dp(2));
+                note.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        editDinnerNotes(idx);
+                    }
+                });
+                cell.addView(note);
+            }
+            // Spacer so EDIT/NOTES pills align at the cell bottom.
+            View cellSpacer = new View(this);
+            cell.addView(cellSpacer,
+                    new LinearLayout.LayoutParams(-1, 0, 1f));
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams brlp =
                     new LinearLayout.LayoutParams(-1, -2);
-            elp.setMargins(0, dp(8), 0, 0);
-            edit.setLayoutParams(elp);
+            brlp.setMargins(0, dp(8), 0, 0);
+            btnRow.setLayoutParams(brlp);
+            Button edit = pillButton("✎ EDIT", false);
             edit.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { editDinner(idx); }
             });
-            cell.addView(edit);
+            LinearLayout.LayoutParams elp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            elp.setMargins(0, 0, dp(4), 0);
+            btnRow.addView(edit, elp);
+            Button notesBtn = pillButton("📝 NOTES", notes.length() > 0);
+            notesBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { editDinnerNotes(idx); }
+            });
+            LinearLayout.LayoutParams nlp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            nlp.setMargins(dp(4), 0, 0, 0);
+            btnRow.addView(notesBtn, nlp);
+            cell.addView(btnRow);
             cell.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { editDinner(idx); }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
             lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             (i < 4 ? row1 : row2).addView(cell, lp);
         }
@@ -2020,19 +2097,38 @@ public class MainActivity extends Activity {
         row2.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         page.addView(row1);
         page.addView(row2);
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams arlp =
+                new LinearLayout.LayoutParams(-1, -2);
+        arlp.setMargins(0, dp(10), 0, 0);
+        actionRow.setLayoutParams(arlp);
         Button recipes = bigButton("📖  OPEN RECIPE BOX", Retro.ORANGE_DARK);
         recipes.setTextSize(20);
         recipes.setMinHeight(dp(64));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.setMargins(dp(4), dp(14), dp(4), dp(4));
-        recipes.setLayoutParams(rlp);
         recipes.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { launchRecipeBox(); }
         });
-        page.addView(recipes);
+        LinearLayout.LayoutParams rlp =
+                new LinearLayout.LayoutParams(0, -2, 2f);
+        rlp.setMargins(dp(4), 0, dp(4), dp(4));
+        actionRow.addView(recipes, rlp);
+        Button clearWeek = bigButton("CLEAR WEEK", Retro.DEEP_RED);
+        clearWeek.setTextSize(18);
+        clearWeek.setMinHeight(dp(64));
+        clearWeek.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { confirmClearWeek(); }
+        });
+        LinearLayout.LayoutParams cwlp =
+                new LinearLayout.LayoutParams(0, -2, 1f);
+        cwlp.setMargins(dp(4), 0, dp(4), dp(4));
+        actionRow.addView(clearWeek, cwlp);
+        page.addView(actionRow);
         page.addView(text("Pull the tablet off the fridge and cook from the card. "
                 + "Recipe Box has a FRIDGE HUB button to come back. "
-                + "Planning a recipe for a day that already has dishes adds to it — nothing is replaced.",
+                + "Planning a recipe for a day that already has dishes adds to it — nothing is replaced. "
+                + "These Mon–Sun slots stay put week to week — nothing auto-clears on Monday; "
+                + "edit days as you plan, or CLEAR WEEK for a fresh start.",
                 15, Retro.FADED, false));
     }
 
@@ -2055,7 +2151,8 @@ public class MainActivity extends Activity {
                     + " — changes apply when you tap Save. "
                     + "📖 dishes stay linked unless you delete them here; "
                     + "dishes typed here are manual (plan from Recipe Box "
-                    + "to link a recipe).", 15, Retro.FADED, false));
+                    + "to link a recipe). Clearing dishes keeps the "
+                    + "day's NOTES.", 15, Retro.FADED, false));
             final LinearLayout entriesBox = new LinearLayout(this);
             entriesBox.setOrientation(LinearLayout.VERTICAL);
             form.addView(entriesBox);
@@ -2174,7 +2271,8 @@ public class MainActivity extends Activity {
                         input.setText("");
                         rebuild.run();
                         toast(DAYS_FULL[idx]
-                                + " cleared — tap Save to keep it");
+                                + " dishes cleared — tap Save to keep it"
+                                + " (notes are kept)");
                     } catch (Exception e) {
                         Logg.log("dinner clear error: " + e);
                         toast("Couldn't clear: " + e.getMessage());
@@ -2222,6 +2320,211 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * NOTES dialog for one day (Matthew, Dec 20 2026: a NOTES button
+     * beside EDIT for Kelly's cooking instructions): multiline editor,
+     * SAVE / CLEAR NOTE / CANCEL. Notes live apart from dishes —
+     * saving or clearing a note never touches the entry list, and
+     * entry edits / CLEAR DAY never touch the note. Plain
+     * LinearLayout-in-ScrollView, try/catch + toast on open/save.
+     */
+    private void editDinnerNotes(final int idx) {
+        try {
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            form.setPadding(dp(20), dp(8), dp(20), dp(4));
+            form.addView(text("Cooking instructions for "
+                    + DAYS_FULL[idx] + " — shown under the dishes on "
+                    + "the fridge" + (GoogleSheets.connected(this)
+                            ? " and synced to the Sheet (Dinner "
+                                    + "column D)."
+                            : " (stored on this tablet only until the "
+                                    + "Sheet is connected in ⚙)."),
+                    15, Retro.FADED, false));
+            final EditText input = new EditText(this);
+            input.setHint("e.g. Start the rice at 5:30. "
+                    + "Chicken is marinating in the fridge.");
+            input.setTextSize(19);
+            input.setMinLines(4);
+            input.setGravity(Gravity.TOP | Gravity.LEFT);
+            input.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setText(dinnerNotesLocal(idx));
+            input.setSelection(input.getText().length());
+            LinearLayout.LayoutParams ilp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            ilp.setMargins(0, dp(8), 0, dp(4));
+            form.addView(input, ilp);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(form, new ScrollView.LayoutParams(-1, -2));
+            new AlertDialog.Builder(this)
+                    .setTitle(DAYS_FULL[idx] + " notes")
+                    .setView(scroll)
+                    .setPositiveButton("Save",
+                            new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            try {
+                                String notes = DinnerLink.cleanNotes(
+                                        input.getText().toString());
+                                saveDinnerNotesLocal(idx, notes);
+                                render();
+                                toast(notes.length() == 0
+                                        ? DAYS_FULL[idx] + " note cleared"
+                                        : DAYS_FULL[idx] + " note saved");
+                                pushDinnerNotes(idx, notes);
+                            } catch (Exception e) {
+                                Logg.log("dinner notes save error: " + e);
+                                toast("Couldn't save note: "
+                                        + e.getMessage());
+                            }
+                        }
+                    })
+                    .setNeutralButton("Clear note",
+                            new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            try {
+                                saveDinnerNotesLocal(idx, "");
+                                render();
+                                toast(DAYS_FULL[idx] + " note cleared");
+                                pushDinnerNotes(idx, "");
+                            } catch (Exception e) {
+                                Logg.log("dinner notes clear error: " + e);
+                                toast("Couldn't clear note: "
+                                        + e.getMessage());
+                            }
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } catch (Exception e) {
+            Logg.log("dinner notes open error: " + e);
+            toast("Couldn't open notes editor: " + e.getMessage());
+        }
+    }
+
+    private void pushDinnerNotes(final int idx, final String notes) {
+        if (!GoogleSheets.connected(this)) return;
+        bg(new Runnable() {
+            public void run() {
+                try {
+                    GoogleSheets.ensureSetup(MainActivity.this);
+                    GoogleSheets.writeDinnerNotes(MainActivity.this,
+                            idx, notes);
+                    Logg.log("dinnerNotes push ok day=" + DAYS[idx]
+                            + " len=" + notes.length());
+                    pullDinner();
+                } catch (Exception e) {
+                    if (ShiftEntry.isUnknownAction(e.getMessage())) {
+                        // Pre-v2.6.1 Code.gs has no column-D action:
+                        // the note is safe locally, say what unlocks
+                        // sync instead of pretending it synced.
+                        Logg.log("dinnerNotes unknown action (old script)");
+                        ui(new Runnable() { public void run() {
+                            toast("Note saved on this tablet only — "
+                                    + "redeploy Code.gs as a new "
+                                    + "version for notes to sync");
+                        } });
+                        return;
+                    }
+                    Logg.log("dinnerNotes push failed: " + e.getMessage());
+                    ui(new Runnable() { public void run() {
+                        toast("Note saved locally; Sheet sync failed");
+                    } });
+                }
+            }
+        });
+    }
+
+    /**
+     * CLEAR WEEK (v2.6.1): the manual fresh-start button, because the
+     * Mon-Sun slots deliberately never auto-clear. Confirm first —
+     * all 7 days' dishes AND notes go, no undo.
+     */
+    private void confirmClearWeek() {
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("Clear the whole week?")
+                    .setMessage("This clears every day's dishes and "
+                            + "notes (Mon–Sun)"
+                            + (GoogleSheets.connected(this)
+                                    ? ", here and in the shared Sheet"
+                                    : " on this tablet")
+                            + ". There's no undo.\n\n"
+                            + "The menu never clears itself on Monday — "
+                            + "this button is the fresh start.")
+                    .setPositiveButton("Clear week",
+                            new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            try {
+                                clearDinnerWeek();
+                            } catch (Exception e) {
+                                Logg.log("clear week error: " + e);
+                                toast("Couldn't clear the week: "
+                                        + e.getMessage());
+                            }
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } catch (Exception e) {
+            Logg.log("clear week open error: " + e);
+            toast("Couldn't open clear-week confirm: " + e.getMessage());
+        }
+    }
+
+    private void clearDinnerWeek() {
+        for (int i = 0; i < 7; i++) {
+            saveDinnerLocal(i, new ArrayList<DinnerLink.Item>());
+            saveDinnerNotesLocal(i, "");
+        }
+        render();
+        toast("Week cleared — fresh menu");
+        if (!GoogleSheets.connected(this)) return;
+        bg(new Runnable() {
+            public void run() {
+                try {
+                    GoogleSheets.ensureSetup(MainActivity.this);
+                    GoogleSheets.clearDinnerWeek(MainActivity.this);
+                    Logg.log("dinnerClearWeek push ok");
+                    pullDinner();
+                } catch (Exception e) {
+                    if (!ShiftEntry.isUnknownAction(e.getMessage())) {
+                        Logg.log("dinnerClearWeek push failed: "
+                                + e.getMessage());
+                        ui(new Runnable() { public void run() {
+                            toast("Week cleared here; Sheet sync failed");
+                        } });
+                        return;
+                    }
+                    // Pre-v2.6.1 script: clear each day the legacy way
+                    // so the Sheet menu still empties. That script has
+                    // no notes action, so any notes already in the
+                    // Sheet may remain — say so plainly.
+                    Logg.log("dinnerClearWeek unknown action, "
+                            + "legacy per-day clear fallback");
+                    try {
+                        for (int i = 0; i < 7; i++)
+                            GoogleSheets.writeDinner(
+                                    MainActivity.this, i, "", "");
+                        ui(new Runnable() { public void run() {
+                            toast("Week cleared in the Sheet the old "
+                                    + "way — redeploy Code.gs as a new "
+                                    + "version; notes already in the "
+                                    + "Sheet may remain until then");
+                        } });
+                    } catch (Exception e2) {
+                        Logg.log("clear week legacy fallback failed: "
+                                + e2.getMessage());
+                        ui(new Runnable() { public void run() {
+                            toast("Week cleared here; Sheet sync failed");
+                        } });
+                    }
+                }
+            }
+        });
+    }
+
     private void pullDinner() {
         if (!GoogleSheets.connected(this)) return;
         lastSheetPoll = System.currentTimeMillis();
@@ -2242,11 +2545,23 @@ public class MainActivity extends Activity {
                                         prefs.getString("dinner_" + i, ""))
                                 || !dinner[i].recipeId.equals(
                                         DinnerLink.cleanId(prefs.getString(
-                                                "dinner_recipe_" + i, "")))) {
+                                                "dinner_recipe_" + i, "")))
+                                || (dinner[i].hasNotesField
+                                        && !dinner[i].notes.equals(
+                                                DinnerLink.cleanNotes(
+                                                        prefs.getString(
+                                                                "dinner_notes_"
+                                                                        + i,
+                                                                ""))))) {
                             ed.putString("dinner_entries_" + i, entriesJson);
                             ed.putString("dinner_" + i, dinner[i].menu);
                             ed.putString("dinner_recipe_" + i,
                                     dinner[i].recipeId);
+                            // Old script (no notes field): keep the
+                            // locally saved note instead of wiping it.
+                            if (dinner[i].hasNotesField)
+                                ed.putString("dinner_notes_" + i,
+                                        dinner[i].notes);
                             changed = true;
                         }
                     }

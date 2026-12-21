@@ -20,9 +20,14 @@ import java.util.Locale;
  *               for a single linked entry).
  *   action=get  -> dinner: [{day, menu (joined), recipeId (first linked
  *                  entry id or "", old-client compat), entries:[{name,
- *                  recipeId}]}, ...]
+ *                  recipeId}], notes ("" when none)}, ...]
  *   action=dinnerEntries&day=Mon&entries=<JSON array string>
  *               writes B joined + C JSON; empty array clears both.
+ *               Column D (notes) is preserved by entry writes.
+ *   action=dinnerNotes&day=Mon&notes=<text> writes D only; empty
+ *               clears D only. action=dinnerClearWeek clears B+C+D
+ *               on all 7 rows. Days are persistent Mon-Sun slots:
+ *               no week/date key, nothing auto-clears on Monday.
  *   action=dinner/dinnerSet (legacy single write) sets one entry.
  * Kelly hand-editing B: if B differs from the joined entry names, B
  * wins — split on " + ", preserving a recipeId only where a name still
@@ -63,10 +68,18 @@ public final class DinnerLink {
     public static class Entry {
         public String menu = "";
         public String recipeId = "";
+        /** Cooking instructions for the day (Sheet column D, v2.6.1). */
+        public String notes = "";
+        /** True when the payload actually carried a notes field.
+         *  A pre-v2.6.1 script omits it entirely; callers must NOT
+         *  treat that absence as "note cleared" or a locally saved
+         *  note would be wiped by the next pull. */
+        public boolean hasNotesField = false;
         public List<Item> entries = new ArrayList<Item>();
         public boolean hasRecipe() {
             return menu.length() > 0 && recipeId.length() > 0;
         }
+        public boolean hasNotes() { return notes.length() > 0; }
         public void setEntries(List<Item> items) {
             entries = cleanEntries(items);
             menu = joinedLabel(entries);
@@ -271,6 +284,35 @@ public final class DinnerLink {
         return v;
     }
 
+    /**
+     * Normalize a day's cooking notes: outer whitespace trimmed,
+     * internal line breaks kept (multi-line instructions), JSON-ish
+     * junk ("null"/"undefined") and blank read as no note. Notes are
+     * independent of entries: editing/clearing dishes never touches
+     * them, and a note can exist on a day with no dishes yet.
+     */
+    public static String cleanNotes(String raw) {
+        if (raw == null) return "";
+        String v = raw.trim();
+        if (v.equalsIgnoreCase("null") || v.equalsIgnoreCase("undefined"))
+            return "";
+        return v;
+    }
+
+    /** Cell label for a note: marker + text, or "" when no note. */
+    public static String notesDisplayText(String notes) {
+        String v = cleanNotes(notes);
+        return v.length() == 0 ? "" : "\uD83D\uDCDD " + v;
+    }
+
+    /** Apps Script params for action=dinnerNotes (v2.6.1; empty
+     *  notes clears column D only). */
+    public static String[][] notesWriteParams(int dayIdx, String notes) {
+        return new String[][]{
+                {"day", DAYS[dayIdx]},
+                {"notes", cleanNotes(notes)}};
+    }
+
     private static String cleanMenu(String raw) {
         if (raw == null) return "";
         String v = raw.trim();
@@ -339,8 +381,8 @@ public final class DinnerLink {
         List<String> rows = topLevelElements(dinnerArrayJson.trim());
         for (int r = 0; r < rows.size(); r++) {
             String row = rows.get(r).trim();
-            String day = "", menu = "", id = "";
-            boolean hasMenu = false;
+            String day = "", menu = "", id = "", notes = "";
+            boolean hasMenu = false, hasNotes = false;
             List<Item> entries = null;
             if (row.startsWith("{")) {
                 day = topField(row, "day");
@@ -352,6 +394,9 @@ public final class DinnerLink {
                 id = topField(row, "recipeId");
                 if (id.length() == 0) id = topField(row, "recipe_id");
                 if (id.length() == 0) id = topField(row, "recipeID");
+                hasNotes = hasField(row, "notes") || hasField(row, "note");
+                notes = topField(row, "notes");
+                if (notes.length() == 0) notes = topField(row, "note");
                 String rawEntries = fieldRaw(row, "entries");
                 if (rawEntries != null) {
                     String raw = rawEntries.trim();
@@ -368,6 +413,10 @@ public final class DinnerLink {
                             third.startsWith("\"") ? scalar(third) : third);
                     if (entries == null) id = scalar(third);
                 }
+                if (cells.size() > 3) {
+                    notes = scalar(cells.get(3));
+                    hasNotes = true;
+                }
             } else {
                 continue;
             }
@@ -380,6 +429,8 @@ public final class DinnerLink {
             } else {
                 out[idx].setEntries(legacyEntries(menu, id));
             }
+            out[idx].notes = cleanNotes(notes);
+            out[idx].hasNotesField = hasNotes;
         }
         return out;
     }
