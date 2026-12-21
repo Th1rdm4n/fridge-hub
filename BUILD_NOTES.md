@@ -1,41 +1,64 @@
 # Fridge Hub — build notes
 
 Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
-(1920×1200, ChromeOS Android app — the Fire HD 8 proved too small);
+(1920×1200, ChromeOS Android app — Kelly found the Fire HD 8 too small);
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.2.0 (versionCode 7), minSdk 26, targetSdk 34.
-- v2.2.0 LEAVE BY drive time: event locations are tappable (Calendar
-  day panel + Futsal hero/upcoming) -> dialog with approx drive
-  minutes/miles from home and LEAVE BY = start - drive - arrive-early
-  buffer (Settings, default 10 min); leave-now/already-started states;
-  all-day events show drive only. Geocode via OSM Nominatim
-  (identifying UA, viewbox bias from weather lat/lon, 1.1s spacing,
-  cached in prefs by hashed normalized key), route via OSRM public
-  router (overview=false, cached 30 days). No live traffic, no
-  directions. Routing failure -> labeled straight-line estimate.
-  Home address in prefs only, sent only to Nominatim on tap, never
-  logged. DriveTime.java pure parsers/math; desktop tests 61/61.
+- Package `com.muse.fridgehub`, v2.3.0 (versionCode 8), minSdk 26, targetSdk 34.
+- v2.3.0 KEEGAN'S WORK tab + OPEN RECIPE BOX (Dec 20, 2026, Matthew:
+  fridge is magnetic, no printed mount; Kelly pulls tablet off to cook):
+  new tab between CALENDAR and FUTSAL filtering fetched iCal events by
+  keywords (Settings -> Calendars -> "Keegan's Work keywords", pref
+  keegan_keywords, default "Keegan, Walmart" - generic "work" omitted
+  to avoid over-matching). NEXT SHIFT/ON SHIFT NOW hero (tappable
+  location -> LEAVE BY), upcoming shifts (cap 20), this-week Mon-Sun
+  shift count + hours (timed durations only). Pure logic KeeganWork.java;
+  desktop tests 80/80 (19 new). DINNER tab gains OPEN RECIPE BOX button
+  under the menu -> getLaunchIntentForPackage(com.muse.recipebox) +
+  NEW_TASK; manifest <queries> for package visibility (targetSdk 34);
+  not-installed dialog. Reciprocal FRIDGE HUB button shipped in Recipe
+  Box v1.4.4. Tab text 17->15sp to fit 6 tabs + gear. On-device pending.
+- v2.2.0 LEAVE BY drive time (Dec 20, 2026, Matthew, from Feb 2027
+  calendar photo): event locations are tappable (Calendar day panel +
+  Futsal hero/upcoming) → dialog with approx drive minutes/miles from
+  home and LEAVE BY = start − drive − arrive-early buffer (Settings,
+  default 10 min); leave-now/already-started states; all-day events show
+  drive only. Geocode via OSM Nominatim (identifying UA, viewbox bias
+  from weather lat/lon, 1.1s spacing, results cached in prefs by hashed
+  normalized key), route via OSRM public router (overview=false, cached
+  30 days by home+dest pair). No live traffic, no directions. Routing
+  failure with both points geocoded → labeled straight-line estimate
+  (1.3x distance @ 30 mph). Home address in prefs only, sent only to
+  Nominatim on tap, never logged (URLs not logged). DriveTime.java pure
+  parsers/math; desktop tests 61/61 (26 new). One live smoke check of
+  Nominatim+OSRM response shapes Dec 20. On-device tap test pending.
 - Framework-only Java, programmatic views, no AndroidX, no external libs.
   HTTP via HttpURLConnection, JSON via org.json, iCal parsed by hand.
 - Manual pipeline `./build.sh`: aapt → javac (release 8) → d8 `--min-api 26`
   → zipalign → apksigner (debug keystore). Verified + badging checked.
-- v2.1.0 modernization: minSdk 26, targetSdk 34 (no more 'older
-  version of Android' sideload warning on ChromeOS; Fire HD 8 no
+- v2.1.0 modernization (Dec 20, 2026, Matthew: "Build that now for
+  modern devices. I won't be using it on the fire. Update the icon to
+  a fridge and calendar."): minSdk 22->26, targetSdk 22->34 (kills the
+  ChromeOS 'older version of Android' sideload warning; Fire HD 8 no
   longer supported, v2.0.0 was last for it). New fridge+calendar
-  launcher icon: legacy PNG mipmaps + adaptive icon (the old
-  layer-list drawable icon failed to decode in the ChromeOS
-  launcher). Settings preserved on upgrade.
-- v2.0.0 redesign (Dec 20, 2026, user direction + wall-calendar
+  launcher icon (generate_icon.py, PIL): legacy PNG mipmaps
+  mdpi-xxxhdpi + adaptive icon w/ PNG foreground. Root cause of the
+  ChromeOS launcher hang after update/reboot ('IconUtil: Failed to
+  decode icon', densities 240/320/480): manifest icon pointed at a
+  layer-list drawable, not a decodable bitmap/mipmap. Now
+  @mipmap/ic_launcher + roundIcon. Settings/prefs unchanged, installs
+  over v2.0.0. Desktop tests 35/35. On-device verify pending: no
+  old-Android warning, shelf icon renders, launcher launch post-reboot.
+- v2.0.0 redesign (Dec 20, 2026, Matthew's direction + wall-calendar
   inspiration image): paper/charcoal/vivid-orange palette with orange
   wave accent (WaveView), big readable type. CALENDAR is now a FULL
-  MONTH grid : orange weekday chips, red weekend numbers,
+  MONTH grid (Kelly's ask): orange weekday chips, red weekend numbers,
   today filled orange, event titles in cells (color-coded, +N more),
   Prev/Next/TODAY nav, tap a day for the side panel with full detail,
   next-month mini calendar. iCal window widened to -45/+120 days.
-  WEATHER tab leads with BACKYARD conditions from an Ambient
-  Weather station (e.g. WS-2902) (api.ambientweather.net/v1/devices, API key +
+  WEATHER tab leads with BACKYARD conditions from Matthew's Ambient
+  Weather WS-2902 (api.ambientweather.net/v1/devices, API key +
   application key pasted in Settings, stored in prefs, never logged;
   temp/feels/dew/humidity/indoor, wind+gust+compass, rain hr/today,
   pressure + trend vs ~30-min-ago reading, UV, solar; 5-min refresh,
@@ -44,9 +67,9 @@ Sideload the APK; no root/unlock needed.
   VIEW ON GITHUB, version footer. Desktop tests tests/TestFridge.java:
   35 checks (month math incl. leap/shift/cells, Ambient parser incl.
   quoted/null/error payloads). On-device visual confirmation pending
-  a photo on the Duet. v1.1.2 APK kept as
+  Matthew/Kelly photo on the Duet. v1.1.2 APK kept as
   `Fridge-Hub-v1.1.2-code4-backup.apk`.
-- v1.1.2 fix (Dec 19, 2026, from the owner's 9:00 PM on-device photos —
+- v1.1.2 fix (Dec 19, 2026, from Matthew's 9:00 PM on-device photos —
   Futsal + Calendar tabs, real calendar and Sheet connected and working):
   Fire OS keeps the nav bar visible (black bar at app bottom) despite
   immersive flags, and LAYOUT_HIDE_NAVIGATION | LAYOUT_FULLSCREEN made
@@ -61,9 +84,9 @@ Sideload the APK; no root/unlock needed.
   dp(12)->dp(8)) so hero + 3 rows + kit reminder fit the 1280x800 panel
   without scrolling. Calendar tab got only the inset/padding fix.
   v1.1.1 APK kept as `Fridge-Hub-v1.1.1-code3-backup.apk`. On-device
-  verification pending the owner's next photo — visual fix NOT yet
+  verification pending Matthew's next photo — visual fix NOT yet
   confirmed.
-- v1.1.1 fix (Dec 19, 2026, from the owner's on-device photos): ESPN
+- v1.1.1 fix (Dec 19, 2026, from Matthew's on-device photos): ESPN
   schedule scores can arrive as objects {"value":27,"displayValue":"27"}
   instead of strings; optString() dumped raw JSON into the LAST GAME line.
   scoreText() now extracts displayValue/value and handles both forms.
@@ -89,7 +112,7 @@ Sideload the APK; no root/unlock needed.
   Refresh 15 min + manual; last-good data kept on fetch failure with a
   stale warning. Demo events until a URL is added.
 - **FUTSAL** — same events filtered by keywords (default
-  `futsal, dragons, soccer`, editable), next-up countdown card,
+  `futsal, dragons, lochy, soccer`, editable), next-up countdown card,
   upcoming list with location/court.
 - **DINNER** — Mon–Sun grid, tap a day to edit. Local storage; syncs to the
   shared Sheet's "Dinner" tab via the Apps Script when connected.
@@ -101,7 +124,7 @@ Sideload the APK; no root/unlock needed.
   if the Sheet can't be reached.
 - **WEATHER + SPORTS** — backyard station first (Ambient Weather keys in
   Settings; 5-min refresh, cached), then Open-Meteo forecast (no key) for
-  (40.56, -79.76 default; editable): current, today H/L, 5-day.
+  New Kensington, PA (40.56, -79.76; editable): current, today H/L, 5-day.
   Steelers next/last game + record via ESPN. Forecast refresh 30 min.
 - **⚙ SETTINGS** — iCal URLs/labels, futsal keywords, lat/lon, Ambient
   Weather API + application keys, keep-on, night dim, Apps Script Web
@@ -112,23 +135,23 @@ ambientweather.net → sign in → Settings (gear) → API Keys → create an
 API key and an application key → paste both in Fridge Hub ⚙ → SAVE.
 Keys live only in tablet prefs; never commit or screenshot them.
 
-## Setup steps
+## Matthew's setup steps
 
 ### 1. Calendar (secret iCal address)
 On a computer: Google Calendar → ⚙ Settings → pick a calendar (left sidebar)
 → **Integrate calendar** → copy **"Secret address in iCal format"**.
-Paste into Fridge Hub ⚙ (label it, e.g. "Family"). Repeat for a partner's
+Paste into Fridge Hub ⚙ (label it, e.g. "Matthew"). Repeat for Kelly's
 calendar / a futsal calendar if shared with you. Treat the URL like a
 password — anyone with it can read that calendar.
 
 ### 2. Shared Google Sheet + Apps Script (Shopping + Dinner)
 
-Plain-text version: `SETUP.txt` (he receives it + `Code.gs`).
+Plain-text version for Matthew: `SETUP.txt` (he receives it + `Code.gs`).
 
-1. **Create the Sheet.** Any name, e.g. "Fridge Hub". **Share it with your household
-   as Editor** — that's the whole point of the Sheet backend: you, family,
-   and the fridge all edit the same lists. Household members just edit the Sheet;
-   they never touch the script or the app settings.
+1. **Create the Sheet.** Any name, e.g. "Fridge Hub". **Share it with Kelly
+   as Editor** — that's the whole point of the Sheet backend: you, Kelly,
+   and the fridge all edit the same lists. Kelly just edits the Sheet;
+   she never touches the script or the app settings.
 2. **Add the script.** In the sheet: **Extensions → Apps Script**. Delete
    the sample code, paste the entire contents of `apps-script/Code.gs`,
    and set the `TOKEN` constant at the top to your own secret word
@@ -145,7 +168,7 @@ Plain-text version: `SETUP.txt` (he receives it + `Code.gs`).
 
 The script auto-creates the **Shopping** tab (A=item, B=done TRUE/FALSE,
 C=added-by) and **Dinner** tab (A=day Mon..Sun, B=menu) with headers if
-missing. Anyone typing items into the Shopping tab works too; `x`, `TRUE`,
+missing. Kelly typing items into the Shopping tab works too; `x`, `TRUE`,
 or a ticked checkbox in column B means done.
 
 Notes:
@@ -179,7 +202,7 @@ Notes:
   fine; if a fetch fails, EXPORT LOG shows the error.
 - **Clear checked** runs in the script: reads the list, clears A2:C…,
   writes back unchecked rows (added-by preserved). Script calls are
-  serialized with LockService; Someone editing the sheet directly in the
+  serialized with LockService; Kelly editing the sheet directly in the
   same second is still last-write-wins — fine for a grocery list.
 - **Apps Script quotas:** a family fridge polling every ~3 min is nowhere
   near Apps Script's daily web-app execution limits. If Google ever
@@ -196,13 +219,14 @@ Notes:
   — helpers
 - `apps-script/Code.gs` — bound-script backend pasted into the Sheet
   (token check, auto-create tabs, get/add/toggle/clear/dinner as JSON)
-- `SETUP.txt` — plain-text setup steps handed to the owner with `Code.gs`
+- `SETUP.txt` — plain-text setup steps handed to Matthew with `Code.gs`
 - `Fridge-Hub.apk` — signed, verified build (45,771 bytes at v1.1);
   `Fridge-Hub-v1.0-code1-backup.apk` — previous build, kept as backup
 
 ## GitHub publishing (standing instruction, Dec 19, 2026)
 
-Public repo https://github.com/Th1rdm4n/fridge-hub (MIT),
+Matthew asked to keep this app published to his GitHub like AD5X Monitor /
+Quest Voice Box: public repo https://github.com/Th1rdm4n/fridge-hub (MIT),
 local publish copy at ~/workspace/fridge-hub-github/fridge-hub, release per
 revision with sideloadable APK attached. Update the repo on every revision
 without asking. Publish copy scrubs family demo data (names/school/workplace)

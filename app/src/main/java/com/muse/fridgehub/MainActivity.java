@@ -35,14 +35,16 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for Fire HD 8 (2017, API 22).
- * Tabs: CALENDAR / FUTSAL / DINNER / SHOPPING / WEATHER+SPORTS / SETTINGS.
+ * Tabs: CALENDAR / KEEGAN'S WORK / FUTSAL / DINNER / SHOPPING /
+ * WEATHER+SPORTS / SETTINGS.
  * Framework-only, programmatic views, all network off main thread.
  */
 public class MainActivity extends Activity {
-    private static final int TAB_CAL = 0, TAB_FUTSAL = 1, TAB_DINNER = 2,
-            TAB_SHOP = 3, TAB_WX = 4, TAB_SET = 5;
+    private static final int TAB_CAL = 0, TAB_KEEGAN = 1, TAB_FUTSAL = 2,
+            TAB_DINNER = 3, TAB_SHOP = 4, TAB_WX = 5, TAB_SET = 6;
     private static final String[] TAB_NAMES =
-            {"CALENDAR", "FUTSAL", "DINNER", "SHOPPING", "WEATHER + SPORTS", "⚙"};
+            {"CALENDAR", "KEEGAN'S WORK", "FUTSAL", "DINNER", "SHOPPING",
+             "WEATHER + SPORTS", "⚙"};
     private static final int[] CAL_COLORS =
             {Retro.ORANGE, Retro.TEAL, Retro.MUSTARD};
     private static final String[] DAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
@@ -139,7 +141,7 @@ public class MainActivity extends Activity {
                 lastSheetPoll = now;
                 if (tab == TAB_SHOP) refreshShopping(); else pullDinner();
             }
-            if (tab == TAB_CAL || tab == TAB_FUTSAL) render();
+            if (tab == TAB_CAL || tab == TAB_KEEGAN || tab == TAB_FUTSAL) render();
             handler.postDelayed(this, 30000);
         }
     };
@@ -183,7 +185,7 @@ public class MainActivity extends Activity {
             final int idx = i;
             Button b = new Button(this);
             b.setText(TAB_NAMES[i]);
-            b.setTextSize(i == TAB_SET ? 24 : 17);
+            b.setTextSize(i == TAB_SET ? 24 : 15);
             b.setTypeface(Retro.HEAD);
             b.setAllCaps(false);
             b.setOnClickListener(new View.OnClickListener() {
@@ -227,6 +229,7 @@ public class MainActivity extends Activity {
         try {
             switch (tab) {
                 case TAB_CAL: renderCalendar(page); break;
+                case TAB_KEEGAN: renderKeegan(page); break;
                 case TAB_FUTSAL: renderFutsal(page); break;
                 case TAB_DINNER: renderDinner(page); break;
                 case TAB_SHOP: renderShopping(page); break;
@@ -387,7 +390,7 @@ public class MainActivity extends Activity {
         if (!hasCalUrls()) {
             events = demoEvents();
             eventsDemo = true;
-            if (tab == TAB_CAL || tab == TAB_FUTSAL) render();
+            if (tab == TAB_CAL || tab == TAB_KEEGAN || tab == TAB_FUTSAL) render();
             return;
         }
         fetchingCal = true;
@@ -434,7 +437,7 @@ public class MainActivity extends Activity {
                             eventsStale = true; // keep last good data on screen
                             if (manual) toast("Calendar refresh failed — showing last good data");
                         }
-                        if (tab == TAB_CAL || tab == TAB_FUTSAL) render();
+                        if (tab == TAB_CAL || tab == TAB_KEEGAN || tab == TAB_FUTSAL) render();
                         else updateStatus();
                     }
                 });
@@ -445,12 +448,12 @@ public class MainActivity extends Activity {
     private List<ICal.Event> demoEvents() {
         List<ICal.Event> out = new ArrayList<ICal.Event>();
         long today = startOfDay(System.currentTimeMillis());
-        out.add(demo("Demo: Futsal practice", "Community Gym",
+        out.add(demo("Demo: Lochy futsal practice", "Huston Middle School",
                 today + 19 * 3600000L + 1800000L, 90, 1));
         out.add(demo("Demo: Family dinner at home", "", today + 18 * 3600000L, 60, 0));
         out.add(demo("Demo: Dragons Futsal game vs Landsharks U12",
                 "All American FH, Court 1", today + 86400000L + 12 * 3600000L, 60, 1));
-        out.add(demo("Demo: Work shift", "Work",
+        out.add(demo("Demo: Keegan work shift", "Walmart Pittsburgh Mills",
                 today + 86400000L + 16 * 3600000L, 240, 2));
         out.add(demo("Demo: Trash night", "", today + 2 * 86400000L + 20 * 3600000L, 30, 0));
         Collections.sort(out, new Comparator<ICal.Event>() {
@@ -729,8 +732,123 @@ public class MainActivity extends Activity {
         return c;
     }
 
+
+    // ---------- Keegan's Work (v2.3.0) ----------
+    // Same fetched iCal events, keyword-filtered (Settings, default
+    // "Keegan, Walmart" - generic "work" left out on purpose).
+
+    private void renderKeegan(LinearLayout page) {
+        String kwRaw = prefs.getString("keegan_keywords",
+                KeeganWork.DEFAULT_KEYWORDS);
+        List<String> keys = KeeganWork.parseKeywords(kwRaw);
+        long now = System.currentTimeMillis();
+        List<ICal.Event> shifts = KeeganWork.upcoming(events, keys, now);
+        // This-week totals need shifts earlier this week too, so filter
+        // the full event list, not just upcoming.
+        List<ICal.Event> allMatched = new ArrayList<ICal.Event>();
+        for (ICal.Event e : events)
+            if (KeeganWork.matches(e.title, e.location, keys)) allMatched.add(e);
+        KeeganWork.Week week = KeeganWork.thisWeek(allMatched, now);
+
+        page.addView(text("KEEGAN'S WORK — WALMART", 22, Retro.ORANGE_DARK, true));
+        page.addView(text("This week: " + week.shifts
+                + (week.shifts == 1 ? " shift" : " shifts") + " · "
+                + KeeganWork.fmtHours(week.hours) + " hrs",
+                18, Retro.CHOC, true));
+
+        if (shifts.isEmpty()) {
+            LinearLayout c = card();
+            c.addView(text("No upcoming shifts found.", 22, Retro.CHOC, true));
+            c.addView(text("This tab shows calendar events matching: " + kwRaw
+                    + "\nChange the words in ⚙ Settings → Calendars → "
+                    + "\"Keegan's Work keywords\" (comma separated). If his "
+                    + "shifts are titled differently, add that word — e.g. "
+                    + "shift. Make sure the calendar holding his schedule "
+                    + "is one of the iCal URLs above.", 16, Retro.FADED, false));
+            page.addView(c);
+            return;
+        }
+
+        ICal.Event next = shifts.get(0);
+        boolean inProgress = now >= next.startMs && now < next.endMs;
+        LinearLayout hero = card();
+        hero.setBackground(rounded(Retro.PANEL_DARK, 12));
+        hero.setPadding(dp(16), dp(8), dp(16), dp(8));
+        hero.addView(text(inProgress ? "ON SHIFT NOW" : "NEXT SHIFT",
+                16, Retro.HARVEST_GOLD, true));
+        hero.addView(text(next.title, 26, Color.WHITE, true));
+        String when = new SimpleDateFormat("EEEE MMM d", Locale.US)
+                .format(new Date(next.startMs)) + "  •  " + timeRange(next);
+        String dur = KeeganWork.durationLabel(next);
+        if (dur.length() > 0) when += "  (" + dur + ")";
+        hero.addView(text(when, 19, Retro.CREAM, false));
+        if (next.location.length() > 0)
+            hero.addView(locationLink(next, 17, Retro.HARVEST_GOLD));
+        hero.addView(text(inProgress
+                ? "Ends " + new SimpleDateFormat("h:mm a", Locale.US)
+                        .format(new Date(next.endMs))
+                : countdown(next.startMs), 21, Retro.HARVEST_GOLD, true));
+        page.addView(hero);
+
+        page.addView(text("UPCOMING SHIFTS", 18, Retro.ORANGE_DARK, true));
+        SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
+        LinearLayout c = card();
+        int shown = 0;
+        for (ICal.Event e : shifts) {
+            if (shown++ >= 20) break;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+            row.addView(text(dayFmt.format(new Date(e.startMs)), 18,
+                    Retro.ORANGE_DARK, true),
+                    new LinearLayout.LayoutParams(dp(120), -2));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(text(e.title, 20, Retro.CHOC, true));
+            String tr = timeRange(e);
+            String d = KeeganWork.durationLabel(e);
+            if (d.length() > 0) tr += "  (" + d + ")";
+            col.addView(text(tr, 15, Retro.FADED, false));
+            if (e.location.length() > 0)
+                col.addView(locationLink(e, 15, Retro.ORANGE_DARK));
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            c.addView(row);
+        }
+        page.addView(c);
+        if (shifts.size() > 20)
+            page.addView(text("+ " + (shifts.size() - 20) + " more shifts",
+                    15, Retro.FADED, false));
+    }
+
+    /** Dinner tab button: Kelly pulls the tablet off the fridge to cook. */
+    private void launchRecipeBox() {
+        try {
+            Logg.log("recipe box launch attempt");
+            Intent i = getPackageManager()
+                    .getLaunchIntentForPackage("com.muse.recipebox");
+            if (i == null) {
+                Logg.log("recipe box not installed");
+                new AlertDialog.Builder(this)
+                        .setTitle("Recipe Box")
+                        .setMessage("Recipe Box isn't installed on this device.\n\n"
+                                + "Install Recipe-Box.apk on the Duet, then this "
+                                + "button opens it right from the dinner menu.")
+                        .setPositiveButton("OK", null)
+                        .show();
+                return;
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            Logg.log("recipe box launch ok");
+        } catch (Exception e) {
+            Logg.log("recipe box launch error: " + e);
+            toast("Couldn't open Recipe Box: " + e.getMessage());
+        }
+    }
+
     private List<ICal.Event> futsalEvents() {
-        String kw = prefs.getString("futsal_keywords", "futsal, dragons, soccer");
+        String kw = prefs.getString("futsal_keywords", "futsal, dragons, lochy, soccer");
         List<String> keys = new ArrayList<String>();
         for (String k : kw.split(",")) {
             k = k.trim().toLowerCase(Locale.US);
@@ -752,7 +870,7 @@ public class MainActivity extends Activity {
             LinearLayout c = card();
             c.addView(text("No upcoming futsal/soccer events found.", 22, Retro.CHOC, true));
             c.addView(text("Keywords (⚙ Settings): "
-                    + prefs.getString("futsal_keywords", "futsal, dragons, soccer"),
+                    + prefs.getString("futsal_keywords", "futsal, dragons, lochy, soccer"),
                     16, Retro.FADED, false));
             page.addView(c);
             return;
@@ -1058,6 +1176,19 @@ public class MainActivity extends Activity {
         row2.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         page.addView(row1);
         page.addView(row2);
+        Button recipes = bigButton("📖  OPEN RECIPE BOX", Retro.ORANGE_DARK);
+        recipes.setTextSize(20);
+        recipes.setMinHeight(dp(64));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(dp(4), dp(14), dp(4), dp(4));
+        recipes.setLayoutParams(rlp);
+        recipes.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { launchRecipeBox(); }
+        });
+        page.addView(recipes);
+        page.addView(text("Pull the tablet off the fridge and cook from the card. "
+                + "Recipe Box has a FRIDGE HUB button to come back.",
+                15, Retro.FADED, false));
     }
 
     private void editDinner(final int idx) {
@@ -1194,7 +1325,7 @@ public class MainActivity extends Activity {
             LinearLayout banner = card();
             banner.setBackground(rounded(Retro.HARVEST_GOLD, 12));
             banner.addView(text("⚠ Local-only list — not synced. Connect the shared "
-                    + "Google Sheet in ⚙ Settings so you and your household edit the same list.",
+                    + "Google Sheet in ⚙ Settings so you and Kelly edit the same list.",
                     16, Retro.CHOC, false));
             page.addView(banner);
         }
@@ -1704,13 +1835,22 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 3; i++) {
             labelF[i] = field(cal, "Calendar " + (i + 1) + " label",
                     prefs.getString("ical_label_" + i, i == 0 ? "Family" : ""),
-                    "e.g. Family / Work / Futsal", false);
+                    "e.g. Matthew / Kelly / Futsal", false);
             urlF[i] = field(cal, "Calendar " + (i + 1) + " secret iCal URL",
                     prefs.getString("ical_url_" + i, ""), "https://calendar.google.com/calendar/ical/…", false);
         }
         final EditText kwF = field(cal, "Futsal/soccer keywords (comma separated)",
-                prefs.getString("futsal_keywords", "futsal, dragons, soccer"),
-                "futsal, dragons, soccer", false);
+                prefs.getString("futsal_keywords", "futsal, dragons, lochy, soccer"),
+                "futsal, dragons, lochy, soccer", false);
+        final EditText keeganKwF = field(cal,
+                "Keegan's Work keywords (comma separated)",
+                prefs.getString("keegan_keywords", KeeganWork.DEFAULT_KEYWORDS),
+                KeeganWork.DEFAULT_KEYWORDS, false);
+        cal.addView(text("Keegan's Work tab shows events whose title or "
+                + "location contains any of these words. Default avoids "
+                + "generic \"work\" so it doesn't catch everything — add "
+                + "shift/work only if his calendar titles need it.",
+                14, Retro.FADED, false));
         page.addView(cal);
 
         LinearLayout loc = card();
@@ -1785,6 +1925,7 @@ public class MainActivity extends Activity {
                     ed.putString("ical_label_" + i, labelF[i].getText().toString().trim());
                 }
                 ed.putString("futsal_keywords", kwF.getText().toString().trim());
+                ed.putString("keegan_keywords", keeganKwF.getText().toString().trim());
                 ed.putString("lat", latF.getText().toString().trim());
                 ed.putString("lon", lonF.getText().toString().trim());
                 ed.putString("home_address", homeF.getText().toString().trim());
@@ -1814,7 +1955,7 @@ public class MainActivity extends Activity {
         LinearLayout gt = card();
         gt.addView(text("SHARED GOOGLE SHEET (Shopping + Dinner sync)", 18, Retro.CHOC, true));
         gt.addView(text("One-time setup (full steps in SETUP.txt): 1) Create a Google "
-                + "Sheet and Share it with your household as Editor. 2) In the sheet: Extensions → "
+                + "Sheet and Share it with Kelly as Editor. 2) In the sheet: Extensions → "
                 + "Apps Script, paste Code.gs, set TOKEN to your secret word. 3) Deploy → "
                 + "New deployment → Web app, Execute as Me, Who has access: Anyone → copy "
                 + "the /exec URL. 4) Paste that URL + the same token below → CONNECT. "
@@ -1885,7 +2026,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.2.0 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.3.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 

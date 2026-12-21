@@ -21,10 +21,16 @@ No root needed. like, then sideload the APK from the Releases page.
   LEAVE BY time (start − drive − arrive-early buffer), via OpenStreetMap
   Nominatim + OSRM, cached on-device; no directions, no live traffic.
   Set your home address in Settings → Drive Time / Leave By.
+- **Keegan's Work** — calendar events filtered by keywords (default
+  `Keegan, Walmart`, editable in Settings), next-shift card with
+  countdown (or ON SHIFT NOW), upcoming shifts, and this week's
+  shift count + hours.
 - **Futsal** — the same calendar data filtered by keywords (default
   `futsal, dragons, soccer`, editable), next-game countdown card,
   upcoming games with court/location.
-- **Dinner** — Mon–Sun menu grid, tap a day to edit.
+- **Dinner** — Mon–Sun menu grid, tap a day to edit. OPEN RECIPE BOX
+  button launches the companion Recipe Box app (which has a FRIDGE HUB
+  button back) — pull the tablet off the fridge and cook from the card.
 - **Shopping** — shared list, tap to check off, add items from the fridge.
 - **Weather + Sports** — backyard conditions from your own Ambient
   Weather station (free API + application keys from ambientweather.net,

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.muse.fridgehub"
-    android:versionCode="7"
-    android:versionName="2.2.0">
+    android:versionCode="8"
+    android:versionName="2.3.0">
 
     <!-- Modern devices only (Duet/ChromeOS, phones). Fire HD 8 dropped
          Dec 20, 2026; v2.0.0 was the last build for it. -->
@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Dinner tab OPEN RECIPE BOX button (package visibility, API 30+) -->
+    <queries>
+        <package android:name="com.muse.recipebox" />
+    </queries>
 
     <application
         android:label="Fridge Hub"

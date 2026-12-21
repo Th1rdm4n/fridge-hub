@@ -77,8 +77,8 @@ public class TestFridge {
 
         // ---- DriveTime (v2.2.0) ----
         // cache-key normalization
-        check("norm basic", DriveTime.normalizeKey("  Community   Gym, ")
-                .equals("community gym"));
+        check("norm basic", DriveTime.normalizeKey("  Huston   Middle School, ")
+                .equals("huston middle school"));
         check("norm same key", DriveTime.normalizeKey("All American FH, Court 1")
                 .equals(DriveTime.normalizeKey("all american fh court 1")));
         check("norm null", DriveTime.normalizeKey(null).equals(""));
@@ -139,10 +139,59 @@ public class TestFridge {
         String ou = DriveTime.osrmUrl(40.56, -79.76, 40.57, -79.70);
         check("osrm url order", ou.contains("-79.760000,40.560000;-79.700000,40.570000")
                 && ou.contains("overview=false"));
-        String nu = DriveTime.nominatimUrl("Community Gym", 40.56, -79.76);
-        check("nom url", nu.contains("q=Community+Gym")
+        String nu = DriveTime.nominatimUrl("Huston Middle School", 40.56, -79.76);
+        check("nom url", nu.contains("q=Huston+Middle+School")
                 && nu.contains("viewbox=") && nu.contains("bounded=0")
                 && nu.contains("limit=1"));
+
+        // ---- Keegan's Work filter/hours (v2.3.0) ----
+        java.util.List<String> kk = KeeganWork.parseKeywords("Keegan, Walmart");
+        check("keegan kw parse", kk.size() == 2 && kk.get(0).equals("keegan")
+                && kk.get(1).equals("walmart"));
+        check("keegan kw spaces/empties/dupes",
+                KeeganWork.parseKeywords("  Walmart ,, keegan ,WALMART ").size() == 2);
+        check("keegan kw blank->default",
+                KeeganWork.parseKeywords("  , ,").equals(
+                        KeeganWork.parseKeywords(KeeganWork.DEFAULT_KEYWORDS)));
+        check("keegan kw null->default", KeeganWork.parseKeywords(null).size() == 2);
+        check("keegan match title", KeeganWork.matches("Keegan work 4-10", "", kk));
+        check("keegan match location", KeeganWork.matches("Shift", "Walmart Pittsburgh Mills", kk));
+        check("keegan match case", KeeganWork.matches("KEEGAN", "wAlMaRt", kk));
+        check("keegan no-match", !KeeganWork.matches("Dragons Futsal practice",
+                "Huston Middle School", kk));
+        check("keegan generic work not default",
+                !KeeganWork.matches("Work from home", "Office", kk));
+        long H = 3600000L;
+        long mon = KeeganWork.weekStartMs(System.currentTimeMillis());
+        Calendar mc = Calendar.getInstance(); mc.setTimeInMillis(mon);
+        check("week start Monday", mc.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY
+                && mc.get(Calendar.HOUR_OF_DAY) == 0);
+        java.util.List<ICal.Event> evs = new java.util.ArrayList<ICal.Event>();
+        ICal.Event e1 = new ICal.Event(); e1.title = "Keegan Walmart";
+        e1.startMs = mon + 16 * H; e1.endMs = mon + 22 * H; evs.add(e1);          // Mon 6h
+        ICal.Event e2 = new ICal.Event(); e2.title = "Walmart shift";
+        e2.startMs = mon + 2 * 24 * H + 9 * H; e2.endMs = e2.startMs + 8 * H + H / 2; evs.add(e2); // Wed 8.5h
+        ICal.Event e3 = new ICal.Event(); e3.title = "Keegan all-day thing";
+        e3.allDay = true; e3.startMs = mon + 4 * 24 * H; e3.endMs = e3.startMs + 24 * H; evs.add(e3);
+        ICal.Event e4 = new ICal.Event(); e4.title = "Keegan Walmart next week";
+        e4.startMs = mon + 7 * 24 * H + 16 * H; e4.endMs = e4.startMs + 5 * H; evs.add(e4);
+        ICal.Event e5 = new ICal.Event(); e5.title = "Futsal";
+        e5.startMs = mon + 30 * H; e5.endMs = e5.startMs + 2 * H; evs.add(e5);
+        KeeganWork.Week wk = KeeganWork.thisWeek(
+                KeeganWork.upcoming(evs, kk, mon - H), mon + 3 * 24 * H);
+        // upcoming() from before Monday keeps all matched; week = Mon+Wed+allday
+        check("week shifts", wk.shifts == 3);
+        check("week hours", wk.hours == 14.5);
+        check("fmtHours 14.5", KeeganWork.fmtHours(14.5).equals("14.5"));
+        check("fmtHours 8", KeeganWork.fmtHours(8.0).equals("8"));
+        check("duration 6h", KeeganWork.durationLabel(e1).equals("6h"));
+        check("duration 8h30", KeeganWork.durationLabel(e2).equals("8h 30m"));
+        check("duration allday empty", KeeganWork.durationLabel(e3).equals(""));
+        // in-progress included, ended excluded, sorted by start
+        java.util.List<ICal.Event> up = KeeganWork.upcoming(evs, kk, mon + 17 * H);
+        check("upcoming in-progress first", up.size() == 4 && up.get(0) == e1);
+        java.util.List<ICal.Event> up2 = KeeganWork.upcoming(evs, kk, mon + 23 * H);
+        check("upcoming ended excluded", up2.size() == 3 && up2.get(0) == e2);
 
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
