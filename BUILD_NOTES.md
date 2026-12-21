@@ -688,3 +688,42 @@ Phone UI frozen; Code.gs unchanged (no redeploy for this release).
 Tests 341/341 (18 new v2.9.1) + Code.gs 70/70. Manual pipeline,
 apksigner OK, badging 2.9.1/code22/min26/target34. No emulator:
 on-device beta check is Matthew's per tab.
+
+## v2.10.0 Duet bottom ticker B (Dec 21, 2026)
+Matthew picked mock B (two-row) using dead bottom band; phone UI
+frozen, ticker Duet profile only, all tabs, below tab bar, content
+weight shrinks (one-screen holds). Black band, orange rule/labels/
+dot separators, custom TickerView marquee (slow, seamless wrap,
+static if fits), tap band pause/resume both rows, pauses during
+night dim. Settings DISPLAY toggle "Bottom ticker on Duet",
+default on.
+SCORES row: ESPN public scoreboards NFL/MLB/NBA only (Matthew's
+three; NHL excluded from ticker) — site.api.espn.com
+football/nfl, baseball/mlb, basketball/nba /scoreboard, verified
+live Dec 21 (NFL 16 events incl NE@KC pre, NBA 10 pre tonight,
+MLB Feb pre). Live: all in-progress "NFL CAR 17 @ PIT 13 Q4 2:31"
+(MLB inning detail, NBA Q/OT+clock, halftime detail). No live:
+today's FINALs + NEXT within 7 days (MLB February excluded).
+Refresh 60s live / 5min otherwise, cached last good in prefs,
+offline keeps cached row.
+NEWS row: ALERT segments first from official NWS api.weather.gov
+active alerts zone=PAC003,PAC129 (Allegheny+Westmoreland counties;
+verified Dec 21: 200, zero active = contributes nothing), checked
+every 5min, "ALERT Winter Storm Warning — Allegheny, Westmoreland
+until Tue 6:00 AM". Then WORLD BBC World RSS, US NPR National
+(feeds.npr.org/1003), PGH WTAE Local News RSS
+(wtae.com/local-news-rss) — all verified fetchable Dec 21;
+interleaved round-robin with tags, 8/feed, dedupe, 140-char cap,
+CDATA/entity/tag cleaning, refresh 15min, cached. Checked and NOT
+used: Allegheny County RSS 403, Westmoreland County RSS is promo
+news-flash not alerts, WPXI /rss 404 + CBS Pittsburgh HTML,
+PulsePoint no verified local agency feed. No scraping sources
+(no CrimeRadar/Broadcastify).
+Ticker.java pure parsers + TickerView.java marquee. Tests 363/363
+(22 new ticker: leagues/feeds tables, live/final/next formats,
+MLB inning, NBA OT, halftime, far-future excluded, RSS
+CDATA/entities/dedupe/cap, interleave tags, NWS zero/dedupe/
+alerts-first) + Code.gs 70/70 unchanged. Manual pipeline,
+apksigner OK, badging 2.10.0/code23/min26/target34. No emulator:
+on-device check Matthew's (scroll speed, tap pause, night pause,
+toggle off/on, one-screen per tab with band).

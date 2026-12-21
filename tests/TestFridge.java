@@ -1175,6 +1175,153 @@ public class TestFridge {
         check("sports last line short", pens.lastLine.contains("CBJ 2")
                 && !pens.lastLine.contains("Columbus"));
 
+
+        // ---- v2.10.0 ticker ----
+        check("ticker leagues NFL MLB NBA no NHL",
+                Ticker.LEAGUES.length == 3
+                && Ticker.LEAGUES[0][0].equals("NFL")
+                && Ticker.LEAGUES[1][0].equals("MLB")
+                && Ticker.LEAGUES[2][0].equals("NBA")
+                && Ticker.LEAGUES[0][1].contains("football/nfl/scoreboard")
+                && Ticker.LEAGUES[1][1].contains("baseball/mlb/scoreboard")
+                && Ticker.LEAGUES[2][1].contains("basketball/nba/scoreboard"));
+        check("ticker feeds tags", Ticker.FEEDS.length == 3
+                && Ticker.FEEDS[0][0].equals("WORLD")
+                && Ticker.FEEDS[1][0].equals("US")
+                && Ticker.FEEDS[2][0].equals("PGH")
+                && Ticker.FEEDS[2][1].contains("wtae.com/local-news"));
+        // Scoreboard fixture mirroring verified ESPN shape
+        // (home first, homeAway, score string + object forms).
+        String board = "{\"events\":["
+            + "{\"date\":\"2026-12-21T20:00Z\",\"competitions\":[{"
+            + "\"status\":{\"period\":4,\"displayClock\":\"2:31\","
+            + "\"type\":{\"state\":\"in\",\"shortDetail\":\"4th Quarter\"}},"
+            + "\"competitors\":["
+            + "{\"homeAway\":\"home\",\"team\":{\"abbreviation\":\"PIT\"},\"score\":\"13\"},"
+            + "{\"homeAway\":\"away\",\"team\":{\"abbreviation\":\"CAR\"},\"score\":{\"value\":17.0,\"displayValue\":\"17\"}}]}]},"
+            + "{\"date\":\"2026-12-21T18:00Z\",\"competitions\":[{"
+            + "\"status\":{\"period\":4,\"displayClock\":\"0:00\","
+            + "\"type\":{\"state\":\"post\",\"shortDetail\":\"Final\"}},"
+            + "\"competitors\":["
+            + "{\"homeAway\":\"home\",\"team\":{\"abbreviation\":\"BUF\"},\"score\":\"34\"},"
+            + "{\"homeAway\":\"away\",\"team\":{\"abbreviation\":\"CHI\"},\"score\":\"28\"}]}]},"
+            + "{\"date\":\"2026-12-22T01:15Z\",\"competitions\":[{"
+            + "\"status\":{\"period\":0,\"displayClock\":\"0:00\","
+            + "\"type\":{\"state\":\"pre\",\"shortDetail\":\"12/21 - 8:15 PM EST\"}},"
+            + "\"competitors\":["
+            + "{\"homeAway\":\"home\",\"team\":{\"abbreviation\":\"KC\"},\"score\":\"0\"},"
+            + "{\"homeAway\":\"away\",\"team\":{\"abbreviation\":\"NE\"},\"score\":\"0\"}]}]}]}";
+        java.util.List<Ticker.Game> tg = Ticker.parseScoreboard("NFL", board);
+        check("ticker board parse 3", tg.size() == 3);
+        check("ticker live format", Ticker.formatLive(tg.get(0))
+                .equals("NFL CAR 17 @ PIT 13 Q4 2:31"));
+        check("ticker anyLive", Ticker.anyLive(tg));
+        long dec21pm = isoT.parse("2026-12-21T21:00Z").getTime();
+        java.util.List<String> liveSegs = Ticker.scoreSegments(tg, dec21pm);
+        check("ticker live segments only live", liveSegs.size() == 1
+                && liveSegs.get(0).contains("CAR 17"));
+        // No live: today's final + next within 7d
+        String board2 = board.replace("\"state\":\"in\"", "\"state\":\"post\"");
+        java.util.List<Ticker.Game> tg2 = Ticker.parseScoreboard("NFL", board2);
+        java.util.List<String> seg2 = Ticker.scoreSegments(tg2, dec21pm);
+        check("ticker final+next", seg2.size() == 3
+                && seg2.get(0).startsWith("FINAL NFL")
+                && seg2.get(2).startsWith("NEXT NFL NE @ KC"));
+        // MLB live inning detail + NBA OT
+        Ticker.Game mlb = new Ticker.Game();
+        mlb.league = "MLB"; mlb.state = "in"; mlb.away = "TOR";
+        mlb.home = "PIT"; mlb.awayScore = "3"; mlb.homeScore = "5";
+        mlb.detail = "Top 7th"; mlb.period = 7;
+        check("ticker mlb inning", Ticker.formatLive(mlb)
+                .equals("MLB TOR 3 @ PIT 5 Top 7th"));
+        Ticker.Game nba = new Ticker.Game();
+        nba.league = "NBA"; nba.state = "in"; nba.away = "PHI";
+        nba.home = "CHA"; nba.awayScore = "101"; nba.homeScore = "99";
+        nba.period = 5; nba.clock = "1:12"; nba.detail = "OT";
+        check("ticker nba OT", Ticker.formatLive(nba)
+                .equals("NBA PHI 101 @ CHA 99 OT 1:12"));
+        Ticker.Game half = new Ticker.Game();
+        half.league = "NFL"; half.state = "in"; half.away = "NE";
+        half.home = "KC"; half.awayScore = "7"; half.homeScore = "10";
+        half.period = 2; half.clock = "0:00"; half.detail = "Halftime";
+        check("ticker halftime detail", Ticker.formatLive(half)
+                .contains("Halftime"));
+        // Far-future pre excluded (MLB February in December)
+        Ticker.Game feb = new Ticker.Game();
+        feb.league = "MLB"; feb.state = "pre"; feb.away = "TOR";
+        feb.home = "PIT"; feb.dateMs = dec21pm + 60L * 86400000L;
+        java.util.List<Ticker.Game> febList =
+                new java.util.ArrayList<Ticker.Game>();
+        febList.add(feb);
+        check("ticker far future excluded",
+                Ticker.scoreSegments(febList, dec21pm).isEmpty());
+        check("ticker empty board",
+                Ticker.parseScoreboard("NBA", "{\"events\":[]}").isEmpty());
+        // RSS: CDATA, entities, tags, dedupe, cap
+        String rss = "<?xml version=\"1.0\"?><rss><channel>"
+            + "<title>Channel Title Not Item</title>"
+            + "<item><title><![CDATA[Storm &amp; snow hits Pittsburgh]]></title></item>"
+            + "<item><title>Mayor&#039;s plan &quot;approved&quot; &#8212; details</title></item>"
+            + "<item><title>Storm &amp; snow hits Pittsburgh</title></item>"
+            + "<item><title>Short</title></item>"
+            + "<item><title><b>Tagged</b> headline here now</title></item>"
+            + "</channel></rss>";
+        java.util.List<String> heads = Ticker.parseRss(rss, 8);
+        check("rss cdata+entity+dedupe", heads.size() == 3
+                && heads.get(0).equals("Storm & snow hits Pittsburgh")
+                && heads.get(1).contains("Mayor's plan \"approved\" —")
+                && heads.get(2).equals("Tagged headline here now"));
+        check("rss cap", Ticker.parseRss(rss, 1).size() == 1);
+        check("rss empty", Ticker.parseRss("", 8).isEmpty()
+                && Ticker.parseRss(null, 8).isEmpty()
+                && Ticker.parseRss("<html>nope</html>", 8).isEmpty());
+        StringBuilder longH = new StringBuilder();
+        for (int i = 0; i < 40; i++) longH.append("word ");
+        check("headline capped", Ticker.cleanHeadline(longH.toString())
+                .length() <= Ticker.MAX_HEADLINE);
+        check("entity hex", Ticker.cleanHeadline("It&#x2019;s fine today")
+                .equals("It\u2019s fine today"));
+        // News interleave WORLD/US/PGH
+        java.util.List<java.util.List<String>> perFeed =
+                new java.util.ArrayList<java.util.List<String>>();
+        perFeed.add(java.util.Arrays.asList("World one headline", "World two headline"));
+        perFeed.add(java.util.Arrays.asList("US one headline"));
+        perFeed.add(java.util.Arrays.asList("Pittsburgh one headline", "Pittsburgh two headline"));
+        java.util.List<String> news = Ticker.newsSegments(perFeed);
+        check("news interleave tags", news.size() == 5
+                && news.get(0).startsWith("WORLD")
+                && news.get(1).startsWith("US")
+                && news.get(2).startsWith("PGH")
+                && news.get(3).startsWith("WORLD")
+                && news.get(4).startsWith("PGH"));
+
+
+        // NWS alerts (official api.weather.gov, verified live
+        // Dec 21 2026: PAC003+P AC129, zero active then)
+        check("alert url counties", Ticker.ALERT_URL.contains("PAC003")
+                && Ticker.ALERT_URL.contains("PAC129")
+                && Ticker.ALERT_URL.contains("api.weather.gov"));
+        check("nws zero alerts empty", Ticker.parseNwsAlerts(
+                "{\"type\":\"FeatureCollection\",\"features\":[]}").isEmpty());
+        String nws = "{\"features\":[{\"properties\":{"
+            + "\"event\":\"Winter Storm Warning\","
+            + "\"areaDesc\":\"Allegheny; Westmoreland\","
+            + "\"severity\":\"Severe\","
+            + "\"expires\":\"2026-12-22T06:00:00-05:00\"}},"
+            + "{\"properties\":{\"event\":\"Winter Storm Warning\","
+            + "\"areaDesc\":\"Allegheny; Westmoreland\","
+            + "\"expires\":\"2026-12-22T06:00:00-05:00\"}}]}";
+        java.util.List<String> alerts = Ticker.parseNwsAlerts(nws);
+        check("nws alert segment dedupe", alerts.size() == 1
+                && alerts.get(0).startsWith("ALERT Winter Storm Warning")
+                && alerts.get(0).contains("Allegheny, Westmoreland")
+                && alerts.get(0).contains("until Tue 6:00 AM"));
+        java.util.List<String> withAlerts =
+                Ticker.newsSegments(perFeed, alerts);
+        check("alerts first in news row", withAlerts.size() == 6
+                && withAlerts.get(0).startsWith("ALERT")
+                && withAlerts.get(1).startsWith("WORLD"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

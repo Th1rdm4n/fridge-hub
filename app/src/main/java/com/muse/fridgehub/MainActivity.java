@@ -53,7 +53,9 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.9.0: Duet B one-screen profile (bottom tabs, today rail,
+ * (1920x1200 landscape, minSdk 26). v2.10.0: Duet two-row bottom
+ * ticker (NFL/MLB/NBA scores + WORLD/US/PGH headlines, tap pause,
+ * night-dim pause, Settings toggle). v2.9.0: Duet B one-screen profile (bottom tabs, today rail,
  * dinner+shopping combined, Steelers/Penguins/Pirates by season);
  * phone UI frozen. v2.8.2: QR scan moved from an
  * AlertDialog to full-screen QrScanActivity (Recipe Box's working
@@ -112,6 +114,11 @@ public class MainActivity extends Activity {
     private long lastAmbientFetch = 0, stationUpdatedMs = 0;
     private String stationError = "";
     private double prevPressure = Double.NaN;
+    // v2.10.0 Duet ticker state
+    private TickerView tickerScoresView, tickerNewsView;
+    private long lastTickerScoresFetch = 0, lastTickerNewsFetch = 0;
+    private boolean tickerLive = false, fetchingTickerScores = false,
+            fetchingTickerNews = false;
 
     // ---------- lifecycle / shell ----------
 
@@ -152,6 +159,7 @@ public class MainActivity extends Activity {
         refreshCalendar(false);
         refreshWeatherSports(false);
         refreshAmbient(false);
+        refreshTicker(false);
         handler.postDelayed(tick, 30000);
     }
 
@@ -200,6 +208,15 @@ public class MainActivity extends Activity {
             if (now - lastCalFetch > 15 * 60000L) refreshCalendar(false);
             if (now - lastWxFetch > 30 * 60000L) refreshWeatherSports(false);
             if (now - lastAmbientFetch > 5 * 60000L) refreshAmbient(false);
+            if (duet() && prefs.getBoolean("ticker_on", true)) {
+                long scoresEvery = tickerLive ? 60000L : 5 * 60000L;
+                if (now - lastTickerScoresFetch > scoresEvery)
+                    refreshTickerScores();
+                // Alerts check every 5 min; headlines inside are
+                // gated to 15 min (see refreshTickerNews).
+                if (now - lastTickerNewsFetch > 5 * 60000L)
+                    refreshTickerNews();
+            }
             if ((tab == TAB_SHOP || tab == TAB_DINNER)
                     && GoogleSheets.connected(MainActivity.this)
                     && now - lastSheetPoll > 3 * 60000L) {
@@ -408,6 +425,13 @@ public class MainActivity extends Activity {
         }
         tabScroll = null;
         root.addView(tabBar);
+        // v2.10.0: two-row ticker below the tab bar (variant B),
+        // using the dead bottom band; content weight above shrinks,
+        // one-screen rule holds. Duet only; phone shell untouched.
+        tickerScoresView = null;
+        tickerNewsView = null;
+        if (prefs.getBoolean("ticker_on", true))
+            root.addView(buildTickerBand());
         // Phone header views unused in Duet profile; keep non-null.
         clockView = text("", 1, Retro.INK, false);
         dateView = text("", 1, Retro.INK, false);
@@ -542,6 +566,8 @@ public class MainActivity extends Activity {
         }
         lp.screenBrightness = dim ? 0.08f : -1f; // -1 = system default
         getWindow().setAttributes(lp);
+        if (tickerScoresView != null) tickerScoresView.setNightPaused(dim);
+        if (tickerNewsView != null) tickerNewsView.setNightPaused(dim);
     }
 
     // ---------- small UI helpers ----------
@@ -3840,6 +3866,200 @@ public class MainActivity extends Activity {
         page.addView(refresh);
     }
 
+
+    // ---------- Duet ticker (v2.10.0, variant B two-row) ----------
+
+    private LinearLayout buildTickerBand() {
+        LinearLayout band = new LinearLayout(this);
+        band.setOrientation(LinearLayout.VERTICAL);
+        band.setBackgroundColor(Color.BLACK);
+        View rule = new View(this);
+        rule.setBackgroundColor(Retro.ORANGE);
+        band.addView(rule, new LinearLayout.LayoutParams(-1, dp(3)));
+        tickerScoresView = new TickerView(this, 17, 42);
+        tickerNewsView = new TickerView(this, 16, 38);
+        band.addView(tickerRow("SCORES", tickerScoresView));
+        View div = new View(this);
+        div.setBackgroundColor(Color.rgb(0x33, 0x33, 0x33));
+        band.addView(div, new LinearLayout.LayoutParams(-1, dp(1)));
+        band.addView(tickerRow("NEWS", tickerNewsView));
+        // Tap band: pause/resume both rows.
+        band.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean p = !(tickerScoresView != null
+                        && tickerScoresView.isUserPaused());
+                if (tickerScoresView != null)
+                    tickerScoresView.setUserPaused(p);
+                if (tickerNewsView != null)
+                    tickerNewsView.setUserPaused(p);
+                toast(p ? "Ticker paused — tap to resume"
+                        : "Ticker resumed");
+            }
+        });
+        List<String> scores = cachedSegments("ticker_scores_cache");
+        tickerScoresView.setSegments(scores.isEmpty()
+                ? java.util.Collections.singletonList("Scores updating…")
+                : scores);
+        List<String> news = cachedSegments("ticker_news_cache");
+        tickerNewsView.setSegments(news.isEmpty()
+                ? java.util.Collections.singletonList("Headlines updating…")
+                : news);
+        applyDim();
+        return band;
+    }
+
+    private LinearLayout tickerRow(String label, TickerView view) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundColor(Color.BLACK);
+        TextView lab = text(label, 14, Retro.ORANGE, true);
+        lab.setGravity(Gravity.CENTER);
+        lab.setSingleLine(true);
+        lab.setLetterSpacing(0.08f);
+        row.addView(lab, new LinearLayout.LayoutParams(dp(92), dp(36)));
+        row.addView(view, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        return row;
+    }
+
+    private List<String> cachedSegments(String key) {
+        List<String> out = new ArrayList<String>();
+        String raw = prefs.getString(key, "");
+        if (raw.length() == 0) return out;
+        for (String part : raw.split("\n"))
+            if (part.trim().length() > 0) out.add(part);
+        return out;
+    }
+
+    private void cacheSegments(String key, List<String> segs) {
+        StringBuilder sb = new StringBuilder();
+        for (String sgm : segs) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(sgm.replace('\n', ' '));
+        }
+        prefs.edit().putString(key, sb.toString()).apply();
+    }
+
+    private void refreshTicker(boolean force) {
+        if (!duet() || !prefs.getBoolean("ticker_on", true)) return;
+        long now = System.currentTimeMillis();
+        if (force || now - lastTickerScoresFetch > 60000L)
+            refreshTickerScores();
+        if (force || now - lastTickerNewsFetch > 15 * 60000L)
+            refreshTickerNews();
+    }
+
+    private void refreshTickerScores() {
+        if (fetchingTickerScores) return;
+        fetchingTickerScores = true;
+        lastTickerScoresFetch = System.currentTimeMillis();
+        new Thread(new Runnable() {
+            public void run() {
+                final List<Ticker.Game> games =
+                        new ArrayList<Ticker.Game>();
+                int ok = 0;
+                for (String[] league : Ticker.LEAGUES) {
+                    try {
+                        Http.Resp r = Http.get(league[1], null);
+                        if (r.code == 200) {
+                            games.addAll(Ticker.parseScoreboard(
+                                    league[0], r.body));
+                            ok++;
+                        }
+                    } catch (Exception e) {
+                        Logg.log("ticker scores " + league[0] + ": " + e);
+                    }
+                }
+                fetchingTickerScores = false;
+                if (ok == 0) return; // keep cached row
+                final List<String> segs = Ticker.scoreSegments(
+                        games, System.currentTimeMillis());
+                final boolean live = Ticker.anyLive(games);
+                handler.post(new Runnable() {
+                    public void run() {
+                        tickerLive = live;
+                        if (!segs.isEmpty()) {
+                            cacheSegments("ticker_scores_cache", segs);
+                            if (tickerScoresView != null)
+                                tickerScoresView.setSegments(segs);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private long lastTickerHeadlinesFetch = 0;
+
+    private void refreshTickerNews() {
+        if (fetchingTickerNews) return;
+        fetchingTickerNews = true;
+        lastTickerNewsFetch = System.currentTimeMillis();
+        final boolean headlinesDue = System.currentTimeMillis()
+                - lastTickerHeadlinesFetch > 15 * 60000L;
+        if (headlinesDue)
+            lastTickerHeadlinesFetch = System.currentTimeMillis();
+        new Thread(new Runnable() {
+            public void run() {
+                // Official NWS alerts first (Allegheny+Westmoreland);
+                // zero active alerts contributes nothing.
+                List<String> alerts = null;
+                try {
+                    Http.Resp r = Http.get(Ticker.ALERT_URL, null);
+                    if (r.code == 200)
+                        alerts = Ticker.parseNwsAlerts(r.body);
+                } catch (Exception e) {
+                    Logg.log("ticker alerts: " + e);
+                }
+                final List<List<String>> perFeed =
+                        new ArrayList<List<String>>();
+                int ok = 0;
+                if (headlinesDue) {
+                    for (String[] feed : Ticker.FEEDS) {
+                        List<String> headlines = new ArrayList<String>();
+                        try {
+                            Http.Resp r = Http.get(feed[1], null);
+                            if (r.code == 200) {
+                                headlines = Ticker.parseRss(
+                                        r.body, Ticker.PER_FEED);
+                                if (!headlines.isEmpty()) ok++;
+                            }
+                        } catch (Exception e) {
+                            Logg.log("ticker news " + feed[0] + ": " + e);
+                        }
+                        perFeed.add(headlines);
+                    }
+                }
+                fetchingTickerNews = false;
+                final List<String> alertSegs = alerts;
+                final boolean headlinesOk = ok > 0;
+                handler.post(new Runnable() {
+                    public void run() {
+                        List<String> headlineSegs = headlinesOk
+                                ? Ticker.newsSegments(perFeed)
+                                : cachedSegments("ticker_headlines_cache");
+                        if (headlinesOk)
+                            cacheSegments("ticker_headlines_cache",
+                                    headlineSegs);
+                        List<String> alertList = alertSegs != null
+                                ? alertSegs
+                                : cachedSegments("ticker_alerts_cache");
+                        if (alertSegs != null)
+                            cacheSegments("ticker_alerts_cache", alertList);
+                        List<String> segs = new ArrayList<String>();
+                        segs.addAll(alertList);
+                        segs.addAll(headlineSegs);
+                        if (!segs.isEmpty()) {
+                            cacheSegments("ticker_news_cache", segs);
+                            if (tickerNewsView != null)
+                                tickerNewsView.setSegments(segs);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
     // ---------- Duet B profile (v2.9.0; v2.9.1 photo fixes) ----------
     // One-screen rule: fixed header + content + bottom tabs. No page
     // scroll; growable lists scroll inside their panel only.
@@ -5254,6 +5474,11 @@ public class MainActivity extends Activity {
             profileBtns[k].setTextColor(sel ? Color.WHITE : Retro.CHOC);
         }
         disp.addView(profileRow);
+        final CheckBox ticker = new CheckBox(this);
+        ticker.setText("Bottom ticker on Duet (scores + headlines)");
+        styleCheck(ticker);
+        ticker.setChecked(prefs.getBoolean("ticker_on", true));
+        disp.addView(ticker);
         final CheckBox dim = new CheckBox(this);
         dim.setText("Night dim (10 PM – 6 AM)");
         styleCheck(dim);
@@ -5291,6 +5516,7 @@ public class MainActivity extends Activity {
                 ed.putBoolean("keep_on", keepOn.isChecked());
                 ed.putString("layout_profile", profileSel[0]);
                 ed.putBoolean("night_dim", dim.isChecked());
+                ed.putBoolean("ticker_on", ticker.isChecked());
                 ed.apply();
                 buildShell(); showTab(tab);
                 applyKeepOn();
@@ -5300,6 +5526,7 @@ public class MainActivity extends Activity {
                 refreshCalendar(true);
                 refreshWeatherSports(false);
                 refreshAmbient(true);
+                refreshTicker(true);
             }
         });
         page.addView(save);
@@ -5418,8 +5645,9 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.9.1 • Duet • Calendar 15 min, "
-                + "station 5 min, forecast/sports 30 min.", 15, Retro.FADED, false);
+        TextView footer = text("Fridge Hub 2.10.0 • Duet • Calendar 15 min, "
+                + "station 5 min, forecast/sports 30 min, ticker scores "
+                + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, 0);
         page.addView(footer);
