@@ -727,3 +727,31 @@ alerts-first) + Code.gs 70/70 unchanged. Manual pipeline,
 apksigner OK, badging 2.10.0/code23/min26/target34. No emulator:
 on-device check Matthew's (scroll speed, tap pause, night pause,
 toggle off/on, one-screen per tab with band).
+
+## v2.10.1 Duet full-height + calendar fit (Dec 21, 2026)
+Matthew's v2.10.0 photo: cream/white band below ticker, calendar
+2nd chips half-clipped, rail scrollbar visible.
+Root cause (band): hideSystemBars omitted LAYOUT_HIDE_NAVIGATION/
+LAYOUT_FULLSCREEN (Fire OS nav-bar lesson), so on ChromeOS a
+system-bar inset sat under the root and window background showed
+below the ticker; manifest also declared no resizeableActivity/
+maxAspectRatio/supports-screens, so ChromeOS could letterbox.
+Fix: Duet profile adds LAYOUT_* flags + decor fitsSystemWindows
+false (phones keep inset behavior), root setContentView explicit
+MATCH_PARENT both shells, manifest resizeableActivity=true,
+maxAspectRatio=2.4, supports-screens resizeable, configChanges
++smallestScreenSize|screenLayout|density.
+Calendar: height budget in Duet.java (strip 6 + tab bar 78 +
+ticker 76; at logical 675dp content=515, rows ~71). Compacted
+page padding 8->4, header title 30->28/bottom pad 8->4, nav
+52->46, weekday row 15sp/6pad -> 13sp/4pad, cell pad 3->2,
+day num 17->15, chips 12sp/3pad -> 11sp/1pad, "+N more" 11->10.
+2 chips + "+N more" fit ticker on and off (desktop-tested).
+Rail: panelScroll scrollbars disabled (all Duet panels), rail
+clock 84->72/time 38->34, agenda weight .85->.7, dinner/tomorrow/
+COMING UP rows compacted so COMING UP shows without clipping.
+Tests 371/371 (8 new height-budget) + Code.gs 70/70 unchanged.
+Manual pipeline, apksigner OK, badging 2.10.1/code24/min26/
+target34. No emulator: on-device check Matthew's (band gone,
+Dec 1/6/8/20 second chips full, no rail scrollbar, ticker
+off/on one-screen per tab).

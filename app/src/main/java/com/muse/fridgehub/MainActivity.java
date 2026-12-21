@@ -193,11 +193,24 @@ public class MainActivity extends Activity {
     // content row under the bar. Without the LAYOUT_* flags, if the bar
     // insists on showing, content insets above it instead of clipping.
     private void hideSystemBars() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        // v2.10.1: on the Duet (ChromeOS) the missing LAYOUT_*
+        // flags left a system-bar inset under the root layout --
+        // the cream/white band below the ticker in Matthew's
+        // Dec 21 photo (window background showing through).
+        // Duet profile lays out full-window so the ticker anchors
+        // at the true bottom edge; phones keep the inset behavior
+        // (Fire OS nav-bar lesson above).
+        boolean duetProfile = prefs != null && duet();
+        if (duetProfile) {
+            flags |= View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        }
+        getWindow().getDecorView().setFitsSystemWindows(!duetProfile);
+        getWindow().getDecorView().setSystemUiVisibility(flags);
     }
 
     private final Runnable tick = new Runnable() {
@@ -379,7 +392,8 @@ public class MainActivity extends Activity {
 
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
-        setContentView(root);
+        setContentView(root, new android.view.ViewGroup.LayoutParams(
+                -1, -1));
         hideSystemBars();
     }
 
@@ -436,7 +450,8 @@ public class MainActivity extends Activity {
         clockView = text("", 1, Retro.INK, false);
         dateView = text("", 1, Retro.INK, false);
         statusView = text("", 1, Retro.INK, false);
-        setContentView(root);
+        setContentView(root, new android.view.ViewGroup.LayoutParams(
+                -1, -1));
         hideSystemBars();
     }
 
@@ -483,7 +498,7 @@ public class MainActivity extends Activity {
         if (duet() && tab != TAB_SET) {
             LinearLayout page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
-            page.setPadding(dp(18), dp(8), dp(18), dp(8));
+            page.setPadding(dp(18), dp(4), dp(18), dp(4));
             content.addView(page);
             try {
                 renderDuet(page);
@@ -4092,7 +4107,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(4), dp(2), dp(4), dp(8));
+        head.setPadding(dp(4), dp(2), dp(4), dp(4));
         TextView logo = dtext("▣", 26, Retro.ORANGE_DARK, true);
         head.addView(logo);
         TextView brand = dtext(" Fridge Hub", 16, Retro.INK, true);
@@ -4101,7 +4116,7 @@ public class MainActivity extends Activity {
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setPadding(dp(22), 0, 0, 0);
-        TextView tt = dtext(title, 30, Retro.INK, true);
+        TextView tt = dtext(title, 28, Retro.INK, true);
         tt.setSingleLine(true);
         tt.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mid.addView(tt);
@@ -4132,6 +4147,10 @@ public class MainActivity extends Activity {
     private ScrollView panelScroll(LinearLayout inner) {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
+        // v2.10.1: no visible scrollbar on Duet panels (rail bar
+        // in Dec 21 photo); fading edge still hints scrollability.
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setHorizontalScrollBarEnabled(false);
         sv.setVerticalFadingEdgeEnabled(true);
         sv.setFadingEdgeLength(dp(28));
         sv.addView(inner, new ScrollView.LayoutParams(-1, -2));
@@ -4182,15 +4201,15 @@ public class MainActivity extends Activity {
             public void onClick(View v) { shiftCalMonth(1); } });
         // No header clock on this tab (rail clock stays): nav right.
         LinearLayout.LayoutParams navLp =
-                new LinearLayout.LayoutParams(dp(96), dp(52));
+                new LinearLayout.LayoutParams(dp(96), dp(46));
         navLp.setMargins(dp(6), 0, 0, 0);
         head.addView(prev, navLp);
         LinearLayout.LayoutParams todayLp =
-                new LinearLayout.LayoutParams(dp(110), dp(52));
+                new LinearLayout.LayoutParams(dp(110), dp(46));
         todayLp.setMargins(dp(6), 0, 0, 0);
         head.addView(todayBtn, todayLp);
         LinearLayout.LayoutParams nextLp =
-                new LinearLayout.LayoutParams(dp(96), dp(52));
+                new LinearLayout.LayoutParams(dp(96), dp(46));
         nextLp.setMargins(dp(6), 0, 0, 0);
         head.addView(next, nextLp);
         page.addView(head);
@@ -4203,14 +4222,14 @@ public class MainActivity extends Activity {
         LinearLayout dowRow = new LinearLayout(this);
         dowRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
-            TextView chip = dtext(dow[i], 15, Color.WHITE, true);
+            TextView chip = dtext(dow[i], 13, Color.WHITE, true);
             chip.setGravity(Gravity.CENTER);
             chip.setBackground(rounded(i == 0 || i == 6
                     ? Retro.ORANGE_DEEP : Retro.ORANGE, 10));
-            chip.setPadding(0, dp(6), 0, dp(6));
+            chip.setPadding(0, dp(4), 0, dp(4));
             LinearLayout.LayoutParams lp =
                     new LinearLayout.LayoutParams(0, -2, 1f);
-            lp.setMargins(dp(2), 0, dp(2), dp(4));
+            lp.setMargins(dp(2), 0, dp(2), dp(2));
             dowRow.addView(chip, lp);
         }
         gridCol.addView(dowRow);
@@ -4235,11 +4254,11 @@ public class MainActivity extends Activity {
                         dayMs == selectedDayMs ? Retro.ORANGE_DARK : Retro.LINE_GREY);
                 cell.setBackground(pressable(bg, 12,
                         Color.argb(40, 249, 115, 22)));
-                cell.setPadding(dp(6), dp(3), dp(6), dp(3));
+                cell.setPadding(dp(6), dp(2), dp(6), dp(2));
                 LinearLayout numRow = new LinearLayout(this);
                 numRow.setOrientation(LinearLayout.HORIZONTAL);
                 TextView num = dtext(String.valueOf(dc.get(Calendar.DAY_OF_MONTH)),
-                        17, isToday ? Color.WHITE
+                        15, isToday ? Color.WHITE
                                 : inMonth ? (weekend ? Retro.ORANGE_DARK : Retro.INK)
                                 : Retro.MUTED, true);
                 numRow.addView(num, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -4255,24 +4274,24 @@ public class MainActivity extends Activity {
                     String when = e.allDay ? "All day"
                             : new SimpleDateFormat("h:mm a", Locale.US)
                                     .format(new Date(e.startMs));
-                    TextView chip = dtext(when + "  " + e.title, 12,
+                    TextView chip = dtext(when + "  " + e.title, 11,
                             Retro.INK, true);
                     chip.setSingleLine(true);
                     chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     chip.setBackground(rounded(
                             isToday ? Color.argb(235, 255, 255, 255)
                                     : Retro.CREAM, 7));
-                    chip.setPadding(dp(6), dp(3), dp(6), dp(3));
+                    chip.setPadding(dp(6), dp(1), dp(6), dp(1));
                     LinearLayout.LayoutParams clp =
                             new LinearLayout.LayoutParams(-1, -2);
-                    clp.setMargins(0, dp(2), 0, 0);
+                    clp.setMargins(0, dp(1), 0, 0);
                     cell.addView(chip, clp);
                 }
                 int more = Duet.cellMore(dayEvents.size());
                 if (more > 0) {
-                    TextView m = dtext("+" + more + " more", 11,
+                    TextView m = dtext("+" + more + " more", 10,
                             isToday ? Color.WHITE : Retro.ORANGE_DARK, true);
-                    m.setPadding(dp(2), dp(1), 0, 0);
+                    m.setPadding(dp(2), 0, 0, 0);
                     cell.addView(m);
                 }
                 cell.setOnClickListener(new View.OnClickListener() {
@@ -4298,14 +4317,14 @@ public class MainActivity extends Activity {
         railTop.setOrientation(LinearLayout.HORIZONTAL);
         railTop.setGravity(Gravity.CENTER_VERTICAL);
         railTop.addView(new AnalogClockView(this, false),
-                new LinearLayout.LayoutParams(dp(84), dp(84)));
+                new LinearLayout.LayoutParams(dp(72), dp(72)));
         LinearLayout railClk = new LinearLayout(this);
         railClk.setOrientation(LinearLayout.VERTICAL);
         railClk.setPadding(dp(12), 0, 0, 0);
         Date nowD = new Date();
         railClk.addView(dtext(new SimpleDateFormat("h:mm", Locale.US).format(nowD)
                 + " " + new SimpleDateFormat("a", Locale.US).format(nowD),
-                38, Retro.INK, true));
+                34, Retro.INK, true));
         railClk.addView(dtext(new SimpleDateFormat("EEEE, MMMM d", Locale.US)
                 .format(nowD), 16, Retro.INK, true));
         String wxLine = station != null && station.hasData()
@@ -4325,8 +4344,8 @@ public class MainActivity extends Activity {
         agenda.setOrientation(LinearLayout.VERTICAL);
         List<ICal.Event> focus = eventsOnDay(focusDay);
         if (focus.isEmpty()) {
-            agenda.addView(dtext("Nothing scheduled", 21, Retro.INK, true));
-            agenda.addView(dtext("Enjoy the quiet day.", 15, Retro.MUTED, false));
+            agenda.addView(dtext("Nothing scheduled", 19, Retro.INK, true));
+            agenda.addView(dtext("Enjoy the quiet day.", 14, Retro.MUTED, false));
         } else {
             for (final ICal.Event e : focus) {
                 LinearLayout row = new LinearLayout(this);
@@ -4350,7 +4369,7 @@ public class MainActivity extends Activity {
             }
         }
         rail.addView(panelScroll(agenda),
-                new LinearLayout.LayoutParams(-1, 0, 0.85f));
+                new LinearLayout.LayoutParams(-1, 0, 0.7f));
 
         // Tonight's dinner
         int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7;
@@ -4358,7 +4377,7 @@ public class MainActivity extends Activity {
         LinearLayout dinnerBox = new LinearLayout(this);
         dinnerBox.setOrientation(LinearLayout.VERTICAL);
         dinnerBox.setBackground(rounded(Retro.ORANGE_SOFT, 14));
-        dinnerBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+        dinnerBox.setPadding(dp(14), dp(8), dp(14), dp(8));
         dinnerBox.addView(eyebrow("TONIGHT'S DINNER", Retro.ORANGE_DARK));
         if (dinner.isEmpty()) {
             dinnerBox.addView(dtext("Not planned yet", 19, Retro.INK, true));
@@ -4403,7 +4422,7 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
-            row.setPadding(dp(12), dp(6), dp(12), dp(6));
+            row.setPadding(dp(12), dp(5), dp(12), dp(5));
             row.addView(dtext(e.allDay ? "All day"
                     : new SimpleDateFormat("h:mm a", Locale.US)
                             .format(new Date(e.startMs)),
@@ -4444,10 +4463,10 @@ public class MainActivity extends Activity {
                     + (e.allDay ? "  " : "  " + new SimpleDateFormat(
                             "h:mm a", Locale.US).format(new Date(e.startMs))
                             + "  ")
-                    + e.title, 15, Retro.INK, false);
+                    + e.title, 14, Retro.INK, false);
             row.setSingleLine(true);
             row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.setPadding(0, dp(4), 0, dp(4));
+            row.setPadding(0, dp(3), 0, dp(3));
             coming.addView(row);
         }
         if (ahead.size() > cShown)

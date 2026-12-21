@@ -1322,6 +1322,18 @@ public class TestFridge {
                 && withAlerts.get(0).startsWith("ALERT")
                 && withAlerts.get(1).startsWith("WORLD"));
 
+        // ---- v2.10.1 Duet height budget ----
+        // Duet logical window 1080x675 (Matthew's display setting)
+        check("content h ticker on 675", Duet.contentHeightDp(675, true) == 515);
+        check("content h ticker off 675", Duet.contentHeightDp(675, false) == 591);
+        check("cell fits 2 chips ticker on", Duet.cellFits(675, true, 2));
+        check("cell fits 2+more ticker on", Duet.cellFits(675, true, 5));
+        check("cell fits 2+more ticker off", Duet.cellFits(675, false, 5));
+        check("cell fits empty ticker on", Duet.cellFits(675, true, 0));
+        check("cell fits taller window", Duet.cellFits(800, true, 5));
+        check("row grows ticker off", Duet.calendarRowDp(675, false)
+                > Duet.calendarRowDp(675, true));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

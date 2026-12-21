@@ -103,6 +103,40 @@ public final class Duet {
         return d;
     }
 
+    // ---- v2.10.1 Duet height budget (ticker-on clipping) ----
+    // Fixed chrome heights in dp, matching MainActivity's Duet
+    // shell: orange strip 6, tab bar 60 + 18 padding, ticker band
+    // 3 rule + 36 + 1 divider + 36 = 76. At the Duet's logical
+    // 1080x675 the ticker left ~65dp calendar rows while cell
+    // content needed ~73dp, so 2nd chips clipped (Dec 21 photo).
+    public static final int STRIP_DP = 6, TAB_BAR_DP = 78,
+            TICKER_DP = 76;
+    public static int contentHeightDp(int windowHeightDp,
+                                      boolean tickerOn) {
+        return windowHeightDp - STRIP_DP - TAB_BAR_DP
+                - (tickerOn ? TICKER_DP : 0);
+    }
+    /** One calendar row: content minus page padding (8), header
+     *  (~54) and weekday row (~25), split over 6 rows. */
+    public static int calendarRowDp(int windowHeightDp,
+                                    boolean tickerOn) {
+        return (contentHeightDp(windowHeightDp, tickerOn)
+                - 8 - 54 - 25) / 6;
+    }
+    /** Cell inner height: 2+2 padding, 15sp day number (~17),
+     *  each 11sp chip ~16 (line + 1+1 padding + 1 margin),
+     *  "+N more" 10sp ~12. Row margins eat 4dp of the row. */
+    public static int cellContentDp(int eventCount) {
+        int h = 4 + 17 + cellChips(eventCount) * 16;
+        if (cellMore(eventCount) > 0) h += 12;
+        return h;
+    }
+    public static boolean cellFits(int windowHeightDp,
+                                   boolean tickerOn, int eventCount) {
+        return cellContentDp(eventCount)
+                <= calendarRowDp(windowHeightDp, tickerOn) - 4;
+    }
+
     /** Calendar cell cap: 2 chips + "+N more" (one-screen rule). */
     public static int cellChips(int eventCount) {
         return Math.min(2, Math.max(0, eventCount));
