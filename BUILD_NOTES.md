@@ -5,7 +5,39 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.8.1 (versionCode 19), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.8.2 (versionCode 20), minSdk 26, targetSdk 34.
+- v2.8.2 QR camera fix + IMPORT button wrap (Dec 21, 2026, Matthew
+  Pixel screenshot: IMPORT SETUP -> SCAN QR toasted "Couldn't open
+  the camera — paste..." and reopened the paste dialog; IMPORT &
+  TEST CONNECTION wrapped "CONNECTI/ON". Recipe Box scan works on
+  the same phone, Fridge Hub's didn't): root-cause class was the
+  in-dialog scanner (QrScanner in an AlertDialog, preview/reader
+  sizes chosen independently so aspects could differ, error detail
+  swallowed — only the exception class name was logged, so the exact
+  throw is unrecoverable). Fix ports Recipe Box's working path
+  exactly: full-screen QrScanActivity (single frameSize for preview
+  surface + ImageReader, back camera preferred/front fallback,
+  torch when flash present, wrong-QR hint throttled, cover-fit
+  preview), MainActivity requests CAMERA permission before launch
+  and launches for result (REQ_SCAN), onActivityResult applies the
+  payload via the existing connect flow or toasts the error detail
+  and reopens paste import; plain cancel reopens paste silently.
+  Decode extracted to pure QrCodes.decodeYuv (Recipe Box logic:
+  fast pass, then TRY_HARDER); QrScanner.java deleted.
+  SetupCode.looksLikeSetupCode added (same as Recipe Box). Errors
+  now log + toast exception class AND message (camera id/frame size
+  logged on open; never code/token). IMPORT dialog: both buttons
+  single-line, import label 15sp/tighter padding, buttons stack
+  full-width below 600dp (Responsive.importButtonsStacked), side by
+  side at/above; dialog 92% width when narrow (Duet 80% unchanged).
+  Manifest: QrScanActivity exported=false, no orientation lock
+  (Duet landscape), configChanges rotation-safe. Code.gs unchanged.
+  Desktop tests 300/300 (12 new: QrCodes round-trip/blank/bad-args,
+  looksLike x4, import stacking x5) + Code.gs 70/70. On-device
+  verify: Pixel IMPORT SETUP -> SCAN QR opens full-screen preview,
+  scans Duet/Recipe Box SHARE QR, imports+tests; wrong QR shows
+  hint; permission deny -> paste; buttons stacked portrait,
+  side-by-side landscape/Duet, label never wraps.
 - v2.8.1 phone layout (Dec 20, 2026, Matthew phone screenshot +
   clarifications: "the tabs aren't in a straight line, two are
   lower" / UI sat low): root cause was equal-weight tab buttons at
@@ -582,3 +614,4 @@ backward compatible. Matthew must paste + redeploy as NEW VERSION
 sync; until then notes stay on the tablet and CLEAR WEEK falls back
 to legacy per-day clears. Tests: tests/TestCodeGs.js 70/70 +
 node --check (via a .js copy).
+

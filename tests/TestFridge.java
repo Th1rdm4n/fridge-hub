@@ -1035,6 +1035,23 @@ public class TestFridge {
                 scanned.equals(fixture));
         check("QR scanned code imports",
                 SetupCode.decode(scanned).token.equals("demo-token-42"));
+        // v2.8.2 scanner path: QrCodes.decodeYuv (Recipe Box port)
+        // over the same luminance plane + wrong-QR prefix check
+        check("QrCodes.decodeYuv round-trip",
+                fixture.equals(QrCodes.decodeYuv(lum, 512, 512)));
+        check("QrCodes.decodeYuv blank frame null",
+                QrCodes.decodeYuv(new byte[512 * 512], 512, 512) == null);
+        check("QrCodes.decodeYuv bad args null",
+                QrCodes.decodeYuv(null, 512, 512) == null
+                && QrCodes.decodeYuv(lum, 0, 512) == null
+                && QrCodes.decodeYuv(lum, 512, 9999) == null);
+        check("looksLike setup code", SetupCode.looksLikeSetupCode(fixture));
+        check("looksLike trims", SetupCode.looksLikeSetupCode("  " + fixture));
+        check("looksLike rejects url",
+                !SetupCode.looksLikeSetupCode("https://example.com"));
+        check("looksLike rejects null/empty",
+                !SetupCode.looksLikeSetupCode(null)
+                && !SetupCode.looksLikeSetupCode(""));
 
         // ---- Responsive (v2.8.1 phone layout) ----
         check("resp Duet 1280 wide", !Responsive.narrow(1280));
@@ -1057,6 +1074,16 @@ public class TestFridge {
         check("resp metrics wide 3", Responsive.metricColumns(1280) == 3);
         check("resp padding compact 12", Responsive.pagePaddingDp(400) == 12);
         check("resp padding wide 20", Responsive.pagePaddingDp(1280) == 20);
+        // v2.8.2 IMPORT dialog buttons: stack below 600dp
+        check("resp import stacked phone portrait",
+                Responsive.importButtonsStacked(400));
+        check("resp import stacked 599", Responsive.importButtonsStacked(599));
+        check("resp import side-by-side 600",
+                !Responsive.importButtonsStacked(600));
+        check("resp import side-by-side Duet",
+                !Responsive.importButtonsStacked(1280));
+        check("resp import stacked unknown width",
+                Responsive.importButtonsStacked(0));
 
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);

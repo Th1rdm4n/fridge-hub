@@ -35,6 +35,14 @@ public final class SetupCode {
         }
     }
 
+    /** Cheap prefix check for the scanner's wrong-QR hint (v2.8.2,
+     *  same as Recipe Box): a scanned QR that doesn't start with the
+     *  prefix isn't a setup code, so keep scanning. Full validation
+     *  still happens in decode(). */
+    public static boolean looksLikeSetupCode(String s) {
+        return s != null && s.trim().startsWith(PREFIX);
+    }
+
     /** Encode saved Sheet credentials as a setup code. */
     public static String encode(String url, String token) throws Exception {
         String u = url == null ? "" : url.trim();

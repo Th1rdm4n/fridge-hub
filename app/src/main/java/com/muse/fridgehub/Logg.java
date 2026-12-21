@@ -22,7 +22,7 @@ public final class Logg {
 
     public static synchronized String dump() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Fridge Hub 2.8.1 log\nDevice: ").append(Build.MANUFACTURER)
+        sb.append("Fridge Hub 2.8.2 log\nDevice: ").append(Build.MANUFACTURER)
           .append(' ').append(Build.MODEL)
           .append("\nAndroid: ").append(Build.VERSION.RELEASE)
           .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n\n");

@@ -39,7 +39,6 @@ import android.widget.LinearLayout;
 import android.widget.NumberPicker;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.view.TextureView;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -54,7 +53,10 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.8.1 phone layout: narrow
+ * (1920x1200 landscape, minSdk 26). v2.8.2: QR scan moved from an
+ * AlertDialog to full-screen QrScanActivity (Recipe Box's working
+ * scanner; the dialog version failed on Matthew's Pixel), IMPORT
+ * dialog buttons stack/single-line on phones. v2.8.1 phone layout: narrow
  * widths get short single-line scrollable tabs, compact header,
  * stacked columns; orientation unlocked for phone portrait.
  * v2.8.0 QR setup sharing
@@ -93,11 +95,12 @@ public class MainActivity extends Activity {
     private boolean shopLoaded = false, shopStale = false;
     private long lastSheetPoll = 0;
     private String syncStatus = "";
-    // v2.8.0 QR setup sharing state
-    private static final int REQ_CAMERA = 2801;
+    // v2.8.0 QR setup sharing state (v2.8.2: scan runs in
+    // QrScanActivity, launched for result; permission asked here
+    // first, same as Recipe Box)
+    private static final int REQ_CAMERA = 2801, REQ_SCAN = 2802;
     private EditText setupUrlField, setupTokField;
-    private AlertDialog importDialog, scanDialog;
-    private QrScanner activeScanner;
+    private AlertDialog importDialog;
     // v2.0 month view state
     private int calYear, calMonth; // month 0-11
     private long selectedDayMs = 0;
@@ -157,13 +160,6 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
-    }
-
-    @Override protected void onPause() {
-        // Never leave the camera running behind another app/dialog.
-        if (scanDialog != null && scanDialog.isShowing())
-            scanDialog.dismiss();
-        super.onPause();
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
@@ -4087,7 +4083,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.8.1 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.8.2 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, 0);
@@ -4244,7 +4240,7 @@ public class MainActivity extends Activity {
                         WindowManager.LayoutParams.WRAP_CONTENT);
         } catch (Exception e) {
             Logg.log("share setup failed: "
-                    + e.getClass().getSimpleName());
+                    + QrScanActivity.detail(e));
             toast("Couldn't build the setup QR — check the Sheet "
                     + "connection in Settings");
         }
@@ -4299,14 +4295,31 @@ public class MainActivity extends Activity {
             final TextView err = text("", 15, Retro.RED_DEEP, true);
             err.setVisibility(View.GONE);
             col.addView(err);
+            // v2.8.2: single-line labels always; below 600dp the
+            // buttons stack full-width (side by side wrapped
+            // "IMPORT & TEST CONNECTION" mid-word on phones).
+            boolean stacked =
+                    Responsive.importButtonsStacked(widthDp());
             LinearLayout btns = new LinearLayout(this);
-            btns.setOrientation(LinearLayout.HORIZONTAL);
+            btns.setOrientation(stacked
+                    ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             Button scan = secondaryButton("SCAN QR");
+            scan.setSingleLine(true);
+            scan.setMinWidth(0);
+            scan.setMinimumWidth(0);
             scan.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { startScanFlow(); }
             });
-            btns.addView(scan, new LinearLayout.LayoutParams(0, -2, 1f));
+            btns.addView(scan, stacked
+                    ? new LinearLayout.LayoutParams(-1, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 1f));
             Button imp = primaryButton("IMPORT & TEST CONNECTION");
+            imp.setSingleLine(true);
+            imp.setMinWidth(0);
+            imp.setMinimumWidth(0);
+            imp.setTextSize(15);
+            imp.setLetterSpacing(0f);
+            imp.setPadding(dp(10), dp(6), dp(10), dp(6));
             imp.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     try {
@@ -4320,9 +4333,11 @@ public class MainActivity extends Activity {
                     }
                 }
             });
-            LinearLayout.LayoutParams blp =
-                    new LinearLayout.LayoutParams(0, -2, 1f);
-            blp.setMargins(dp(8), 0, 0, 0);
+            LinearLayout.LayoutParams blp = stacked
+                    ? new LinearLayout.LayoutParams(-1, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 1f);
+            if (stacked) blp.setMargins(0, dp(8), 0, 0);
+            else blp.setMargins(dp(8), 0, 0, 0);
             btns.addView(imp, blp);
             col.addView(btns);
 
@@ -4336,25 +4351,39 @@ public class MainActivity extends Activity {
             if (importDialog.getWindow() != null)
                 importDialog.getWindow().setLayout(
                         (int) (getResources().getDisplayMetrics()
-                                .widthPixels * 0.8),
+                                .widthPixels * (narrow() ? 0.92 : 0.8)),
                         WindowManager.LayoutParams.WRAP_CONTENT);
         } catch (Exception e) {
             Logg.log("import setup failed: "
-                    + e.getClass().getSimpleName());
+                    + QrScanActivity.detail(e));
             toast("Couldn't open IMPORT SETUP");
         }
     }
 
+    /** SCAN QR: permission first (here, as in Recipe Box), then the
+     *  full-screen QrScanActivity for result. Denial/error/cancel all
+     *  land back on the paste dialog — same result, no camera. */
     private void startScanFlow() {
         if (checkSelfPermission(Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED) {
-            if (importDialog != null && importDialog.isShowing())
-                importDialog.dismiss();
-            showScanDialog();
+            launchScanner();
         } else {
-            // Denial lands back on the paste dialog (fallback).
             requestPermissions(
                     new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+        }
+    }
+
+    private void launchScanner() {
+        try {
+            if (importDialog != null && importDialog.isShowing())
+                importDialog.dismiss();
+            startActivityForResult(
+                    new Intent(this, QrScanActivity.class), REQ_SCAN);
+        } catch (Exception e) {
+            Logg.log("scan launch failed: " + QrScanActivity.detail(e));
+            toast("Couldn't open the camera (" + QrScanActivity.detail(e)
+                    + ") — paste the setup code instead");
+            showImportSetup();
         }
     }
 
@@ -4366,9 +4395,7 @@ public class MainActivity extends Activity {
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (granted) {
-            if (importDialog != null && importDialog.isShowing())
-                importDialog.dismiss();
-            showScanDialog();
+            launchScanner();
         } else {
             toast("Camera permission denied — paste the setup code "
                     + "instead");
@@ -4377,89 +4404,30 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showScanDialog() {
-        try {
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(dp(20), dp(10), dp(20), dp(4));
-            final TextView status = text("Aim the camera at the setup "
-                    + "QR on the other device…", 16, Retro.INK, true);
-            col.addView(status);
-            final TextureView preview = new TextureView(this);
-            preview.setBackgroundColor(Color.BLACK);
-            LinearLayout.LayoutParams tvlp =
-                    new LinearLayout.LayoutParams(-1, dp(400));
-            tvlp.setMargins(0, dp(10), 0, dp(6));
-            col.addView(preview, tvlp);
-            col.addView(text("No luck aiming (Duet camera)? CANCEL "
-                    + "and paste the setup code instead — same result.",
-                    14, Retro.FADED, false));
-
-            scanDialog = new AlertDialog.Builder(this)
-                    .setTitle("SCAN SETUP QR")
-                    .setView(col)
-                    .setNegativeButton("CANCEL — PASTE INSTEAD",
-                            new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
-                            showImportSetup();
-                        }
-                    })
-                    .create();
-            scanDialog.setOnDismissListener(
-                    new DialogInterface.OnDismissListener() {
-                public void onDismiss(DialogInterface d) {
-                    if (activeScanner != null) {
-                        activeScanner.stop();
-                        activeScanner = null;
-                    }
-                    scanDialog = null;
-                }
-            });
-            scanDialog.show();
-            styleDialog(scanDialog);
-            if (scanDialog.getWindow() != null)
-                scanDialog.getWindow().setLayout(
-                        (int) (getResources().getDisplayMetrics()
-                                .widthPixels * 0.8),
-                        WindowManager.LayoutParams.WRAP_CONTENT);
-            startScanner(preview, status);
-        } catch (Exception e) {
-            Logg.log("scan dialog failed: "
-                    + e.getClass().getSimpleName());
-            toast("Couldn't open the camera — paste the setup code "
-                    + "instead");
+    @Override protected void onActivityResult(int requestCode,
+            int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SCAN) return;
+        String code = data == null ? null
+                : data.getStringExtra(QrScanActivity.EXTRA_CODE);
+        String error = data == null ? null
+                : data.getStringExtra(QrScanActivity.EXTRA_ERROR);
+        if (resultCode == RESULT_OK && code != null) {
+            try {
+                applySetupPayload(SetupCode.decode(code));
+            } catch (Exception e) {
+                // Scanner only returns prefix-matching codes, so this
+                // is a damaged code; message never echoes the payload.
+                toast(e.getMessage() + " — paste the setup code instead");
+                showImportSetup();
+            }
+        } else if (error != null) {
+            toast(error);
+            showImportSetup();
+        } else {
+            // Plain cancel: back to paste, no nagging toast.
             showImportSetup();
         }
-    }
-
-    private void startScanner(final TextureView preview,
-                              final TextView status) {
-        activeScanner = new QrScanner(this, preview,
-                new QrScanner.Callback() {
-            public void onCode(String scanned) {
-                try {
-                    SetupCode.Payload p = SetupCode.decode(scanned);
-                    if (scanDialog != null) scanDialog.dismiss();
-                    applySetupPayload(p);
-                } catch (Exception e) {
-                    // Wrong QR: say so, keep scanning with a fresh
-                    // scanner (the old one delivered its one result).
-                    status.setText("That QR isn't a Fridge Hub setup "
-                            + "code — keep aiming at the SHARE SETUP "
-                            + "QR, or CANCEL and paste.");
-                    if (activeScanner != null) activeScanner.stop();
-                    startScanner(preview, status);
-                }
-            }
-            public void onError(String message) {
-                status.setText(message);
-                if (activeScanner != null) {
-                    activeScanner.stop();
-                    activeScanner = null;
-                }
-            }
-        });
-        activeScanner.start();
     }
 
     /** Fill the Settings fields, then save + test via CONNECT flow. */

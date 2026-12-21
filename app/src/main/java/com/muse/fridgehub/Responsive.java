@@ -57,4 +57,13 @@ public final class Responsive {
     public static int pagePaddingDp(int widthDp) {
         return compact(widthDp) ? 12 : 20;
     }
+
+    /** IMPORT SETUP dialog buttons (v2.8.2): below 600dp SCAN QR and
+     *  IMPORT & TEST CONNECTION stack full-width — side by side at
+     *  phone-portrait width the import label wrapped mid-word
+     *  ("CONNECTI/ON", Matthew's screenshot). At/above 600dp they sit
+     *  side by side. Unknown width (0) stacks, the safe layout. */
+    public static boolean importButtonsStacked(int widthDp) {
+        return widthDp < COMPACT_DP;
+    }
 }
