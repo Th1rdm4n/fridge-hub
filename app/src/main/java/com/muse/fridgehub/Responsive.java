@@ -33,6 +33,23 @@ public final class Responsive {
             {"CALENDAR", "WORK", "FUTSAL", "DINNER",
              "SHOPPING", "WEATHER", "⚙"};
 
+    /** Duet bottom tabs (v2.9.1): DINNER and SHOPPING are one
+     *  combined tab (both opened the same screen); phone keeps
+     *  separate tabs. Index 4 (SHOPPING) is not shown on Duet. */
+    public static String duetTabLabel(int idx) {
+        if (idx == 3) return "DINNER + SHOPPING";
+        return tabLabel(idx, false);
+    }
+    public static boolean duetTabVisible(int idx) { return idx != 4; }
+    /** Relative tab widths on Duet: combined + weather wider,
+     *  gear narrower, so no label clips its final letter. */
+    public static float duetTabWeight(int idx) {
+        if (idx == 3) return 1.55f;
+        if (idx == 5) return 1.4f;
+        if (idx == 6) return 0.55f;
+        return 1f;
+    }
+
     public static String tabLabel(int idx, boolean narrow) {
         if (idx < 0 || idx >= FULL.length) return "";
         return narrow ? SHORT[idx] : FULL[idx];

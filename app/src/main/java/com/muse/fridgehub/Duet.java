@@ -1,6 +1,6 @@
 package com.muse.fridgehub;
 
-/** Duet B profile + Pittsburgh sports season logic (v2.9.0). Pure, desktop-tested. */
+/** Duet B profile + Pittsburgh sports season logic (v2.9.0, v2.9.1 fixes). Pure, desktop-tested. */
 public final class Duet {
     private Duet() {}
     public static final String AUTO = "auto", PHONE = "phone", DUET = "duet";
@@ -49,6 +49,60 @@ public final class Duet {
             default: return "○ OFFSEASON";
         }
     }
+    // ---- v2.9.1 Duet fixes (Matthew's Dec 21 photos) ----
+
+    /** Keegan strip is Monday-first (weekStartMs returns Monday).
+     *  v2.9.0 labelled it SUN..SAT, so every date sat under the
+     *  wrong weekday (SUN 21 when Dec 21 2026 is a Monday). */
+    private static final String[] DOW_MON_FIRST =
+            {"MON","TUE","WED","THU","FRI","SAT","SUN"};
+    public static String dowMonFirst(int col) {
+        return DOW_MON_FIRST[((col % 7) + 7) % 7];
+    }
+
+    /** Start-of-day for strip cell: week 0=this week, 1/2=following,
+     *  col 0=Mon..6=Sun. Calendar arithmetic (DST-safe). */
+    public static long stripDayMs(long weekStartMs, int week, int col) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(weekStartMs);
+        c.add(java.util.Calendar.DAY_OF_MONTH, week * 7 + col);
+        return c.getTimeInMillis();
+    }
+
+    /** Shopping label cleanup: collapse doubled parens from recipe
+     *  text ("((360g))" -> "(360g)"). */
+    public static String cleanShopTitle(String title) {
+        if (title == null) return "";
+        String t = title.trim();
+        while (t.contains("((")) t = t.replace("((", "(");
+        while (t.contains("))")) t = t.replace("))", ")");
+        return t;
+    }
+
+    /** Suffix for a shopping item in the Duet view: the
+     *  "(Recipe Box)" tag ate the width and truncated the
+     *  ingredient, so it is dropped; a person's name stays. */
+    public static String shopSuffix(String addedBy) {
+        if (addedBy == null) return "";
+        String a = addedBy.trim();
+        if (a.length() == 0 || a.equalsIgnoreCase("Recipe Box")) return "";
+        return "  \u00b7 " + a;
+    }
+
+    /** Short forecast condition for the 5-day strip cells. */
+    public static String shortWx(String desc) {
+        if (desc == null) return "\u2014";
+        String d = desc.trim();
+        // strip leading emoji/symbol + space
+        int sp = d.indexOf(' ');
+        if (sp > 0 && sp <= 3) d = d.substring(sp + 1).trim();
+        if (d.equalsIgnoreCase("Overcast")) return "Cloudy";
+        if (d.equalsIgnoreCase("Partly cloudy")) return "Partly";
+        if (d.equalsIgnoreCase("Snow showers")) return "Snow";
+        if (d.equalsIgnoreCase("Thunderstorms")) return "Storms";
+        return d;
+    }
+
     /** Calendar cell cap: 2 chips + "+N more" (one-screen rule). */
     public static int cellChips(int eventCount) {
         return Math.min(2, Math.max(0, eventCount));

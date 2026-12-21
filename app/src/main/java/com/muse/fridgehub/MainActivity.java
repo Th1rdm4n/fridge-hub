@@ -384,21 +384,25 @@ public class MainActivity extends Activity {
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
             Button b = new Button(this);
-            b.setText(Responsive.tabLabel(i, false));
-            b.setTextSize(i == TAB_SET ? 24 : 16);
+            // v2.9.1: DINNER+SHOPPING one tab on Duet (redundant
+            // pair); weighted widths + 15sp so WEATHER + SPORTS
+            // no longer clips its final S.
+            b.setText(Responsive.duetTabLabel(i));
+            b.setTextSize(i == TAB_SET ? 24 : 15);
             b.setTypeface(Retro.HEAD);
             b.setAllCaps(false);
-            b.setLetterSpacing(0.02f);
+            b.setLetterSpacing(0f);
             b.setSingleLine(true);
             b.setGravity(Gravity.CENTER);
             b.setIncludeFontPadding(false);
-            b.setPadding(dp(4), 0, dp(4), 0);
+            b.setPadding(dp(2), 0, dp(2), 0);
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { showTab(idx); }
             });
             tabButtons[i] = b;
-            LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(0, dp(60), 1f);
+            if (!Responsive.duetTabVisible(i)) continue;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, dp(60), Responsive.duetTabWeight(i));
             lp.setMargins(dp(4), 0, dp(4), 0);
             tabBar.addView(b, lp);
         }
@@ -415,7 +419,8 @@ public class MainActivity extends Activity {
     private void showTab(int t) {
         tab = t;
         for (int i = 0; i < tabButtons.length; i++) {
-            boolean sel = i == t;
+            boolean sel = i == t || (duet() && i == TAB_DINNER
+                    && t == TAB_SHOP);
             // Selected: filled orange gradient + lift. Unselected:
             // white with a visible border (cream-on-paper was nearly
             // invisible). Both ripple on tap.
@@ -987,11 +992,16 @@ public class MainActivity extends Activity {
 
     /** Tappable location line: opens the LEAVE BY drive-time dialog. */
     private TextView locationLink(final ICal.Event e, float size, int color) {
+        return locationLink(e, size, color, 48);
+    }
+    private TextView locationLink(final ICal.Event e, float size, int color,
+                                  int minHeightDp) {
         TextView t = text("📍 " + e.location + "  · drive time ›",
                 size, color, true);
         t.setPaintFlags(t.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-        // Real 48dp tap target (was ~text height + 6dp).
-        t.setMinHeight(dp(48));
+        // Real 48dp tap target (was ~text height + 6dp); Duet
+        // compact rows pass a smaller floor to fit one screen.
+        t.setMinHeight(dp(minHeightDp));
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(0, dp(6), 0, dp(6));
         t.setOnClickListener(new View.OnClickListener() {
@@ -3830,7 +3840,7 @@ public class MainActivity extends Activity {
         page.addView(refresh);
     }
 
-    // ---------- Duet B profile (v2.9.0) ----------
+    // ---------- Duet B profile (v2.9.0; v2.9.1 photo fixes) ----------
     // One-screen rule: fixed header + content + bottom tabs. No page
     // scroll; growable lists scroll inside their panel only.
 
@@ -3852,6 +3862,13 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout duetHeader(String title, String subtitle) {
+        return duetHeader(title, subtitle, true);
+    }
+
+    /** showClock=false on Calendar: the rail already carries the
+     *  big clock, the header copy was a duplicate (v2.9.1). */
+    private LinearLayout duetHeader(String title, String subtitle,
+                                    boolean showClock) {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -3875,6 +3892,7 @@ public class MainActivity extends Activity {
             mid.addView(st);
         }
         head.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!showClock) return head;
         head.addView(new AnalogClockView(this, false),
                 new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout clk = new LinearLayout(this);
@@ -3894,6 +3912,8 @@ public class MainActivity extends Activity {
     private ScrollView panelScroll(LinearLayout inner) {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
+        sv.setVerticalFadingEdgeEnabled(true);
+        sv.setFadingEdgeLength(dp(28));
         sv.addView(inner, new ScrollView.LayoutParams(-1, -2));
         return sv;
     }
@@ -3924,7 +3944,7 @@ public class MainActivity extends Activity {
         LinearLayout head = duetHeader(
                 monthNames[calMonth].toUpperCase(Locale.US) + " " + calYear,
                 "Tap a day for details  •  " + (GoogleSheets.connected(this)
-                        ? "Sheet connected" : "Sheet not connected"));
+                        ? "Sheet connected" : "Sheet not connected"), false);
         Button prev = secondaryButton("‹ Prev");
         prev.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { shiftCalMonth(-1); } });
@@ -3940,13 +3960,19 @@ public class MainActivity extends Activity {
         Button next = secondaryButton("Next ›");
         next.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { shiftCalMonth(1); } });
-        // Nav sits left of the clock block: insert before clock views.
-        head.addView(prev, head.getChildCount() - 2,
-                new LinearLayout.LayoutParams(dp(96), dp(52)));
-        head.addView(todayBtn, head.getChildCount() - 2,
-                new LinearLayout.LayoutParams(dp(110), dp(52)));
-        head.addView(next, head.getChildCount() - 2,
-                new LinearLayout.LayoutParams(dp(96), dp(52)));
+        // No header clock on this tab (rail clock stays): nav right.
+        LinearLayout.LayoutParams navLp =
+                new LinearLayout.LayoutParams(dp(96), dp(52));
+        navLp.setMargins(dp(6), 0, 0, 0);
+        head.addView(prev, navLp);
+        LinearLayout.LayoutParams todayLp =
+                new LinearLayout.LayoutParams(dp(110), dp(52));
+        todayLp.setMargins(dp(6), 0, 0, 0);
+        head.addView(todayBtn, todayLp);
+        LinearLayout.LayoutParams nextLp =
+                new LinearLayout.LayoutParams(dp(96), dp(52));
+        nextLp.setMargins(dp(6), 0, 0, 0);
+        head.addView(next, nextLp);
         page.addView(head);
 
         LinearLayout body = new LinearLayout(this);
@@ -3989,11 +4015,11 @@ public class MainActivity extends Activity {
                         dayMs == selectedDayMs ? Retro.ORANGE_DARK : Retro.LINE_GREY);
                 cell.setBackground(pressable(bg, 12,
                         Color.argb(40, 249, 115, 22)));
-                cell.setPadding(dp(7), dp(4), dp(7), dp(4));
+                cell.setPadding(dp(6), dp(3), dp(6), dp(3));
                 LinearLayout numRow = new LinearLayout(this);
                 numRow.setOrientation(LinearLayout.HORIZONTAL);
                 TextView num = dtext(String.valueOf(dc.get(Calendar.DAY_OF_MONTH)),
-                        18, isToday ? Color.WHITE
+                        17, isToday ? Color.WHITE
                                 : inMonth ? (weekend ? Retro.ORANGE_DARK : Retro.INK)
                                 : Retro.MUTED, true);
                 numRow.addView(num, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -4001,33 +4027,32 @@ public class MainActivity extends Activity {
                 cell.addView(numRow);
                 List<ICal.Event> dayEvents = eventsOnDay(dayMs);
                 int shown = Duet.cellChips(dayEvents.size());
+                // v2.9.1: single-line chips. The old two-line chip
+                // (~36dp) x2 + day number overflowed the ~97dp cell,
+                // so the 2nd event (Dec 22 futsal) clipped away.
                 for (int i = 0; i < shown; i++) {
                     ICal.Event e = dayEvents.get(i);
-                    LinearLayout chipBox = new LinearLayout(this);
-                    chipBox.setOrientation(LinearLayout.VERTICAL);
-                    chipBox.setBackground(rounded(
-                            isToday ? Color.argb(235, 255, 255, 255) : Retro.CREAM, 7));
-                    chipBox.setPadding(dp(6), dp(2), dp(6), dp(2));
                     String when = e.allDay ? "All day"
                             : new SimpleDateFormat("h:mm a", Locale.US)
                                     .format(new Date(e.startMs));
-                    TextView wt = dtext(when, 11, Retro.ORANGE_DARK, true);
-                    wt.setSingleLine(true);
-                    chipBox.addView(wt);
-                    TextView title = dtext(e.title, 12, Retro.INK, true);
-                    title.setSingleLine(true);
-                    title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    chipBox.addView(title);
+                    TextView chip = dtext(when + "  " + e.title, 12,
+                            Retro.INK, true);
+                    chip.setSingleLine(true);
+                    chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    chip.setBackground(rounded(
+                            isToday ? Color.argb(235, 255, 255, 255)
+                                    : Retro.CREAM, 7));
+                    chip.setPadding(dp(6), dp(3), dp(6), dp(3));
                     LinearLayout.LayoutParams clp =
                             new LinearLayout.LayoutParams(-1, -2);
                     clp.setMargins(0, dp(2), 0, 0);
-                    cell.addView(chipBox, clp);
+                    cell.addView(chip, clp);
                 }
                 int more = Duet.cellMore(dayEvents.size());
                 if (more > 0) {
                     TextView m = dtext("+" + more + " more", 11,
                             isToday ? Color.WHITE : Retro.ORANGE_DARK, true);
-                    m.setPadding(dp(2), dp(2), 0, 0);
+                    m.setPadding(dp(2), dp(1), 0, 0);
                     cell.addView(m);
                 }
                 cell.setOnClickListener(new View.OnClickListener() {
@@ -4105,7 +4130,7 @@ public class MainActivity extends Activity {
             }
         }
         rail.addView(panelScroll(agenda),
-                new LinearLayout.LayoutParams(-1, 0, 1.2f));
+                new LinearLayout.LayoutParams(-1, 0, 0.85f));
 
         // Tonight's dinner
         int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7;
@@ -4175,7 +4200,40 @@ public class MainActivity extends Activity {
         if (tomorrow.size() > tShown)
             tmr.addView(dtext("+" + (tomorrow.size() - tShown) + " more",
                     13, Retro.ORANGE_DARK, true));
-        rail.addView(panelScroll(tmr),
+        rail.addView(tmr);
+        // v2.9.1: fill the rail's dead middle with the week ahead
+        // (was a big empty gap under "Nothing scheduled").
+        rail.addView(divider());
+        rail.addView(eyebrow("COMING UP", Retro.ORANGE_DARK));
+        LinearLayout coming = new LinearLayout(this);
+        coming.setOrientation(LinearLayout.VERTICAL);
+        List<ICal.Event> ahead = new ArrayList<ICal.Event>();
+        for (ICal.Event e : events)
+            if (e.startMs >= today + 2 * 86400000L
+                    && e.startMs < today + 9 * 86400000L) ahead.add(e);
+        Collections.sort(ahead, new Comparator<ICal.Event>() {
+            public int compare(ICal.Event a, ICal.Event b) {
+                return Long.compare(a.startMs, b.startMs); } });
+        if (ahead.isEmpty())
+            coming.addView(dtext("Quiet week ahead.", 15, Retro.MUTED, false));
+        int cShown = Math.min(5, ahead.size());
+        for (int i = 0; i < cShown; i++) {
+            ICal.Event e = ahead.get(i);
+            TextView row = dtext(new SimpleDateFormat("EEE MMM d", Locale.US)
+                    .format(new Date(e.startMs))
+                    + (e.allDay ? "  " : "  " + new SimpleDateFormat(
+                            "h:mm a", Locale.US).format(new Date(e.startMs))
+                            + "  ")
+                    + e.title, 15, Retro.INK, false);
+            row.setSingleLine(true);
+            row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.setPadding(0, dp(4), 0, dp(4));
+            coming.addView(row);
+        }
+        if (ahead.size() > cShown)
+            coming.addView(dtext("+" + (ahead.size() - cShown) + " more this week",
+                    13, Retro.ORANGE_DARK, true));
+        rail.addView(panelScroll(coming),
                 new LinearLayout.LayoutParams(-1, 0, 1f));
         body.addView(rail, railLp);
         page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -4215,12 +4273,12 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(pressable(cellBg(Retro.CREAM, Retro.LINE_GREY, 1),
                     14, Color.argb(36, 249, 115, 22)));
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setPadding(dp(12), dp(7), dp(12), dp(7));
             LinearLayout dateBox = new LinearLayout(this);
             dateBox.setOrientation(LinearLayout.VERTICAL);
             dateBox.setGravity(Gravity.CENTER);
             dateBox.setBackground(rounded(Retro.PANEL_DARK, 12));
-            dateBox.setPadding(dp(10), dp(6), dp(10), dp(6));
+            dateBox.setPadding(dp(10), dp(5), dp(10), dp(5));
             dateBox.addView(dtext(new SimpleDateFormat("EEE", Locale.US)
                     .format(new Date(e.startMs)).toUpperCase(Locale.US),
                     13, Color.rgb(0xFB, 0xBF, 0x24), true));
@@ -4230,9 +4288,9 @@ public class MainActivity extends Activity {
             LinearLayout mid = new LinearLayout(this);
             mid.setOrientation(LinearLayout.VERTICAL);
             mid.setPadding(dp(16), 0, 0, 0);
-            mid.addView(dtext(timeRange(e), 24, Retro.INK, true));
+            mid.addView(dtext(timeRange(e), 22, Retro.INK, true));
             if (e.location != null && e.location.trim().length() > 0)
-                mid.addView(locationLink(e, 15, Retro.ORANGE_DARK));
+                mid.addView(locationLink(e, 14, Retro.ORANGE_DARK, 34));
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
             row.addView(dtext(KeeganWork.durationLabel(e), 20,
                     Retro.TEAL_DEEP, true));
@@ -4245,41 +4303,82 @@ public class MainActivity extends Activity {
         }
         main.addView(panelScroll(list),
                 new LinearLayout.LayoutParams(-1, 0, 1f));
-        // Week strip
-        main.addView(eyebrow("THIS WEEK — TAP A DAY TO ADD", Retro.ORANGE_DARK));
-        LinearLayout strip = new LinearLayout(this);
-        strip.setOrientation(LinearLayout.HORIZONTAL);
+        // Three-week strip (v2.9.1): this week + following two —
+        // Keegan usually knows his schedule two weeks out.
+        // Monday-first labels match weekStartMs (v2.9.0 labelled
+        // SUN..SAT over a Monday start: every date one weekday off).
+        // Shift days are filled navy with the shift time in-cell.
+        main.addView(eyebrow("TAP A DAY TO ADD A SHIFT", Retro.ORANGE_DARK));
         long weekStart = KeeganWork.weekStartMs(System.currentTimeMillis());
         long today = startOfDay(System.currentTimeMillis());
-        String[] dowS = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
-        for (int i = 0; i < 7; i++) {
-            final long dayMs = weekStart + i * 86400000L;
-            Calendar dc = Calendar.getInstance();
-            dc.setTimeInMillis(dayMs);
-            boolean hasShift = !shiftsOnDay(all, dayMs).isEmpty();
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER);
-            GradientDrawable bg = rounded(dayMs == today ? Retro.ORANGE
-                    : hasShift ? Retro.ORANGE_SOFT : Retro.CREAM, 12);
-            bg.setStroke(dp(1), Retro.LINE_GREY);
-            cell.setBackground(pressable(bg, 12,
-                    Color.argb(40, 249, 115, 22)));
-            cell.setPadding(0, dp(8), 0, dp(8));
-            cell.addView(dtext(dowS[i], 12,
-                    dayMs == today ? Color.WHITE : Retro.MUTED, true));
-            cell.addView(dtext(String.valueOf(dc.get(Calendar.DAY_OF_MONTH)),
-                    22, dayMs == today ? Color.WHITE : Retro.INK, true));
-            cell.addView(dtext(hasShift ? "●" : " ", 12,
-                    Retro.TEAL_DEEP, true));
-            cell.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { showAddShift(dayMs); } });
-            LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(0, -2, 1f);
-            lp.setMargins(dp(3), dp(4), dp(3), 0);
-            strip.addView(cell, lp);
+        String[] weekNames = {"THIS WEEK", "NEXT WEEK", null};
+        for (int w = 0; w < 3; w++) {
+            long wStart = Duet.stripDayMs(weekStart, w, 0);
+            String wLabel = weekNames[w] != null ? weekNames[w]
+                    : "WEEK OF " + new SimpleDateFormat("MMM d", Locale.US)
+                            .format(new Date(wStart)).toUpperCase(Locale.US);
+            TextView wl = dtext(wLabel, 12, Retro.MUTED, true);
+            wl.setLetterSpacing(0.1f);
+            wl.setPadding(dp(2), dp(w == 0 ? 2 : 6), 0, 0);
+            main.addView(wl);
+            LinearLayout strip = new LinearLayout(this);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < 7; i++) {
+                final long dayMs = Duet.stripDayMs(weekStart, w, i);
+                Calendar dc = Calendar.getInstance();
+                dc.setTimeInMillis(dayMs);
+                List<ICal.Event> dayShifts = shiftsOnDay(all, dayMs);
+                boolean hasShift = !dayShifts.isEmpty();
+                boolean isToday = dayMs == today;
+                boolean past = dayMs < today;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER);
+                int fill = isToday ? Retro.ORANGE
+                        : hasShift ? Retro.PANEL_DARK : Retro.CREAM;
+                GradientDrawable bg = rounded(fill, 12);
+                bg.setStroke(dp(hasShift || isToday ? 2 : 1),
+                        hasShift && !isToday
+                                ? Color.rgb(0xFB, 0xBF, 0x24)
+                                : Retro.LINE_GREY);
+                cell.setBackground(pressable(bg, 12,
+                        Color.argb(40, 249, 115, 22)));
+                cell.setPadding(dp(2), dp(4), dp(2), dp(4));
+                int dowColor = isToday || hasShift ? Color.WHITE
+                        : past ? Retro.LINE_GREY : Retro.MUTED;
+                cell.addView(dtext(Duet.dowMonFirst(i), 11, dowColor, true));
+                cell.addView(dtext(String.valueOf(
+                        dc.get(Calendar.DAY_OF_MONTH)), 20,
+                        isToday || hasShift ? Color.WHITE
+                                : past ? Retro.MUTED : Retro.INK, true));
+                String sub;
+                int subColor;
+                if (hasShift) {
+                    ICal.Event sh = dayShifts.get(0);
+                    sub = new SimpleDateFormat("h:mm", Locale.US)
+                            .format(new Date(sh.startMs)) + "\u2013"
+                            + new SimpleDateFormat("h:mm a", Locale.US)
+                                    .format(new Date(sh.endMs));
+                    if (dayShifts.size() > 1)
+                        sub += " +" + (dayShifts.size() - 1);
+                    subColor = Color.rgb(0xFB, 0xBF, 0x24);
+                } else {
+                    sub = past ? "\u00b7" : "+ add";
+                    subColor = past ? Retro.LINE_GREY : Retro.MUTED;
+                }
+                TextView subT = dtext(sub, 12, subColor, true);
+                subT.setSingleLine(true);
+                subT.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                cell.addView(subT);
+                cell.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { showAddShift(dayMs); } });
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, dp(62), 1f);
+                lp.setMargins(dp(3), dp(2), dp(3), 0);
+                strip.addView(cell, lp);
+            }
+            main.addView(strip);
         }
-        main.addView(strip);
         body.addView(main, new LinearLayout.LayoutParams(0, -1, 1.9f));
 
         LinearLayout rail = duetPanel(Retro.PANEL_DARK);
@@ -4308,7 +4407,7 @@ public class MainActivity extends Activity {
                     Color.rgb(0xCB, 0xD5, 0xE1), false));
             LinearLayout pills = new LinearLayout(this);
             pills.setOrientation(LinearLayout.HORIZONTAL);
-            pills.setPadding(0, dp(12), 0, 0);
+            pills.setPadding(0, dp(8), 0, 0);
             TextView count = dtext(countdown(next.startMs).toUpperCase(Locale.US),
                     15, Color.WHITE, true);
             count.setBackground(rounded(Retro.ORANGE, 16));
@@ -4319,7 +4418,7 @@ public class MainActivity extends Activity {
                 leave.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) { showLeaveBy(next); } });
                 LinearLayout.LayoutParams llp =
-                        new LinearLayout.LayoutParams(-2, dp(44));
+                        new LinearLayout.LayoutParams(-2, dp(42));
                 llp.setMargins(dp(10), 0, 0, 0);
                 pills.addView(leave, llp);
             }
@@ -4340,7 +4439,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 showAddShift(startOfDay(System.currentTimeMillis())); } });
         rail.addView(add, new LinearLayout.LayoutParams(-1, dp(72)));
-        TextView hint = dtext("Tap any day in the week strip to add by date.\n"
+        TextView hint = dtext("Tap any day in the 3-week strip to add by date.\n"
                 + "Kelly gets the calendar invite.", 14,
                 Color.rgb(0xCB, 0xD5, 0xE1), false);
         hint.setGravity(Gravity.CENTER);
@@ -4415,7 +4514,7 @@ public class MainActivity extends Activity {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             mid.addView(title);
             if (e.location != null && e.location.trim().length() > 0)
-                mid.addView(locationLink(e, 15, Retro.ORANGE_DARK));
+                mid.addView(locationLink(e, 14, Retro.ORANGE_DARK, 34));
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
             LinearLayout.LayoutParams rlp =
                     new LinearLayout.LayoutParams(-1, -2);
@@ -4448,7 +4547,7 @@ public class MainActivity extends Activity {
             final ICal.Event next = upcoming.get(0);
             boolean game = next.title.toLowerCase(Locale.US).contains(" vs")
                     || next.title.toLowerCase(Locale.US).contains("game");
-            rail.addView(dtext(game ? "Game" : "Practice", 38, Color.WHITE, true));
+            rail.addView(dtext(game ? "Game" : "Practice", 34, Color.WHITE, true));
             long today = startOfDay(now);
             String rel = startOfDay(next.startMs) == today ? "Today"
                     : startOfDay(next.startMs) == today + 86400000L ? "Tomorrow"
@@ -4458,10 +4557,10 @@ public class MainActivity extends Activity {
                     + new SimpleDateFormat("EEE MMM d", Locale.US)
                             .format(new Date(next.startMs)),
                     17, Color.rgb(0xCC, 0xFB, 0xF1), false));
-            TextView times = dtext(timeRange(next), 28, Color.WHITE, true);
-            times.setPadding(0, dp(10), 0, 0);
+            TextView times = dtext(timeRange(next), 25, Color.WHITE, true);
+            times.setPadding(0, dp(6), 0, 0);
             rail.addView(times);
-            TextView title = dtext(next.title, 17,
+            TextView title = dtext(next.title, 16,
                     Color.rgb(0xCC, 0xFB, 0xF1), false);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -4493,10 +4592,14 @@ public class MainActivity extends Activity {
             final String key = "kit_" + i;
             final CheckBox cb = new CheckBox(this);
             cb.setText(kit[i]);
-            cb.setTextSize(19);
+            // v2.9.1: 48dp rows starved the rail and clipped the
+            // SportsYou button to an empty white bar.
+            cb.setTextSize(17);
             cb.setTextColor(Color.WHITE);
             cb.setChecked(prefs.getBoolean(key, false));
-            cb.setMinHeight(dp(48));
+            cb.setMinHeight(dp(40));
+            cb.setMinimumHeight(dp(40));
+            cb.setPadding(dp(4), 0, 0, 0);
             cb.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     prefs.edit().putBoolean(key, cb.isChecked()).apply(); } });
@@ -4505,7 +4608,9 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         rail.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
         Button sportsYou = secondaryButton("SPORTSYOU  ›");
-        sportsYou.setTextSize(19);
+        sportsYou.setTextSize(18);
+        sportsYou.setMinHeight(dp(56));
+        sportsYou.setMinimumHeight(dp(56));
         sportsYou.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 try {
@@ -4518,7 +4623,7 @@ public class MainActivity extends Activity {
                     toast("Couldn't open SportsYou: " + ex.getMessage());
                 }
             } });
-        rail.addView(sportsYou, new LinearLayout.LayoutParams(-1, dp(64)));
+        rail.addView(sportsYou, new LinearLayout.LayoutParams(-1, dp(56)));
         body.addView(rail, railLp);
         page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
     }
@@ -4656,6 +4761,8 @@ public class MainActivity extends Activity {
         shopPanel.addView(bar, barLp);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, 0, 0, dp(14));
+        list.setClipToPadding(false);
         if (!shopLoaded && GoogleSheets.connected(this))
             list.addView(dtext("Loading…", 17, Retro.MUTED, false));
         else if (shopItems.isEmpty())
@@ -4665,16 +4772,17 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(52));
+            row.setMinimumHeight(dp(48));
             row.setBackground(pressable(rounded(Color.TRANSPARENT, 12), 12,
                     Color.argb(36, 249, 115, 22)));
-            TextView box = dtext(it.done ? "☑" : "☐", 28,
+            TextView box = dtext(it.done ? "☑" : "☐", 25,
                     it.done ? Retro.TEAL_DEEP : Retro.MUTED, false);
             box.setGravity(Gravity.CENTER);
-            row.addView(box, new LinearLayout.LayoutParams(dp(48), -2));
-            String suffix = it.addedBy.length() > 0
-                    ? "  (" + it.addedBy + ")" : "";
-            TextView label = dtext(it.title + suffix, 19,
+            row.addView(box, new LinearLayout.LayoutParams(dp(42), -2));
+            // v2.9.1: drop "(Recipe Box)" tag + collapse (( )) so
+            // the ingredient itself stops truncating.
+            TextView label = dtext(Duet.cleanShopTitle(it.title)
+                    + Duet.shopSuffix(it.addedBy), 18,
                     it.done ? Retro.FADED : Retro.INK, false);
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -4811,10 +4919,10 @@ public class MainActivity extends Activity {
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
                 cell.setBackground(rounded(Color.WHITE, 12));
-                cell.setPadding(dp(6), dp(8), dp(6), dp(8));
+                cell.setPadding(dp(4), dp(8), dp(4), dp(8));
                 cell.addView(dtext(out.format(in.parse(times.getString(i)))
                         .toUpperCase(Locale.US), 13, Retro.MUTED, true));
-                TextView desc = dtext(wxDesc(codes.optInt(i, -1)), 13,
+                TextView desc = dtext(Duet.shortWx(wxDesc(codes.optInt(i, -1))), 12,
                         Retro.ORANGE_DARK, true);
                 desc.setSingleLine(true);
                 desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -4873,8 +4981,11 @@ public class MainActivity extends Activity {
             nameCol.setPadding(dp(16), 0, 0, 0);
             nameCol.addView(dtext(t.name.toUpperCase(Locale.US),
                     full ? 30 : 22, full ? Color.WHITE : Retro.MUTED, true));
-            nameCol.addView(dtext(t.league + "  •  " + t.division, 15,
-                    full ? Color.rgb(0xCB, 0xD5, 0xE1) : Retro.MUTED, false));
+            TextView subLine = dtext(t.league + "  •  " + t.division, 14,
+                    full ? Color.rgb(0xCB, 0xD5, 0xE1) : Retro.MUTED, false);
+            subLine.setSingleLine(true);
+            subLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nameCol.addView(subLine);
             headRow.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1f));
             LinearLayout recCol = new LinearLayout(this);
             recCol.setOrientation(LinearLayout.VERTICAL);
@@ -4922,8 +5033,8 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(6), 0, 0);
         row.addView(dtext(label, 14, Color.rgb(0xFB, 0xBF, 0x24), true),
-                new LinearLayout.LayoutParams(dp(92), -2));
-        TextView v = dtext(value.length() > 0 ? value : "—", 19,
+                new LinearLayout.LayoutParams(dp(78), -2));
+        TextView v = dtext(value.length() > 0 ? value : "—", 18,
                 Color.WHITE, true);
         v.setSingleLine(true);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -4936,7 +5047,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(6), 0, 0);
         row.addView(dtext(label, 14, Retro.MUTED, true),
-                new LinearLayout.LayoutParams(dp(92), -2));
+                new LinearLayout.LayoutParams(dp(78), -2));
         TextView v = dtext(value, 17, Retro.MUTED, true);
         v.setSingleLine(true);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -5307,7 +5418,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.9.0 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.9.1 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, 0);

@@ -1114,10 +1114,10 @@ public class TestFridge {
         long dec21 = isoT.parse("2026-12-21T05:00Z").getTime();
         Sports.Team pens = Sports.parse(1, espn, dec21);
         check("sports record", pens.record.equals("18-11-5"));
-        check("sports division standing", pens.division.contains("Metropolitan"));
+        check("sports division standing", pens.division.equals("2nd in Metropolitan"));
         check("sports in season dec", pens.state == Duet.IN_SEASON);
         check("sports last score object", pens.lastLine.contains("CBJ 2") && pens.lastLine.contains("PIT 4"));
-        check("sports next line", pens.nextLine.contains("Rangers"));
+        check("sports next line abbr", pens.nextLine.contains("NYR @ PIT"));
         check("sports watch line", pens.watchLine.contains("SportsNet") && pens.watchLine.contains("PPG"));
         String liveJson = espn.replace("\"state\":\"pre\"", "\"state\":\"in\",\"shortDetail\":\"2nd Period\"");
         Sports.Team liveTeam = Sports.parse(1, liveJson, dec21);
@@ -1126,6 +1126,54 @@ public class TestFridge {
                 && Sports.TEAMS[0][4].contains("football/nfl/teams/pit")
                 && Sports.TEAMS[1][4].contains("hockey/nhl/teams/pit")
                 && Sports.TEAMS[2][4].contains("baseball/mlb/teams/pit"));
+
+        // ---- v2.9.1 Duet photo fixes ----
+        // Keegan strip Monday-first: week of Mon Dec 21 2026
+        java.util.Calendar dc21 = java.util.Calendar.getInstance();
+        dc21.clear(); dc21.set(2026, 11, 21, 12, 0); // Monday
+        long ws21 = KeeganWork.weekStartMs(dc21.getTimeInMillis());
+        java.util.Calendar chk = java.util.Calendar.getInstance();
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 0));
+        check("strip w0c0 Mon Dec21", chk.get(java.util.Calendar.DAY_OF_MONTH) == 21
+                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.MONDAY
+                && Duet.dowMonFirst(0).equals("MON"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 1));
+        check("strip w0c1 Tue Dec22 shift", chk.get(java.util.Calendar.DAY_OF_MONTH) == 22
+                && Duet.dowMonFirst(1).equals("TUE"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 2));
+        check("strip w0c2 Wed Dec23 shift", chk.get(java.util.Calendar.DAY_OF_MONTH) == 23
+                && Duet.dowMonFirst(2).equals("WED"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 6));
+        check("strip w0c6 Sun Dec27", chk.get(java.util.Calendar.DAY_OF_MONTH) == 27
+                && Duet.dowMonFirst(6).equals("SUN"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 2, 0));
+        check("strip w2c0 Mon Jan4", chk.get(java.util.Calendar.MONTH) == 0
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 4);
+        check("clean shop parens", Duet.cleanShopTitle("3 cups flour ((360g))")
+                .equals("3 cups flour (360g)"));
+        check("clean shop null", Duet.cleanShopTitle(null).equals(""));
+        check("shop suffix recipe box dropped",
+                Duet.shopSuffix("Recipe Box").equals(""));
+        check("shop suffix person kept",
+                Duet.shopSuffix("Kelly").contains("Kelly"));
+        check("short wx overcast", Duet.shortWx("\u2601 Overcast").equals("Cloudy"));
+        check("short wx showers", Duet.shortWx("\uD83C\uDF26 Showers").equals("Showers"));
+        check("short wx partly", Duet.shortWx("Partly cloudy").equals("Partly"));
+        check("duet tab combined label",
+                Responsive.duetTabLabel(3).equals("DINNER + SHOPPING"));
+        check("duet tab shop hidden", !Responsive.duetTabVisible(4)
+                && Responsive.duetTabVisible(3) && Responsive.duetTabVisible(5));
+        check("duet tab weights", Responsive.duetTabWeight(3) > 1f
+                && Responsive.duetTabWeight(5) > 1f
+                && Responsive.duetTabWeight(6) < 1f);
+        check("phone tabs unchanged", Responsive.tabLabel(3, false).equals("DINNER")
+                && Responsive.tabLabel(4, false).equals("SHOPPING"));
+        check("standing shorten", Sports.shortenStanding("3rd in NL Central")
+                .equals("3rd in NL Central")
+                && Sports.shortenStanding("7th in Metropolitan Division")
+                        .equals("7th in Metropolitan"));
+        check("sports last line short", pens.lastLine.contains("CBJ 2")
+                && !pens.lastLine.contains("Columbus"));
 
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);

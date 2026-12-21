@@ -652,3 +652,39 @@ big score line. No protocol/Code.gs changes.
 Tests 323/323 (23 new Duet/Sports). Manual pipeline, apksigner OK,
 badging 2.9.0/code21/min26/target34. No emulator: on-device
 one-screen check is Matthew's per tab.
+
+## v2.9.1 Duet photo fixes (Dec 21, 2026)
+Matthew installed v2.9.0 on the Duet, sent photos per tab, approved
+fixing all observations; Duet goes into beta-test service after.
+Phone UI frozen; Code.gs unchanged (no redeploy for this release).
+1. Keegan: strip was SUN..SAT over Monday weekStartMs (every date
+   one weekday off, SUN 21 for Mon Dec 21). Now Monday-first,
+   THREE weeks (this/next/week-of) tap-to-add, shift days filled
+   navy + gold border with shift time in-cell ("4:30–10:00 PM"),
+   today orange, past dimmed, "+ add" on empty future days.
+   Upcoming rows compacted (location link 34dp floor on Duet).
+2. Futsal: kit rows 48->40dp/17sp, hero/times/pills tightened so
+   SPORTSYOU button (56dp) sits fully inside the teal rail
+   (was clipped to an empty white bar).
+3. Tabs: DINNER+SHOPPING combined into one Duet tab
+   ("DINNER + SHOPPING", weighted 1.55), SHOPPING tab hidden on
+   Duet only (phone keeps both), WEATHER + SPORTS weighted 1.4,
+   gear 0.55, labels 15sp/no letter-spacing — final S no longer
+   clips. Combined tab highlights for either dinner/shop state.
+4. Dinner+Shopping: shopping rows 48dp, list bottom padding +
+   fading edge (6th item was a clipped sliver), "(Recipe Box)"
+   tag dropped on Duet (person names kept as "· Kelly"),
+   "((360g))" collapsed to "(360g)" on display.
+5. Calendar cells: single-line chips ("4:30 PM Keegan — Wal…")
+   so 2 chips + "+N more" fit the ~97dp cell (two-line chips
+   overflowed; Dec 22 futsal practice clipped away).
+6. Calendar: duplicate header clock removed (rail clock stays,
+   nav moves right); rail dead middle filled with COMING UP
+   (next 7 days after tomorrow, up to 5, scrolls in panel).
+7. Weather+Sports: NEXT/LAST use abbreviations ("NYR @ PIT",
+   "PIT 13 – BAL 13 • Sun Dec 20"), standing "…Division"
+   dropped, forecast conditions shortened (Overcast->Cloudy,
+   Partly cloudy->Partly, Snow showers->Snow), team lines 18sp.
+Tests 341/341 (18 new v2.9.1) + Code.gs 70/70. Manual pipeline,
+apksigner OK, badging 2.9.1/code22/min26/target34. No emulator:
+on-device beta check is Matthew's per tab.

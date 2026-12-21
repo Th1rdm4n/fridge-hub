@@ -66,7 +66,7 @@ public final class Sports {
         if (team != null) {
             t.record = team.optString("recordSummary", "");
             String standing = team.optString("standingSummary", "");
-            if (standing.length() > 0) t.division = standing;
+            if (standing.length() > 0) t.division = shortenStanding(standing);
         }
         JSONArray evs = j.optJSONArray("events");
         if (evs == null) return t;
@@ -87,6 +87,7 @@ public final class Sports {
             JSONObject st = ev.optJSONObject("seasonType");
             if (st != null) seasonType = st.optString("name", "");
             String state = "", detail = "", score = "", watch = "";
+            String matchup = "";
             JSONArray comps = ev.optJSONArray("competitions");
             if (comps != null && comps.length() > 0) {
                 JSONObject comp = comps.getJSONObject(0);
@@ -106,7 +107,10 @@ public final class Sports {
                     String sa = scoreText(competitors.getJSONObject(0));
                     String sb = scoreText(competitors.getJSONObject(1));
                     if (sa.length() > 0 && sb.length() > 0)
-                        score = a + " " + sa + " – " + b + " " + sb;
+                        score = a + " " + sa + " \u2013 " + b + " " + sb;
+                    // ESPN lists home first: "NYR @ PIT" (v2.9.1 —
+                    // full names truncated on the Duet cards).
+                    matchup = b + " @ " + a;
                 }
                 JSONArray bc = comp.optJSONArray("broadcasts");
                 StringBuilder wb = new StringBuilder();
@@ -134,22 +138,36 @@ public final class Sports {
                 t.liveLine = (score.length() > 0 ? score : name)
                         + (detail.length() > 0 ? "  •  " + detail : "");
                 t.nextMs = when;
-                t.nextLine = name;
+                t.nextLine = matchup.length() > 0 ? matchup : name;
                 if (watch.length() > 0) t.watchLine = watch;
             } else if (when > nowMs && t.nextMs == 0) {
                 t.nextMs = when;
                 nextSeasonType = seasonType;
-                t.nextLine = show.format(new Date(when)) + "  " + name;
+                t.nextLine = show.format(new Date(when)) + "  "
+                        + (matchup.length() > 0 ? matchup : name);
                 if (watch.length() > 0) t.watchLine = watch;
             } else if (when <= nowMs) {
                 t.lastMs = when;
-                t.lastLine = (score.length() > 0 ? score + "  •  " : "")
-                        + name + "  •  " + show.format(new Date(when));
+                SimpleDateFormat day = new SimpleDateFormat(
+                        "EEE MMM d", Locale.US);
+                t.lastLine = (score.length() > 0 ? score
+                        : (matchup.length() > 0 ? matchup : name))
+                        + "  \u2022  " + day.format(new Date(when));
             }
         }
         t.state = Duet.seasonState(live, t.nextMs, t.lastMs,
                 nextSeasonType, nowMs);
         return t;
+    }
+
+    /** "7th in Metropolitan Division" -> "7th in Metropolitan"
+     *  so the card sub-line fits (v2.9.1). */
+    public static String shortenStanding(String standing) {
+        if (standing == null) return "";
+        String s = standing.trim();
+        if (s.endsWith(" Division"))
+            s = s.substring(0, s.length() - " Division".length());
+        return s;
     }
 
     private static String abbr(JSONObject competitor) {
