@@ -153,7 +153,7 @@ public class TestFridge {
         check("keegan kw blank->default",
                 KeeganWork.parseKeywords("  , ,").equals(
                         KeeganWork.parseKeywords(KeeganWork.DEFAULT_KEYWORDS)));
-        check("keegan kw null->default", KeeganWork.parseKeywords(null).size() == 2);
+        check("keegan kw null->default", KeeganWork.parseKeywords(null).size() == 1);
         check("keegan match title", KeeganWork.matches("Keegan work 4-10", "", kk));
         check("keegan match location", KeeganWork.matches("Shift", "Walmart Pittsburgh Mills", kk));
         check("keegan match case", KeeganWork.matches("KEEGAN", "wAlMaRt", kk));
@@ -192,6 +192,46 @@ public class TestFridge {
         check("upcoming in-progress first", up.size() == 4 && up.get(0) == e1);
         java.util.List<ICal.Event> up2 = KeeganWork.upcoming(evs, kk, mon + 23 * H);
         check("upcoming ended excluded", up2.size() == 3 && up2.get(0) == e2);
+
+        // ---- Keegan filter fix (v2.4.1): name keyword pulled dentist ----
+        java.util.List<String> dk = KeeganWork.parseKeywords(KeeganWork.DEFAULT_KEYWORDS);
+        check("v241 default walmart only", dk.size() == 1 && dk.get(0).equals("walmart"));
+        check("v241 dentist excluded",
+                !KeeganWork.matches("Keegan dentist appointment", "Bright Smiles", dk));
+        check("v241 ortho excluded",
+                !KeeganWork.matches("Keegan ortho", "", dk));
+        check("v241 app shift included",
+                KeeganWork.matches("Keegan \u2014 Walmart", "Walmart Pittsburgh Mills", dk));
+        check("v241 walmart location included",
+                KeeganWork.matches("Shift 4-10", "Walmart Pittsburgh Mills", dk));
+        java.util.List<String> xk = KeeganWork.parseKeywords("Walmart, -dentist, -ortho");
+        check("v241 exclusion veto",
+                !KeeganWork.matches("Keegan Walmart dentist run", "", xk));
+        check("v241 exclusion no false veto",
+                KeeganWork.matches("Keegan \u2014 Walmart", "Walmart Pittsburgh Mills", xk));
+        check("v241 exclusions-only gets default",
+                KeeganWork.matches("Walmart shift", "",
+                        KeeganWork.parseKeywords("-dentist"))
+                && !KeeganWork.matches("Walmart dentist", "",
+                        KeeganWork.parseKeywords("-dentist")));
+        check("v241 migrate old default",
+                "Walmart".equals(KeeganWork.migrateKeywords("Keegan, Walmart")));
+        check("v241 migrate order/case/spacing",
+                "Walmart".equals(KeeganWork.migrateKeywords(" walmart ,KEEGAN ")));
+        check("v241 migrate keegan alone",
+                "Walmart".equals(KeeganWork.migrateKeywords("Keegan")));
+        check("v241 custom preserved",
+                KeeganWork.migrateKeywords("Keegan, Walmart, shift") == null);
+        check("v241 custom walmart+excl preserved",
+                KeeganWork.migrateKeywords("Walmart, -dentist") == null);
+        check("v241 null preserved", KeeganWork.migrateKeywords(null) == null);
+        check("v241 blank preserved", KeeganWork.migrateKeywords("") == null);
+        ICal.Event pend = new ICal.Event(); pend.pending = true;
+        pend.title = "Keegan shift"; pend.location = "Pittsburgh Mills";
+        check("v241 pending always shown", KeeganWork.isShift(pend, dk));
+        ICal.Event dent = new ICal.Event();
+        dent.title = "Keegan dentist"; dent.location = "Bright Smiles";
+        check("v241 feed dentist not shift", !KeeganWork.isShift(dent, dk));
 
 
         // ---- Manual shift entry (v2.4.0) ----

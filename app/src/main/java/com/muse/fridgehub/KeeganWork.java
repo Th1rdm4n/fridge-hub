@@ -9,19 +9,47 @@ import java.util.Locale;
 
 /** Pure logic for the KEEGAN'S WORK tab (v2.3.0): keyword filter over
  *  already-fetched iCal events + weekly hours. No Android deps so the
- *  desktop tests cover it. Default keywords deliberately avoid generic
- *  "work" (over-matches); Matthew can add words in Settings. */
+ *  desktop tests cover it. v2.4.1 (Matthew Dec 20, 2026: "Can't use
+ *  his name as a keyword, it pulls his dentist appts and such"):
+ *  default is "Walmart" ONLY — his name matches every appointment.
+ *  Entries prefixed "-" veto a match (e.g. "Walmart, -dentist").
+ *  App-created shifts ("Keegan — Walmart") still match via Walmart,
+ *  and locally pending shifts are always shown (see isShift). */
 public final class KeeganWork {
-    public static final String DEFAULT_KEYWORDS = "Keegan, Walmart";
+    public static final String DEFAULT_KEYWORDS = "Walmart";
+    /** Pre-v2.4.1 shipped default, for one-time migration. */
+    public static final String OLD_DEFAULT_KEYWORDS = "Keegan, Walmart";
 
     private KeeganWork() {}
 
     /** Comma-separated -> trimmed lowercase list; empties dropped.
-     *  Null/blank/all-empty falls back to the default keywords. */
+     *  "-word" entries are exclusions. Null/blank/all-empty falls back
+     *  to the default; exclusions-only ("-dentist") means default
+     *  keywords minus those exclusions. */
     public static List<String> parseKeywords(String raw) {
         List<String> out = parseRaw(raw);
-        if (out.isEmpty()) out = parseRaw(DEFAULT_KEYWORDS);
+        boolean hasPositive = false;
+        for (String k : out) if (!k.startsWith("-")) hasPositive = true;
+        if (!hasPositive) {
+            List<String> merged = parseRaw(DEFAULT_KEYWORDS);
+            for (String k : out) if (!merged.contains(k)) merged.add(k);
+            out = merged;
+        }
         return out;
+    }
+
+    /** One-time v2.4.1 migration of the stored keyword setting.
+     *  Returns the replacement value, or null to leave it alone.
+     *  Migrates only values that are the old shipped default (or a
+     *  subset of it containing "keegan", any order/case/spacing) —
+     *  anything the user edited beyond that is preserved as-is. */
+    public static String migrateKeywords(String raw) {
+        if (raw == null) return null;
+        List<String> keys = parseRaw(raw);
+        if (!keys.contains("keegan")) return null;
+        for (String k : keys)
+            if (!k.equals("keegan") && !k.equals("walmart")) return null;
+        return DEFAULT_KEYWORDS;
     }
 
     private static List<String> parseRaw(String raw) {
@@ -34,13 +62,27 @@ public final class KeeganWork {
         return out;
     }
 
-    /** Any keyword as case-insensitive substring of title or location. */
+    /** Case-insensitive substring of title or location: any positive
+     *  keyword matches, any "-word" exclusion vetoes. */
     public static boolean matches(String title, String location,
                                   List<String> keys) {
         String hay = ((title == null ? "" : title) + " "
                 + (location == null ? "" : location)).toLowerCase(Locale.US);
-        for (String k : keys) if (k.length() > 0 && hay.contains(k)) return true;
-        return false;
+        boolean hit = false;
+        for (String k : keys) {
+            if (k.startsWith("-")) {
+                String ex = k.substring(1).trim();
+                if (ex.length() > 0 && hay.contains(ex)) return false;
+            } else if (k.length() > 0 && hay.contains(k)) hit = true;
+        }
+        return hit;
+    }
+
+    /** Shift test for a merged event: locally pending shifts (entered
+     *  on the fridge) always show, whatever the keywords say; feed
+     *  events must match. */
+    public static boolean isShift(ICal.Event e, List<String> keys) {
+        return e != null && (e.pending || matches(e.title, e.location, keys));
     }
 
     /** Matched shifts not yet ended at nowMs (in-progress included),
@@ -50,7 +92,7 @@ public final class KeeganWork {
         List<ICal.Event> out = new ArrayList<ICal.Event>();
         if (events != null) for (ICal.Event e : events) {
             if (e.endMs <= nowMs) continue;
-            if (matches(e.title, e.location, keys)) out.add(e);
+            if (isShift(e, keys)) out.add(e);
         }
         Collections.sort(out, new Comparator<ICal.Event>() {
             public int compare(ICal.Event a, ICal.Event b) {

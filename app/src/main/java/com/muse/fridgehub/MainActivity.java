@@ -93,6 +93,13 @@ public class MainActivity extends Activity {
         keeganYear = calYear;
         keeganMonth = calMonth;
         loadPending();
+        // v2.4.1: old keyword default "Keegan, Walmart" pulled in
+        // dentist appts etc. — migrate stored value once (custom
+        // edits beyond the old default are preserved).
+        String migratedKw = KeeganWork.migrateKeywords(
+                prefs.getString("keegan_keywords", null));
+        if (migratedKw != null)
+            prefs.edit().putString("keegan_keywords", migratedKw).apply();
         selectedDayMs = startOfDay(System.currentTimeMillis());
         loadCached();
         showTab(TAB_CAL);
@@ -796,7 +803,7 @@ public class MainActivity extends Activity {
         List<ICal.Event> merged = keeganMerged();
         List<ICal.Event> allMatched = new ArrayList<ICal.Event>();
         for (ICal.Event e : merged)
-            if (KeeganWork.matches(e.title, e.location, keys)) allMatched.add(e);
+            if (KeeganWork.isShift(e, keys)) allMatched.add(e);
         List<ICal.Event> shifts = KeeganWork.upcoming(merged, keys, now);
         KeeganWork.Week week = KeeganWork.thisWeek(allMatched, now);
 
@@ -2468,9 +2475,12 @@ public class MainActivity extends Activity {
                 + "and Kelly is invited so it shows on her phone. Her "
                 + "email stays on this tablet only.", 14, Retro.FADED, false));
         cal.addView(text("Keegan's Work tab shows events whose title or "
-                + "location contains any of these words. Default avoids "
-                + "generic \"work\" so it doesn't catch everything — add "
-                + "shift/work only if his calendar titles need it.",
+                + "location contains any of these words. Default is just "
+                + "\"Walmart\" — his name alone would pull in dentist "
+                + "appointments and everything else (v2.4.1 auto-fixed "
+                + "the old \"Keegan, Walmart\" default). Prefix a word "
+                + "with - to exclude it, e.g. \"Walmart, -dentist, "
+                + "-ortho\". Shifts added on the fridge always show.",
                 14, Retro.FADED, false));
         page.addView(cal);
 
@@ -2650,7 +2660,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.4.0 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.4.1 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 

@@ -5,7 +5,18 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.4.0 (versionCode 9), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.4.1 (versionCode 10), minSdk 26, targetSdk 34.
+- v2.4.1 Keegan filter fix (Dec 20, 2026, Matthew: "Can't use his
+  name as a keyword, it pulls his dentist appts and such"): default
+  keywords "Keegan, Walmart" -> "Walmart" only. Stored setting equal
+  to old default (or subset containing keegan) auto-migrates to
+  "Walmart" on first launch; custom edits beyond old default
+  preserved. "-word" entries veto matches (hint example "Walmart,
+  -dentist, -ortho"); exclusions-only means default minus those.
+  App-created "Keegan — Walmart" shifts match via Walmart; locally
+  pending shifts always shown regardless of keywords (isShift).
+  Desktop tests 136/136 (17 new). On-device pending. Immediate
+  workaround on v2.4.0: Settings keywords -> just "Walmart".
 - v2.4.0 manual Keegan shift entry (Dec 20, 2026, Matthew: "click the
   blank calendar day and a box pops up selecting start and stop time
   on a selector wheel? ... can they go into our calendar that way?"
