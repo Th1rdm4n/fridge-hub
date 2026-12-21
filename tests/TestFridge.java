@@ -1085,6 +1085,48 @@ public class TestFridge {
         check("resp import stacked unknown width",
                 Responsive.importButtonsStacked(0));
 
+
+        // ---- Duet B profile + sports season (v2.9.0) ----
+        check("duet auto large landscape", Duet.useDuet("auto", 1280, 800));
+        check("duet auto phone landscape no", !Duet.useDuet("auto", 800, 400));
+        check("duet auto portrait no", !Duet.useDuet("auto", 800, 1280));
+        check("duet forced duet phone", Duet.useDuet("duet", 400, 800));
+        check("duet forced phone duet", !Duet.useDuet("phone", 1280, 800));
+        check("duet clean pref junk", Duet.cleanPref("junk").equals("auto")
+                && Duet.cleanPref(null).equals("auto"));
+        long nowMsT = 1798000000000L, dayMsT = 86400000L;
+        check("season live wins", Duet.seasonState(true, nowMsT + 90*dayMsT, 0, "", nowMsT) == Duet.LIVE);
+        check("season next 21d in", Duet.seasonState(false, nowMsT + 21*dayMsT, 0, "Regular Season", nowMsT) == Duet.IN_SEASON);
+        check("season next 22d regular off", Duet.seasonState(false, nowMsT + 22*dayMsT, 0, "Regular Season", nowMsT) == Duet.OFFSEASON);
+        check("season last 7d in", Duet.seasonState(false, nowMsT + 90*dayMsT, nowMsT - 7*dayMsT, "", nowMsT) == Duet.IN_SEASON);
+        check("season last 8d off", Duet.seasonState(false, nowMsT + 90*dayMsT, nowMsT - 8*dayMsT, "", nowMsT) == Duet.OFFSEASON);
+        check("season spring 30d preseason", Duet.seasonState(false, nowMsT + 30*dayMsT, 0, "Spring Training", nowMsT) == Duet.PRESEASON);
+        check("season preseason 46d off", Duet.seasonState(false, nowMsT + 46*dayMsT, 0, "Preseason", nowMsT) == Duet.OFFSEASON);
+        check("season december pirates off", Duet.seasonState(false, nowMsT + 94*dayMsT, nowMsT - 80*dayMsT, "Regular Season", nowMsT) == Duet.OFFSEASON);
+        check("cell chips cap", Duet.cellChips(5) == 2 && Duet.cellMore(5) == 3
+                && Duet.cellChips(1) == 1 && Duet.cellMore(1) == 0);
+        // Sports parser: live + final + future, score object form
+        String espn = "{\"team\":{\"recordSummary\":\"18-11-5\",\"standingSummary\":\"2nd in Metropolitan Division\"},\"events\":["
+            + "{\"date\":\"2026-12-19T00:00Z\",\"name\":\"Pittsburgh Penguins at Columbus Blue Jackets\",\"seasonType\":{\"name\":\"Regular Season\"},\"competitions\":[{\"status\":{\"type\":{\"state\":\"post\",\"shortDetail\":\"Final\"}},\"venue\":{\"fullName\":\"Nationwide Arena\"},\"competitors\":[{\"team\":{\"abbreviation\":\"CBJ\"},\"score\":{\"value\":2.0,\"displayValue\":\"2\"}},{\"team\":{\"abbreviation\":\"PIT\"},\"score\":{\"value\":4.0,\"displayValue\":\"4\"}}]}]},"
+            + "{\"date\":\"2026-12-22T00:00Z\",\"name\":\"New York Rangers at Pittsburgh Penguins\",\"seasonType\":{\"name\":\"Regular Season\"},\"competitions\":[{\"status\":{\"type\":{\"state\":\"pre\"}},\"venue\":{\"fullName\":\"PPG Paints Arena\"},\"broadcasts\":[{\"media\":{\"shortName\":\"SportsNet Pittsburgh\"}}],\"competitors\":[{\"team\":{\"abbreviation\":\"PIT\"}},{\"team\":{\"abbreviation\":\"NYR\"}}]}]}]}";
+        java.text.SimpleDateFormat isoT = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.US);
+        isoT.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        long dec21 = isoT.parse("2026-12-21T05:00Z").getTime();
+        Sports.Team pens = Sports.parse(1, espn, dec21);
+        check("sports record", pens.record.equals("18-11-5"));
+        check("sports division standing", pens.division.contains("Metropolitan"));
+        check("sports in season dec", pens.state == Duet.IN_SEASON);
+        check("sports last score object", pens.lastLine.contains("CBJ 2") && pens.lastLine.contains("PIT 4"));
+        check("sports next line", pens.nextLine.contains("Rangers"));
+        check("sports watch line", pens.watchLine.contains("SportsNet") && pens.watchLine.contains("PPG"));
+        String liveJson = espn.replace("\"state\":\"pre\"", "\"state\":\"in\",\"shortDetail\":\"2nd Period\"");
+        Sports.Team liveTeam = Sports.parse(1, liveJson, dec21);
+        check("sports live state", liveTeam.state == Duet.LIVE);
+        check("sports teams table", Sports.TEAMS.length == 3
+                && Sports.TEAMS[0][4].contains("football/nfl/teams/pit")
+                && Sports.TEAMS[1][4].contains("hockey/nhl/teams/pit")
+                && Sports.TEAMS[2][4].contains("baseball/mlb/teams/pit"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

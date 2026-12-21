@@ -615,3 +615,40 @@ sync; until then notes stay on the tablet and CLEAR WEEK falls back
 to legacy per-day clears. Tests: tests/TestCodeGs.js 70/70 +
 node --check (via a .js copy).
 
+## v2.8.1 phone layout + publish-copy .git loss (Dec 20, 2026 ~11:55 PM)
+Matthew's phone photo showed KEEGAN'S WORK / WEATHER + SPORTS tabs
+wrapping to two lines and sitting lower than the rest. v2.8.1
+(versionCode 19, published) makes the tab row one straight line
+(same height, top-aligned, single-line labels; WORK/WEATHER short
+labels + horizontal scroller <1000dp, gear pinned), compact phone
+header, portrait supported with stacked layouts, rotation keeps tab.
+Duet landscape unchanged. On-device confirmation unrecorded.
+WARNING: the v2.8.1 publish sync deleted ~/workspace/fridge-hub-github/
+fridge-hub/.git; source was pushed via GitHub API instead (history
+intact on GitHub). Re-clone the publish copy before the next
+git-based publish; do not rsync --delete over it again.
+
+## v2.9.0 Duet B one-screen profile (Dec 21, 2026)
+Matthew chose Mock B (today rail) + one-screen hard rule. Same app:
+Duet profile auto on large landscape (>=1000dp, wider than tall),
+Settings DISPLAY Auto/Phone/Duet override; phone UI frozen.
+Bottom tabs full labels + gear, small logo, orange accents,
+analog+digital clock. Every Duet tab fixed header/content/bottom
+tabs, no page scroll; lists scroll inside panels only.
+Calendar grid (2 chips/cell +N more, no mini month) + today rail
+(agenda LEAVE BY, tonight dinner tap-to-recipe, tomorrow).
+Keegan rail next shift/LEAVE BY/week hours/ADD SHIFT/week strip.
+Futsal rail countdown/kit checklist (persisted)/SportsYou.
+Dinner+Shopping combined screen from either tab (7 days visible,
+EDIT/NOTES pills, clear week/checked, progress bar).
+Weather+Sports: backyard hero 8 metrics + forecast; Steelers/
+Penguins/Pirates ESPN schedule endpoints (all "pit", verified
+live Dec 21: Steelers 8-5-1 IN SEASON, Penguins 15-18-3 IN
+SEASON, Pirates 82-80 OFFSEASON next Mar 25). Season state
+data-driven: live, or next <=21d, or last <=7d = full card;
+preseason/spring next 22-45d = SPRING TRAINING badge; else
+dimmed offseason strip with return date. Live = gold border +
+big score line. No protocol/Code.gs changes.
+Tests 323/323 (23 new Duet/Sports). Manual pipeline, apksigner OK,
+badging 2.9.0/code21/min26/target34. No emulator: on-device
+one-screen check is Matthew's per tab.
