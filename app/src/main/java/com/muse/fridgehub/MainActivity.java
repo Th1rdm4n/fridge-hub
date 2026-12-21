@@ -17,7 +17,6 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -714,6 +713,7 @@ public class MainActivity extends Activity {
     /** Primary action: filled orange gradient, white text, lift. */
     private Button primaryButton(String label) {
         Button b = baseButton(label);
+        b.setTag("primary");
         b.setTextColor(Color.WHITE);
         b.setBackground(pressable(primaryBg(12), 12,
                 Color.argb(70, 255, 255, 255)));
@@ -724,6 +724,7 @@ public class MainActivity extends Activity {
     /** Secondary action: white, orange border + text. */
     private Button secondaryButton(String label) {
         Button b = baseButton(label);
+        b.setTag("secondary");
         b.setTextColor(Retro.ORANGE_DARK);
         GradientDrawable bg = rounded(Retro.SURFACE, 12);
         bg.setStroke(dp(2), Retro.ORANGE_DARK);
@@ -734,6 +735,7 @@ public class MainActivity extends Activity {
     /** Destructive action: muted-red outline, never a red slab. */
     private Button destructiveButton(String label) {
         Button b = baseButton(label);
+        b.setTag("destructive");
         b.setTextColor(Retro.RED_DEEP);
         GradientDrawable bg = rounded(Retro.SURFACE, 12);
         bg.setStroke(dp(2), Retro.RED_DEEP);
@@ -862,18 +864,29 @@ public class MainActivity extends Activity {
         b.setMinWidth(dp(120));
         b.setMinimumWidth(dp(120));
         b.setPadding(dp(18), dp(6), dp(18), dp(6));
-        // v2.10.2: no elevation lift in dialogs (see styleDialog).
+        // v2.10.4: plain GradientDrawable only in dialogs. The
+        // v2.10.2 RippleDrawable+InsetDrawable stack still rendered
+        // square top corners on the Duet (Matthew Dec 21 photos);
+        // non-dialog primaries with the same pressable() bg render
+        // fine, so the dialog window + ripple/inset/outline stack
+        // is the common factor. Remove every layer that can clip
+        // or reshape the background: no ripple, no inset, no
+        // theme backgroundTint, no foreground, no elevation or
+        // animator, no outline clipping, software raster.
         b.setStateListAnimator(null);
         b.setElevation(0);
+        b.setTranslationZ(0);
+        b.setBackgroundTintList(null);
+        b.setForeground(null);
+        b.setClipToOutline(false);
+        b.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         if (filled) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(pressable(destructive
-                    ? rounded(Retro.RED_DEEP, 12) : primaryBg(12), 12,
-                    Color.argb(70, 255, 255, 255)));
+            b.setBackground(destructive
+                    ? rounded(Retro.RED_DEEP, 16) : primaryBg(16));
         } else {
             b.setTextColor(destructive ? Retro.RED_DEEP : Retro.ORANGE_DARK);
-            b.setBackground(pressable(rounded(Color.TRANSPARENT, 12), 12,
-                    Color.argb(36, 249, 115, 22)));
+            b.setBackground(rounded(Color.TRANSPARENT, 16));
         }
         if (b.getLayoutParams() instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams lp =
@@ -894,17 +907,31 @@ public class MainActivity extends Activity {
             Button b = (Button) v;
             b.setStateListAnimator(null);
             b.setElevation(0);
-            Drawable bg = b.getBackground();
-            if (bg != null && !(bg instanceof InsetDrawable)) {
-                int in = dp(2);
-                b.setBackground(new InsetDrawable(bg, in, in, in, in));
+            b.setTranslationZ(0);
+            b.setBackgroundTintList(null);
+            b.setForeground(null);
+            b.setClipToOutline(false);
+            b.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            // v2.10.4: in-content dialog buttons (+ADD, CLEAR DAY)
+            // get the same plain drawable as the button bar.
+            Object tag = b.getTag();
+            if ("primary".equals(tag)) {
+                b.setBackground(primaryBg(16));
+            } else if ("secondary".equals(tag)) {
+                GradientDrawable bg = rounded(Retro.SURFACE, 16);
+                bg.setStroke(dp(2), Retro.ORANGE_DARK);
+                b.setBackground(bg);
+            } else if ("destructive".equals(tag)) {
+                GradientDrawable bg = rounded(Retro.SURFACE, 16);
+                bg.setStroke(dp(2), Retro.RED_DEEP);
+                b.setBackground(bg);
             }
             ViewGroup.LayoutParams raw = b.getLayoutParams();
             if (raw instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp =
                         (ViewGroup.MarginLayoutParams) raw;
-                if (lp.topMargin < dp(4)) lp.topMargin = dp(4);
-                if (lp.bottomMargin < dp(4)) lp.bottomMargin = dp(4);
+                if (lp.topMargin < dp(6)) lp.topMargin = dp(6);
+                if (lp.bottomMargin < dp(6)) lp.bottomMargin = dp(6);
                 b.setLayoutParams(lp);
             }
         }
