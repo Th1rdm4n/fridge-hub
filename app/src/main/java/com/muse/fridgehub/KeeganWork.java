@@ -102,14 +102,16 @@ public final class KeeganWork {
         return out;
     }
 
-    /** Monday 00:00 local of the week containing ms. */
+    /** Saturday 00:00 local of the pay week containing ms
+     *  (v2.10.3, Matthew Dec 21, 2026: Keegan's work week runs
+     *  Saturday-Friday, that's how he is paid). */
     public static long weekStartMs(long ms) {
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(ms);
         c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0);
         c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
         int dow = c.get(Calendar.DAY_OF_WEEK); // Sun=1..Sat=7
-        int back = (dow + 5) % 7;              // Mon=0
+        int back = dow % 7;                    // Sat=0, Sun=1, .. Fri=6
         c.add(Calendar.DAY_OF_MONTH, -back);
         return c.getTimeInMillis();
     }
@@ -119,7 +121,7 @@ public final class KeeganWork {
         public double hours;
     }
 
-    /** Shifts starting in the Mon-Sun week containing nowMs; hours sum
+    /** Shifts starting in the Sat-Fri pay week containing nowMs; hours sum
      *  timed durations only (all-day / no-end events count as shifts
      *  with 0 hours rather than inventing a length). */
     public static Week thisWeek(List<ICal.Event> matched, long nowMs) {

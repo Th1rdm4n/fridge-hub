@@ -1462,7 +1462,7 @@ public class MainActivity extends Activity {
         LinearLayout headCol = new LinearLayout(this);
         headCol.setOrientation(LinearLayout.VERTICAL);
         headCol.addView(pageTitle("KEEGAN'S WORK — WALMART"));
-        headCol.addView(text("This week: " + week.shifts
+        headCol.addView(text("This pay week (Sat\u2013Fri): " + week.shifts
                 + (week.shifts == 1 ? " shift" : " shifts") + " · "
                 + KeeganWork.fmtHours(week.hours) + " hrs"
                 + "   •   Tap a day to add a shift", 16, Retro.MUTED, false));
@@ -4542,19 +4542,20 @@ public class MainActivity extends Activity {
         }
         main.addView(panelScroll(list),
                 new LinearLayout.LayoutParams(-1, 0, 1f));
-        // Three-week strip (v2.9.1): this week + following two —
-        // Keegan usually knows his schedule two weeks out.
-        // Monday-first labels match weekStartMs (v2.9.0 labelled
-        // SUN..SAT over a Monday start: every date one weekday off).
+        // Three-week strip (v2.9.1): this pay week + following two
+        // — Keegan usually knows his schedule two weeks out.
+        // Saturday-first (v2.10.3: his pay week runs Sat-Fri);
+        // labels match weekStartMs (Saturday) or every date sits
+        // under the wrong weekday (the v2.9.0 bug).
         // Shift days are filled navy with the shift time in-cell.
         main.addView(eyebrow("TAP A DAY TO ADD A SHIFT", Retro.ORANGE_DARK));
         long weekStart = KeeganWork.weekStartMs(System.currentTimeMillis());
         long today = startOfDay(System.currentTimeMillis());
-        String[] weekNames = {"THIS WEEK", "NEXT WEEK", null};
+        String[] weekNames = {"THIS PAY WEEK", "NEXT PAY WEEK", null};
         for (int w = 0; w < 3; w++) {
             long wStart = Duet.stripDayMs(weekStart, w, 0);
             String wLabel = weekNames[w] != null ? weekNames[w]
-                    : "WEEK OF " + new SimpleDateFormat("MMM d", Locale.US)
+                    : "PAY WEEK OF " + new SimpleDateFormat("MMM d", Locale.US)
                             .format(new Date(wStart)).toUpperCase(Locale.US);
             TextView wl = dtext(wLabel, 12, Retro.MUTED, true);
             wl.setLetterSpacing(0.1f);
@@ -4585,7 +4586,7 @@ public class MainActivity extends Activity {
                 cell.setPadding(dp(2), dp(4), dp(2), dp(4));
                 int dowColor = isToday || hasShift ? Color.WHITE
                         : past ? Retro.LINE_GREY : Retro.MUTED;
-                cell.addView(dtext(Duet.dowMonFirst(i), 11, dowColor, true));
+                cell.addView(dtext(Duet.dowSatFirst(i), 11, dowColor, true));
                 cell.addView(dtext(String.valueOf(
                         dc.get(Calendar.DAY_OF_MONTH)), 20,
                         isToday || hasShift ? Color.WHITE
@@ -4666,7 +4667,7 @@ public class MainActivity extends Activity {
         rail.addView(divider());
         KeeganWork.Week week = KeeganWork.thisWeek(all,
                 System.currentTimeMillis());
-        rail.addView(eyebrow("THIS WEEK", Color.rgb(0xFB, 0xBF, 0x24)));
+        rail.addView(eyebrow("THIS PAY WEEK", Color.rgb(0xFB, 0xBF, 0x24)));
         rail.addView(dtext(KeeganWork.fmtHours(week.hours) + " hrs  •  "
                 + week.shifts + (week.shifts == 1 ? " shift" : " shifts"),
                 30, Color.WHITE, true));
@@ -4678,7 +4679,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 showAddShift(startOfDay(System.currentTimeMillis())); } });
         rail.addView(add, new LinearLayout.LayoutParams(-1, dp(72)));
-        TextView hint = dtext("Tap any day in the 3-week strip to add by date.\n"
+        TextView hint = dtext("Tap any day in the Sat\u2013Fri strip to add by date.\n"
                 + "Kelly gets the calendar invite.", 14,
                 Color.rgb(0xCB, 0xD5, 0xE1), false);
         hint.setGravity(Gravity.CENTER);

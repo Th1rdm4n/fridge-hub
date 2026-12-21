@@ -51,17 +51,19 @@ public final class Duet {
     }
     // ---- v2.9.1 Duet fixes (Matthew's Dec 21 photos) ----
 
-    /** Keegan strip is Monday-first (weekStartMs returns Monday).
-     *  v2.9.0 labelled it SUN..SAT, so every date sat under the
-     *  wrong weekday (SUN 21 when Dec 21 2026 is a Monday). */
-    private static final String[] DOW_MON_FIRST =
-            {"MON","TUE","WED","THU","FRI","SAT","SUN"};
-    public static String dowMonFirst(int col) {
-        return DOW_MON_FIRST[((col % 7) + 7) % 7];
+    /** Keegan strip is Saturday-first (pay week Sat-Fri, v2.10.3;
+     *  weekStartMs returns Saturday). Labels must match the start
+     *  day or every date sits under the wrong weekday (the v2.9.0
+     *  SUN..SAT-over-Monday bug). */
+    private static final String[] DOW_SAT_FIRST =
+            {"SAT","SUN","MON","TUE","WED","THU","FRI"};
+    public static String dowSatFirst(int col) {
+        return DOW_SAT_FIRST[((col % 7) + 7) % 7];
     }
 
-    /** Start-of-day for strip cell: week 0=this week, 1/2=following,
-     *  col 0=Mon..6=Sun. Calendar arithmetic (DST-safe). */
+    /** Start-of-day for strip cell: week 0=this pay week,
+     *  1/2=following, col 0=Sat..6=Fri. Calendar arithmetic
+     *  (DST-safe). */
     public static long stripDayMs(long weekStartMs, int week, int col) {
         java.util.Calendar c = java.util.Calendar.getInstance();
         c.setTimeInMillis(weekStartMs);

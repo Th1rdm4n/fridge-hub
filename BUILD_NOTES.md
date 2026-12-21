@@ -6,6 +6,22 @@ Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
 - Package `com.muse.fridgehub`, v2.8.2 (versionCode 20), minSdk 26, targetSdk 34.
+- v2.10.3 Keegan pay week Sat-Fri (Dec 21, 2026, Matthew: "His
+  work calendar goes Saturday to Friday, that's how he is paid"):
+  KeeganWork.weekStartMs now returns Saturday 00:00 (was Monday),
+  so Duet 3-week strip rows are Sat-Fri pay weeks (THIS PAY WEEK /
+  NEXT PAY WEEK / PAY WEEK OF <Sat>), dowSatFirst labels SAT..FRI,
+  rail total THIS PAY WEEK, and thisWeek() hours sum the Sat-Fri
+  pay week. Phone Keegan view shares thisWeek(): header now reads
+  "This pay week (Sat-Fri): N shifts - H hrs"; phone mini-month
+  grid stays a standard Sun-Sat calendar month (not a week strip).
+  Dinner Mon-Sun slots untouched. Next-shift rail unchanged.
+  Desktop tests 384/384 (13 net new: strip Sat Dec 19-Fri Dec 25
+  for Mon Dec 21, today Sat/Fri/Sun boundaries, month/year edges,
+  pay-week total excludes Fri-before + Sat-after) + Code.gs 70/70
+  unchanged, no redeploy. On-device verify: strip row 1 SAT 19 ..
+  FRI 25 with MON 21 today-orange, Tue 22/Wed 23 navy shifts,
+  rail THIS PAY WEEK total includes both shifts.
 - v2.8.2 QR camera fix + IMPORT button wrap (Dec 21, 2026, Matthew
   Pixel screenshot: IMPORT SETUP -> SCAN QR toasted "Couldn't open
   the camera — paste..." and reopened the paste dialog; IMPORT &

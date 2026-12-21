@@ -361,13 +361,13 @@ public class TestFridge {
         long H = 3600000L;
         long mon = KeeganWork.weekStartMs(System.currentTimeMillis());
         Calendar mc = Calendar.getInstance(); mc.setTimeInMillis(mon);
-        check("week start Monday", mc.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY
+        check("pay week start Saturday", mc.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY
                 && mc.get(Calendar.HOUR_OF_DAY) == 0);
         java.util.List<ICal.Event> evs = new java.util.ArrayList<ICal.Event>();
         ICal.Event e1 = new ICal.Event(); e1.title = "Keegan Walmart";
-        e1.startMs = mon + 16 * H; e1.endMs = mon + 22 * H; evs.add(e1);          // Mon 6h
+        e1.startMs = mon + 16 * H; e1.endMs = mon + 22 * H; evs.add(e1);          // Sat 6h
         ICal.Event e2 = new ICal.Event(); e2.title = "Walmart shift";
-        e2.startMs = mon + 2 * 24 * H + 9 * H; e2.endMs = e2.startMs + 8 * H + H / 2; evs.add(e2); // Wed 8.5h
+        e2.startMs = mon + 2 * 24 * H + 9 * H; e2.endMs = e2.startMs + 8 * H + H / 2; evs.add(e2); // Mon 8.5h
         ICal.Event e3 = new ICal.Event(); e3.title = "Keegan all-day thing";
         e3.allDay = true; e3.startMs = mon + 4 * 24 * H; e3.endMs = e3.startMs + 24 * H; evs.add(e3);
         ICal.Event e4 = new ICal.Event(); e4.title = "Keegan Walmart next week";
@@ -376,7 +376,7 @@ public class TestFridge {
         e5.startMs = mon + 30 * H; e5.endMs = e5.startMs + 2 * H; evs.add(e5);
         KeeganWork.Week wk = KeeganWork.thisWeek(
                 KeeganWork.upcoming(evs, kk, mon - H), mon + 3 * 24 * H);
-        // upcoming() from before Monday keeps all matched; week = Mon+Wed+allday
+        // upcoming() from before Saturday keeps all matched; pay week = Sat+Mon+allday
         check("week shifts", wk.shifts == 3);
         check("week hours", wk.hours == 14.5);
         check("fmtHours 14.5", KeeganWork.fmtHours(14.5).equals("14.5"));
@@ -1127,28 +1127,99 @@ public class TestFridge {
                 && Sports.TEAMS[1][4].contains("hockey/nhl/teams/pit")
                 && Sports.TEAMS[2][4].contains("baseball/mlb/teams/pit"));
 
-        // ---- v2.9.1 Duet photo fixes ----
-        // Keegan strip Monday-first: week of Mon Dec 21 2026
+        // ---- v2.9.1 Duet photo fixes / v2.10.3 pay week ----
+        // Keegan strip Saturday-first: Mon Dec 21 2026 sits in the
+        // pay week Sat Dec 19 - Fri Dec 25.
         java.util.Calendar dc21 = java.util.Calendar.getInstance();
         dc21.clear(); dc21.set(2026, 11, 21, 12, 0); // Monday
         long ws21 = KeeganWork.weekStartMs(dc21.getTimeInMillis());
         java.util.Calendar chk = java.util.Calendar.getInstance();
         chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 0));
-        check("strip w0c0 Mon Dec21", chk.get(java.util.Calendar.DAY_OF_MONTH) == 21
-                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.MONDAY
-                && Duet.dowMonFirst(0).equals("MON"));
+        check("strip w0c0 Sat Dec19", chk.get(java.util.Calendar.DAY_OF_MONTH) == 19
+                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SATURDAY
+                && Duet.dowSatFirst(0).equals("SAT"));
         chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 1));
-        check("strip w0c1 Tue Dec22 shift", chk.get(java.util.Calendar.DAY_OF_MONTH) == 22
-                && Duet.dowMonFirst(1).equals("TUE"));
+        check("strip w0c1 Sun Dec20", chk.get(java.util.Calendar.DAY_OF_MONTH) == 20
+                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
+                && Duet.dowSatFirst(1).equals("SUN"));
         chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 2));
-        check("strip w0c2 Wed Dec23 shift", chk.get(java.util.Calendar.DAY_OF_MONTH) == 23
-                && Duet.dowMonFirst(2).equals("WED"));
+        check("strip w0c2 Mon Dec21 today", chk.get(java.util.Calendar.DAY_OF_MONTH) == 21
+                && Duet.dowSatFirst(2).equals("MON"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 3));
+        check("strip w0c3 Tue Dec22 shift", chk.get(java.util.Calendar.DAY_OF_MONTH) == 22
+                && Duet.dowSatFirst(3).equals("TUE"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 4));
+        check("strip w0c4 Wed Dec23 shift", chk.get(java.util.Calendar.DAY_OF_MONTH) == 23
+                && Duet.dowSatFirst(4).equals("WED"));
         chk.setTimeInMillis(Duet.stripDayMs(ws21, 0, 6));
-        check("strip w0c6 Sun Dec27", chk.get(java.util.Calendar.DAY_OF_MONTH) == 27
-                && Duet.dowMonFirst(6).equals("SUN"));
+        check("strip w0c6 Fri Dec25", chk.get(java.util.Calendar.DAY_OF_MONTH) == 25
+                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.FRIDAY
+                && Duet.dowSatFirst(6).equals("FRI"));
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 1, 0));
+        check("strip w1c0 Sat Dec26", chk.get(java.util.Calendar.DAY_OF_MONTH) == 26
+                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SATURDAY);
         chk.setTimeInMillis(Duet.stripDayMs(ws21, 2, 0));
-        check("strip w2c0 Mon Jan4", chk.get(java.util.Calendar.MONTH) == 0
-                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 4);
+        check("strip w2c0 Sat Jan2", chk.get(java.util.Calendar.YEAR) == 2027
+                && chk.get(java.util.Calendar.MONTH) == 0
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 2);
+        chk.setTimeInMillis(Duet.stripDayMs(ws21, 2, 6));
+        check("strip w2c6 Fri Jan8", chk.get(java.util.Calendar.YEAR) == 2027
+                && chk.get(java.util.Calendar.MONTH) == 0
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 8
+                && chk.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.FRIDAY);
+        // Pay-week boundaries: today Saturday / Friday / Sunday,
+        // month + year edges (all noon local, DST-irrelevant).
+        java.util.Calendar bc = java.util.Calendar.getInstance();
+        bc.clear(); bc.set(2026, 11, 19, 12, 0); // Saturday
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk today Sat starts today",
+                chk.get(java.util.Calendar.DAY_OF_MONTH) == 19
+                && chk.get(java.util.Calendar.HOUR_OF_DAY) == 0);
+        bc.clear(); bc.set(2026, 11, 25, 12, 0); // Friday
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk today Fri starts Sat Dec19",
+                chk.get(java.util.Calendar.DAY_OF_MONTH) == 19);
+        bc.clear(); bc.set(2026, 11, 20, 12, 0); // Sunday
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk today Sun starts Sat Dec19",
+                chk.get(java.util.Calendar.DAY_OF_MONTH) == 19);
+        bc.clear(); bc.set(2027, 0, 1, 12, 0); // Friday, year edge
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk Jan1 Fri starts Sat Dec26 2026",
+                chk.get(java.util.Calendar.YEAR) == 2026
+                && chk.get(java.util.Calendar.MONTH) == 11
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 26);
+        bc.clear(); bc.set(2027, 0, 2, 12, 0); // Saturday, year edge
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk Jan2 Sat starts itself",
+                chk.get(java.util.Calendar.YEAR) == 2027
+                && chk.get(java.util.Calendar.MONTH) == 0
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 2);
+        bc.clear(); bc.set(2026, 9, 31, 12, 0); // Saturday, month edge
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk Oct31 Sat starts itself",
+                chk.get(java.util.Calendar.MONTH) == 9
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 31);
+        bc.clear(); bc.set(2026, 10, 1, 12, 0); // Sunday Nov 1
+        chk.setTimeInMillis(KeeganWork.weekStartMs(bc.getTimeInMillis()));
+        check("paywk Nov1 Sun starts Sat Oct31",
+                chk.get(java.util.Calendar.MONTH) == 9
+                && chk.get(java.util.Calendar.DAY_OF_MONTH) == 31);
+        // Pay-week total: Fri Dec 18 + Sat Dec 26 excluded,
+        // Sat Dec 19 + Tue Dec 22 + Fri Dec 25 included (now Dec 21).
+        java.util.List<ICal.Event> pw = new java.util.ArrayList<ICal.Event>();
+        int[] pwDays = {18, 19, 22, 25, 26};
+        for (int d : pwDays) {
+            java.util.Calendar sc = java.util.Calendar.getInstance();
+            sc.clear(); sc.set(2026, 11, d, 16, 30);
+            ICal.Event se = new ICal.Event(); se.title = "Keegan \u2014 Walmart";
+            se.startMs = sc.getTimeInMillis();
+            se.endMs = se.startMs + 11 * 1800000L; // 5.5h
+            pw.add(se);
+        }
+        KeeganWork.Week pww = KeeganWork.thisWeek(pw, dc21.getTimeInMillis());
+        check("paywk total shifts Sat-Fri only", pww.shifts == 3);
+        check("paywk total hours 16.5", pww.hours == 16.5);
         check("clean shop parens", Duet.cleanShopTitle("3 cups flour ((360g))")
                 .equals("3 cups flour (360g)"));
         check("clean shop null", Duet.cleanShopTitle(null).equals(""));
