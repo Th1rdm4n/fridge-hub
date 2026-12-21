@@ -32,6 +32,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.content.res.Configuration;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
@@ -52,7 +54,10 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.8.0 QR setup sharing
+ * (1920x1200 landscape, minSdk 26). v2.8.1 phone layout: narrow
+ * widths get short single-line scrollable tabs, compact header,
+ * stacked columns; orientation unlocked for phone portrait.
+ * v2.8.0 QR setup sharing
  * (SHARE/IMPORT SETUP in Settings, ZXing); v2.7.0 commercial UI polish:
  * one design system (Retro tokens + helpers below) on every surface.
  * Tabs: CALENDAR / KEEGAN'S WORK / FUTSAL / DINNER / SHOPPING /
@@ -75,6 +80,7 @@ public class MainActivity extends Activity {
     private FrameLayout content;
     private TextView clockView, dateView, statusView;
     private Button[] tabButtons = new Button[TAB_NAMES.length];
+    private HorizontalScrollView tabScroll;
     private int tab = TAB_CAL;
     private final Handler handler = new Handler();
 
@@ -160,6 +166,14 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        // Rotation / window resize: rebuild shell so narrow/wide
+        // layout (tabs, header, columns) matches the new width.
+        buildShell();
+        showTab(tab);
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemBars();
@@ -198,65 +212,139 @@ public class MainActivity extends Activity {
         }
     };
 
+    private int widthDp() {
+        android.util.DisplayMetrics dm =
+                getResources().getDisplayMetrics();
+        return (int) (dm.widthPixels / dm.density);
+    }
+    private boolean narrow() { return Responsive.narrow(widthDp()); }
+    private boolean compact() { return Responsive.compact(widthDp()); }
+
     private void buildShell() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Retro.CREAM_PANEL);
 
-        // orange wave accent band (wall-calendar inspiration)
-        root.addView(new WaveView(this), new LinearLayout.LayoutParams(-1, dp(14)));
+        // orange wave accent band (wall-calendar inspiration);
+        // slimmer on phones so content starts higher (v2.8.1:
+        // Matthew — whole UI sat low, tab labels clipped).
+        final boolean narrow = narrow();
+        final boolean compact = compact();
+        root.addView(new WaveView(this),
+                new LinearLayout.LayoutParams(-1, dp(narrow ? 8 : 14)));
 
-        // header: title | clock/date | status
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(20), dp(4), dp(20), dp(0));
-        TextView title = text("FRIDGE HUB", 25, Retro.ORANGE_DARK, true);
-        title.setLetterSpacing(0.08f);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        // Same width as the status block so the clock stays centered.
-        header.addView(title, new LinearLayout.LayoutParams(dp(240), -2));
-        LinearLayout mid = new LinearLayout(this);
-        mid.setOrientation(LinearLayout.VERTICAL);
-        mid.setGravity(Gravity.CENTER);
-        clockView = text("", 32, Retro.CHOC, true);
-        clockView.setGravity(Gravity.CENTER);
-        dateView = text("", 15, Retro.FADED, false);
-        dateView.setGravity(Gravity.CENTER);
-        mid.addView(clockView);
-        mid.addView(dateView);
-        header.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
-        statusView = text("", 15, Retro.FADED, false);
-        statusView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        statusView.setLineSpacing(0, 1.15f);
-        header.addView(statusView, new LinearLayout.LayoutParams(dp(240), -2));
-        root.addView(header);
+        // Header. Wide (Duet): title | clock/date | status, clock
+        // centered by equal 240dp sides. Narrow (phone): one compact
+        // row title+clock, then a single status line — no tall
+        // three-column block pushing content down.
+        if (!narrow) {
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(dp(20), dp(4), dp(20), dp(0));
+            TextView title = text("FRIDGE HUB", 25, Retro.ORANGE_DARK, true);
+            title.setLetterSpacing(0.08f);
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            title.setSingleLine(true);
+            header.addView(title, new LinearLayout.LayoutParams(dp(240), -2));
+            LinearLayout mid = new LinearLayout(this);
+            mid.setOrientation(LinearLayout.VERTICAL);
+            mid.setGravity(Gravity.CENTER);
+            clockView = text("", 32, Retro.CHOC, true);
+            clockView.setGravity(Gravity.CENTER);
+            clockView.setSingleLine(true);
+            dateView = text("", 15, Retro.FADED, false);
+            dateView.setGravity(Gravity.CENTER);
+            dateView.setSingleLine(true);
+            mid.addView(clockView);
+            mid.addView(dateView);
+            header.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+            statusView = text("", 15, Retro.FADED, false);
+            statusView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            statusView.setLineSpacing(0, 1.15f);
+            header.addView(statusView, new LinearLayout.LayoutParams(dp(240), -2));
+            root.addView(header);
+        } else {
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.VERTICAL);
+            header.setPadding(dp(14), dp(2), dp(14), dp(0));
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = text("FRIDGE HUB", compact ? 20 : 22,
+                    Retro.ORANGE_DARK, true);
+            title.setLetterSpacing(0.06f);
+            title.setSingleLine(true);
+            row.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            clockView = text("", compact ? 22 : 24, Retro.CHOC, true);
+            clockView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            clockView.setSingleLine(true);
+            row.addView(clockView);
+            header.addView(row);
+            LinearLayout row2 = new LinearLayout(this);
+            row2.setOrientation(LinearLayout.HORIZONTAL);
+            row2.setGravity(Gravity.CENTER_VERTICAL);
+            dateView = text("", 13, Retro.FADED, false);
+            dateView.setSingleLine(true);
+            dateView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row2.addView(dateView, new LinearLayout.LayoutParams(0, -2, 1f));
+            statusView = text("", 13, Retro.FADED, false);
+            statusView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            statusView.setSingleLine(true);
+            statusView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row2.addView(statusView, new LinearLayout.LayoutParams(0, -2, 1.4f));
+            header.addView(row2);
+            root.addView(header);
+        }
         updateClock();
 
-        // tab bar
+        // Tab bar: single-line labels only (wrapped second lines
+        // clipped at the fixed 56dp height on phones). Narrow uses
+        // short labels in a horizontal scroller; the gear is pinned
+        // outside the scroller so Settings is always reachable.
+        // Wide keeps equal-weight full labels filling the Duet width.
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setGravity(Gravity.CENTER_VERTICAL);
+        tabBar.setPadding(dp(narrow ? 8 : 14), dp(narrow ? 4 : 6),
+                dp(narrow ? 8 : 14), dp(narrow ? 6 : 10));
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setPadding(dp(14), dp(6), dp(14), dp(10));
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
             Button b = new Button(this);
-            b.setText(TAB_NAMES[i]);
-            b.setTextSize(i == TAB_SET ? 22 : 15);
+            b.setText(Responsive.tabLabel(i, narrow));
+            b.setTextSize(i == TAB_SET ? 22 : (narrow ? 14 : 15));
             b.setTypeface(Retro.HEAD);
             b.setAllCaps(false);
             b.setLetterSpacing(0.03f);
-            b.setMinHeight(dp(56));
-            b.setPadding(dp(6), 0, dp(6), 0);
+            b.setSingleLine(true);
+            b.setGravity(Gravity.CENTER);
+            b.setIncludeFontPadding(false);
+            b.setMinHeight(dp(narrow ? 48 : 56));
+            b.setMinimumHeight(dp(narrow ? 48 : 56));
+            b.setPadding(dp(narrow ? 14 : 6), 0, dp(narrow ? 14 : 6), 0);
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { showTab(idx); }
             });
             tabButtons[i] = b;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    i == TAB_SET ? dp(64) : 0, dp(56), i == TAB_SET ? 0 : 1f);
+            if (i == TAB_SET) continue; // pinned after the scroller
+            LinearLayout.LayoutParams lp = narrow
+                    ? new LinearLayout.LayoutParams(-2, dp(48))
+                    : new LinearLayout.LayoutParams(0, dp(56), 1f);
             lp.setMargins(dp(3), 0, dp(3), 0);
             tabs.addView(b, lp);
         }
-        root.addView(tabs);
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.addView(tabs, new HorizontalScrollView.LayoutParams(-2, -2));
+        tabBar.addView(tabScroll, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(
+                dp(narrow ? 52 : 64), dp(narrow ? 48 : 56));
+        gearLp.setMargins(dp(3), 0, dp(3), 0);
+        tabBar.addView(tabButtons[TAB_SET], gearLp);
+        root.addView(tabBar);
 
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -284,6 +372,15 @@ public class MainActivity extends Activity {
             }
             tabButtons[i].setTextColor(sel ? Color.WHITE : Retro.CHOC);
         }
+        if (tabScroll != null && t != TAB_SET) {
+            final Button selBtn = tabButtons[t];
+            tabScroll.post(new Runnable() {
+                public void run() {
+                    int x = Math.max(0, selBtn.getLeft() - dp(12));
+                    tabScroll.smoothScrollTo(x, 0);
+                }
+            });
+        }
         if (t == TAB_SHOP) refreshShopping();
         if (t == TAB_DINNER) pullDinner();
         render();
@@ -295,7 +392,11 @@ public class MainActivity extends Activity {
         sv.setFillViewport(true);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(6), dp(20), dp(64)); // clear of nav bar
+        int pad = Responsive.pagePaddingDp(widthDp());
+        // Bottom padding clears the nav bar without a fixed 64dp
+        // dead zone on phones (content sat low / cut, v2.8.1).
+        page.setPadding(dp(pad), dp(narrow() ? 2 : 6), dp(pad),
+                dp(narrow() ? 28 : 64));
         sv.addView(page, new ScrollView.LayoutParams(-1, -2));
         content.addView(sv);
         try {
@@ -338,7 +439,9 @@ public class MainActivity extends Activity {
             sb.append("Backyard ").append(Math.round(station.tempF)).append("°F\n");
         sb.append(GoogleSheets.connected(this) ? "Google Sheet: connected"
                 : "Google Sheet: not connected");
-        statusView.setText(sb.toString());
+        String st = sb.toString();
+        if (narrow()) st = st.replace("\n", " · ");
+        statusView.setText(st);
     }
 
     private void applyKeepOn() {
@@ -850,11 +953,13 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView monthTitle = text(monthNames[calMonth].toUpperCase(Locale.US), 38,
+        TextView monthTitle = text(monthNames[calMonth].toUpperCase(Locale.US),
+                narrow() ? 28 : 38,
                 Retro.INK, true);
         monthTitle.setLetterSpacing(0.02f);
         head.addView(monthTitle);
-        TextView yearTitle = text("  " + calYear, 38, Retro.ORANGE_DARK, true);
+        TextView yearTitle = text("  " + calYear, narrow() ? 28 : 38,
+                Retro.ORANGE_DARK, true);
         head.addView(yearTitle);
         View spacer = new View(this);
         head.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -888,7 +993,8 @@ public class MainActivity extends Activity {
 
         // Main row: month grid (left) + selected-day panel (right)
         LinearLayout main = new LinearLayout(this);
-        main.setOrientation(LinearLayout.HORIZONTAL);
+        main.setOrientation(narrow() ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
         LinearLayout gridCol = new LinearLayout(this);
         gridCol.setOrientation(LinearLayout.VERTICAL);
 
@@ -896,7 +1002,7 @@ public class MainActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
-            TextView chip = text(dow[i], 16, Color.WHITE, true);
+            TextView chip = text(dow[i], narrow() ? 13 : 16, Color.WHITE, true);
             chip.setGravity(Gravity.CENTER);
             chip.setLetterSpacing(0.08f);
             chip.setBackground(rounded(i == 0 || i == 6 ? Retro.RED : Retro.ORANGE_DARK, 9));
@@ -909,7 +1015,9 @@ public class MainActivity extends Activity {
 
         int heightDp = (int) (getResources().getDisplayMetrics().heightPixels
                 / getResources().getDisplayMetrics().density);
-        int cellH = Math.max(52, Math.min(92, (heightDp - 290) / 6));
+        int cellH = narrow()
+                ? Math.max(52, Math.min(72, (heightDp - 240) / 6))
+                : Math.max(52, Math.min(92, (heightDp - 290) / 6));
         int maxTitles = cellH >= 84 ? 3 : 2;
 
         for (int row = 0; row < 6; row++) {
@@ -927,7 +1035,8 @@ public class MainActivity extends Activity {
 
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setPadding(dp(8), dp(5), dp(8), dp(5));
+                cell.setPadding(dp(narrow() ? 5 : 8), dp(5),
+                        dp(narrow() ? 5 : 8), dp(5));
                 int fill = inMonth ? Color.WHITE : Retro.CREAM;
                 if (isToday) {
                     cell.setBackground(pressable(primaryBg(12), 12,
@@ -990,12 +1099,14 @@ public class MainActivity extends Activity {
             }
             gridCol.addView(week);
         }
-        main.addView(gridCol, new LinearLayout.LayoutParams(0, -2, 2.6f));
+        main.addView(gridCol, narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 2.6f));
 
         // Selected-day panel + next-month mini calendar
         LinearLayout side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
-        side.setPadding(dp(12), 0, 0, 0);
+        side.setPadding(narrow() ? 0 : dp(12), narrow() ? dp(8) : 0, 0, 0);
         LinearLayout dayCard = card();
         String dayTitle = new SimpleDateFormat("EEEE, MMMM d", Locale.US)
                 .format(new Date(selectedDayMs));
@@ -1021,7 +1132,9 @@ public class MainActivity extends Activity {
             public void onClick(View v) { refreshCalendar(true); toast("Refreshing…"); }
         });
         side.addView(refresh);
-        main.addView(side, new LinearLayout.LayoutParams(0, -2, 1f));
+        main.addView(side, narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
         page.addView(main);
     }
 
@@ -1144,7 +1257,8 @@ public class MainActivity extends Activity {
         KeeganWork.Week week = KeeganWork.thisWeek(allMatched, now);
 
         LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setOrientation(narrow() ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout headCol = new LinearLayout(this);
         headCol.setOrientation(LinearLayout.VERTICAL);
@@ -1153,14 +1267,20 @@ public class MainActivity extends Activity {
                 + (week.shifts == 1 ? " shift" : " shifts") + " · "
                 + KeeganWork.fmtHours(week.hours) + " hrs"
                 + "   •   Tap a day to add a shift", 16, Retro.MUTED, false));
-        head.addView(headCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(headCol, narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
         Button addBtn = primaryButton("+ ADD SHIFT");
         addBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 showAddShift(startOfDay(System.currentTimeMillis()));
             }
         });
-        head.addView(addBtn, new LinearLayout.LayoutParams(dp(220), -2));
+        LinearLayout.LayoutParams addLp = narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(dp(220), -2);
+        if (narrow()) addLp.setMargins(0, dp(8), 0, 0);
+        head.addView(addBtn, addLp);
         page.addView(head);
 
         if (shifts.isEmpty()) {
@@ -1207,13 +1327,15 @@ public class MainActivity extends Activity {
 
         // Mini month (tap a day to add) + upcoming list, side by side.
         LinearLayout main = new LinearLayout(this);
-        main.setOrientation(LinearLayout.HORIZONTAL);
-        main.addView(keeganMonthGrid(allMatched),
-                new LinearLayout.LayoutParams(0, -2, 1.05f));
+        main.setOrientation(narrow() ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
+        main.addView(keeganMonthGrid(allMatched), narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1.05f));
 
         LinearLayout upCol = new LinearLayout(this);
         upCol.setOrientation(LinearLayout.VERTICAL);
-        upCol.setPadding(dp(12), 0, 0, 0);
+        upCol.setPadding(narrow() ? 0 : dp(12), narrow() ? dp(10) : 0, 0, 0);
         TextView upHead = text("UPCOMING SHIFTS", 17, Retro.ORANGE_DARK, true);
         upHead.setLetterSpacing(0.06f);
         upCol.addView(upHead);
@@ -1238,7 +1360,7 @@ public class MainActivity extends Activity {
                     Color.argb(36, 249, 115, 22)));
             row.addView(text(dayFmt.format(new Date(e.startMs)), 18,
                     Retro.ORANGE_DARK, true),
-                    new LinearLayout.LayoutParams(dp(124), -2));
+                    new LinearLayout.LayoutParams(dp(narrow() ? 96 : 124), -2));
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(text(e.title, 20, Retro.CHOC, true));
@@ -1259,7 +1381,9 @@ public class MainActivity extends Activity {
         if (shifts.size() > 20)
             upCol.addView(text("+ " + (shifts.size() - 20) + " more shifts",
                     15, Retro.FADED, false));
-        main.addView(upCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        main.addView(upCol, narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
         page.addView(main);
     }
 
@@ -1922,7 +2046,8 @@ public class MainActivity extends Activity {
             row.setPadding(dp(6), dp(6), dp(6), dp(6));
             row.setMinimumHeight(dp(60));
             TextView d = text(dayFmt.format(new Date(e.startMs)), 18, Retro.AVOCADO_DEEP, true);
-            row.addView(d, new LinearLayout.LayoutParams(dp(120), -2));
+            row.addView(d, new LinearLayout.LayoutParams(
+                    dp(narrow() ? 92 : 120), -2));
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(text(e.title, 20, Retro.CHOC, true));
@@ -2360,10 +2485,9 @@ public class MainActivity extends Activity {
         boolean showDemo = dinnerNeverSaved()
                 && !GoogleSheets.connected(this);
         int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7; // Mon=0
-        LinearLayout row1 = new LinearLayout(this);
-        LinearLayout row2 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
+        final int dinnerCols = Responsive.dinnerColumns(widthDp());
+        java.util.List<LinearLayout> dinnerRows =
+                new java.util.ArrayList<LinearLayout>();
         for (int i = 0; i < 7; i++) {
             final int idx = i;
             LinearLayout cell = new LinearLayout(this);
@@ -2379,7 +2503,7 @@ public class MainActivity extends Activity {
                     Color.argb(36, 249, 115, 22)));
             cell.setElevation(dp(2));
             cell.setPadding(dp(14), dp(12), dp(14), dp(12));
-            cell.setMinimumHeight(dp(180));
+            cell.setMinimumHeight(dp(narrow() ? 150 : 180));
             LinearLayout dayRow = new LinearLayout(this);
             dayRow.setOrientation(LinearLayout.HORIZONTAL);
             dayRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -2500,15 +2624,26 @@ public class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
             lp.setMargins(dp(4), dp(4), dp(4), dp(4));
-            (i < 4 ? row1 : row2).addView(cell, lp);
+            int rowIdx = i / dinnerCols;
+            while (dinnerRows.size() <= rowIdx) {
+                LinearLayout r = new LinearLayout(this);
+                r.setOrientation(LinearLayout.HORIZONTAL);
+                dinnerRows.add(r);
+            }
+            dinnerRows.get(rowIdx).addView(cell, lp);
         }
-        // pad row2 so cells match row1 widths
-        View spacer = new View(this);
-        row2.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        page.addView(row1);
-        page.addView(row2);
+        // Pad the last row so cells match the rows above.
+        LinearLayout lastRow = dinnerRows.get(dinnerRows.size() - 1);
+        int inLast = 7 - (dinnerRows.size() - 1) * dinnerCols;
+        for (int k = inLast; k < dinnerCols; k++) {
+            View spacer = new View(this);
+            lastRow.addView(spacer,
+                    new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+        for (LinearLayout r : dinnerRows) page.addView(r);
         LinearLayout actionRow = new LinearLayout(this);
-        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setOrientation(compact() ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams arlp =
                 new LinearLayout.LayoutParams(-1, -2);
         arlp.setMargins(0, dp(10), 0, 0);
@@ -3488,12 +3623,14 @@ public class MainActivity extends Activity {
         }
         Ambient.Station st = station;
         LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setOrientation(compact() ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(text(Math.round(st.tempF) + "°F", 72, Retro.ORANGE_DARK, true));
+        top.addView(text(Math.round(st.tempF) + "°F",
+                narrow() ? 56 : 72, Retro.ORANGE_DARK, true));
         LinearLayout sub = new LinearLayout(this);
         sub.setOrientation(LinearLayout.VERTICAL);
-        sub.setPadding(dp(16), 0, 0, 0);
+        sub.setPadding(compact() ? 0 : dp(16), 0, 0, 0);
         sub.addView(text("Feels like " + Ambient.fmt(st.feelsLike, "°F")
                 + "  •  Dew point " + Ambient.fmt(st.dewPoint, "°F"), 20, Retro.INK, false));
         sub.addView(text("Humidity " + Ambient.fmt(st.humidity, "%")
@@ -3522,11 +3659,14 @@ public class MainActivity extends Activity {
             {"UV INDEX", Ambient.fmt(st.uv, "")},
             {"SOLAR", Ambient.fmt(st.solar, " W/m²")},
         };
-        for (int r = 0; r < 2; r++) {
+        int metricCols = Responsive.metricColumns(widthDp());
+        for (int r = 0; r * metricCols < metrics.length; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int i = 0; i < 3; i++) {
-                View cell = metricCell(metrics[r * 3 + i][0], metrics[r * 3 + i][1]);
+            for (int i = 0; i < metricCols
+                    && r * metricCols + i < metrics.length; i++) {
+                View cell = metricCell(metrics[r * metricCols + i][0],
+                        metrics[r * metricCols + i][1]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
                 lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 row.addView(cell, lp);
@@ -3539,7 +3679,8 @@ public class MainActivity extends Activity {
     private void renderWeather(LinearLayout page) {
         renderBackyard(page);
         LinearLayout cols = new LinearLayout(this);
-        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setOrientation(narrow() ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
 
         LinearLayout wxCol = new LinearLayout(this);
         wxCol.setOrientation(LinearLayout.VERTICAL);
@@ -3596,11 +3737,13 @@ public class MainActivity extends Activity {
             }
         }
         wxCol.addView(wxCard);
-        cols.addView(wxCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        cols.addView(wxCol, narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
 
         LinearLayout spCol = new LinearLayout(this);
         spCol.setOrientation(LinearLayout.VERTICAL);
-        spCol.setPadding(dp(14), 0, 0, 0);
+        spCol.setPadding(narrow() ? 0 : dp(14), narrow() ? dp(10) : 0, 0, 0);
         TextView spHead = text("STEELERS" + (sportsRecord.length() > 0
                 ? "  (" + sportsRecord + ")" : ""), 20, Retro.ORANGE_DARK, true);
         spHead.setLetterSpacing(0.03f);
@@ -3618,7 +3761,9 @@ public class MainActivity extends Activity {
         spCard.addView(text(sportsLast.length() > 0 ? sportsLast : "Unavailable",
                 20, Retro.CREAM, false));
         spCol.addView(spCard);
-        cols.addView(spCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        cols.addView(spCol, narrow()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
         page.addView(cols);
 
         Button refresh = secondaryButton("↻  Refresh station + forecast + sports");
@@ -3942,7 +4087,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.8.0 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.8.1 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, 0);
