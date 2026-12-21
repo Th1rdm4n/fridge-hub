@@ -755,3 +755,30 @@ Manual pipeline, apksigner OK, badging 2.10.1/code24/min26/
 target34. No emulator: on-device check Matthew's (band gone,
 Dec 1/6/8/20 second chips full, no rail scrollbar, ticker
 off/on one-screen per tab).
+
+## v2.10.2 dialog button clipping + selected-day rail (Dec 21, 2026)
+Matthew's photos: filled dialog buttons (Save/+ADD/SAVE SHIFT)
+square top corners, rounded bottoms. Root cause: custom rounded
+background exactly on Material Button bounds with elevation +
+default stateListAnimator, inside dialog containers clipping
+children at their top edge; outlined buttons hid it (white on
+paper). Fix in styleDialog (all dialogs funnel through it: day
+detail, shift add/edit/confirm, dinner edit/notes, clear week,
+shopping, setup import): traverse decor view, every Button gets
+stateListAnimator=null, elevation=0, background inset 2dp inside
+bounds, top/bottom margins >=4dp; non-scroll parents
+clipChildren/clipToPadding=false (ScrollViews keep clipping).
+Dialog positive margins top 4->8.
+Calendar rail redesign: ONLY selected day -- big date, that
+weekday's dinner + notes (full wrap, recipe tap kept), that day's
+events (full titles wrap, time range, LEAVE BY locationLink).
+TONIGHT/TOMORROW/COMING UP and rail clock removed. Default
+today; tap day updates; Prev/Next shift selection with month
+(clamped), TODAY resets month+selection. Agenda internal scroll
+only; one-screen holds.
+Tests 371/371 (TZ=America/New_York; NWS expiry format is TZ-
+sensitive) + Code.gs 70/70 unchanged. Manual pipeline,
+apksigner OK, badging 2.10.2/code25/min26/target34. Dex strings
+confirm SELECTED DAY present, COMING UP gone. No emulator:
+on-device check Matthew's (dialog corners all round, rail
+follows tapped day, dinner/notes match weekday).

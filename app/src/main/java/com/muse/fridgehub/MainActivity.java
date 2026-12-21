@@ -17,6 +17,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -27,6 +28,7 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -825,6 +827,24 @@ public class MainActivity extends Activity {
                     false, negDestructive);
             styleDialogButton(dlg.getButton(AlertDialog.BUTTON_NEUTRAL),
                     false, true);
+            // v2.10.2: Matthew's Dec 21 photos showed filled dialog
+            // buttons (Save / +ADD / SAVE SHIFT) with square top
+            // corners and rounded bottoms. Root cause: the custom
+            // rounded background sat exactly on the view bounds of a
+            // Material Button carrying elevation + the default
+            // stateListAnimator, inside dialog containers that clip
+            // children to their top edge (button panel / content
+            // rows) -- the raised top of the background was clipped
+            // flat. Outlined buttons hid it (white fill on paper).
+            // Fix every button in every dialog the same way: no
+            // elevation/animator lift, background inset inside the
+            // bounds, parents stop clipping, top margin so the
+            // corners have room. Audited dialogs: day detail, shift
+            // add/edit + delete/confirm, dinner edit, dinner notes,
+            // clear week, shopping, setup import, confirmations --
+            // all funnel through styleDialog.
+            if (dlg.getWindow() != null)
+                fixDialogButtonClipping(dlg.getWindow().getDecorView());
         } catch (Exception e) {
             Logg.log("dialog style error: " + e);
         }
@@ -842,12 +862,14 @@ public class MainActivity extends Activity {
         b.setMinWidth(dp(120));
         b.setMinimumWidth(dp(120));
         b.setPadding(dp(18), dp(6), dp(18), dp(6));
+        // v2.10.2: no elevation lift in dialogs (see styleDialog).
+        b.setStateListAnimator(null);
+        b.setElevation(0);
         if (filled) {
             b.setTextColor(Color.WHITE);
             b.setBackground(pressable(destructive
                     ? rounded(Retro.RED_DEEP, 12) : primaryBg(12), 12,
                     Color.argb(70, 255, 255, 255)));
-            b.setElevation(dp(2));
         } else {
             b.setTextColor(destructive ? Retro.RED_DEEP : Retro.ORANGE_DARK);
             b.setBackground(pressable(rounded(Color.TRANSPARENT, 12), 12,
@@ -856,8 +878,45 @@ public class MainActivity extends Activity {
         if (b.getLayoutParams() instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams lp =
                     (LinearLayout.LayoutParams) b.getLayoutParams();
-            lp.setMargins(dp(6), dp(4), dp(6), dp(8));
+            lp.setMargins(dp(6), dp(8), dp(6), dp(8));
             b.setLayoutParams(lp);
+        }
+    }
+
+    /**
+     * v2.10.2: walk a shown dialog and un-clip every button in it
+     * (button bar + in-content primaries like dinner +ADD).
+     * ScrollViews keep their clipping -- content must not paint
+     * over the title/button bar while scrolling.
+     */
+    private void fixDialogButtonClipping(View v) {
+        if (v instanceof Button) {
+            Button b = (Button) v;
+            b.setStateListAnimator(null);
+            b.setElevation(0);
+            Drawable bg = b.getBackground();
+            if (bg != null && !(bg instanceof InsetDrawable)) {
+                int in = dp(2);
+                b.setBackground(new InsetDrawable(bg, in, in, in, in));
+            }
+            ViewGroup.LayoutParams raw = b.getLayoutParams();
+            if (raw instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp =
+                        (ViewGroup.MarginLayoutParams) raw;
+                if (lp.topMargin < dp(4)) lp.topMargin = dp(4);
+                if (lp.bottomMargin < dp(4)) lp.bottomMargin = dp(4);
+                b.setLayoutParams(lp);
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            if (!(g instanceof ScrollView)
+                    && !(g instanceof HorizontalScrollView)) {
+                g.setClipChildren(false);
+                g.setClipToPadding(false);
+            }
+            for (int i = 0; i < g.getChildCount(); i++)
+                fixDialogButtonClipping(g.getChildAt(i));
         }
     }
 
@@ -1063,6 +1122,15 @@ public class MainActivity extends Activity {
     private void shiftCalMonth(int delta) {
         int[] ym = MonthGrid.shiftMonth(calYear, calMonth, delta);
         calYear = ym[0]; calMonth = ym[1];
+        // v2.10.2: selection moves with the month (clamped by
+        // Calendar) so the selected-day rail always shows a day
+        // in the displayed month. TODAY resets both.
+        if (selectedDayMs > 0) {
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(selectedDayMs);
+            c.add(Calendar.MONTH, delta);
+            selectedDayMs = startOfDay(c.getTimeInMillis());
+        }
         render();
     }
 
@@ -4308,85 +4376,43 @@ public class MainActivity extends Activity {
         }
         body.addView(gridCol, new LinearLayout.LayoutParams(0, -1, 2.55f));
 
-        // Today rail
+        // v2.10.2 selected-day rail (Matthew Dec 21): ONLY the
+        // selected day -- its date, its dinner (+notes), its
+        // events. TONIGHT/TOMORROW/COMING UP multi-day sections
+        // removed; they crowded the rail and truncated titles.
+        // Default selection is today; tapping a day re-renders.
         LinearLayout rail = duetPanel(Color.WHITE);
         LinearLayout.LayoutParams railLp =
                 new LinearLayout.LayoutParams(0, -1, 1f);
         railLp.setMargins(dp(12), 0, 0, 0);
-        LinearLayout railTop = new LinearLayout(this);
-        railTop.setOrientation(LinearLayout.HORIZONTAL);
-        railTop.setGravity(Gravity.CENTER_VERTICAL);
-        railTop.addView(new AnalogClockView(this, false),
-                new LinearLayout.LayoutParams(dp(72), dp(72)));
-        LinearLayout railClk = new LinearLayout(this);
-        railClk.setOrientation(LinearLayout.VERTICAL);
-        railClk.setPadding(dp(12), 0, 0, 0);
-        Date nowD = new Date();
-        railClk.addView(dtext(new SimpleDateFormat("h:mm", Locale.US).format(nowD)
-                + " " + new SimpleDateFormat("a", Locale.US).format(nowD),
-                34, Retro.INK, true));
-        railClk.addView(dtext(new SimpleDateFormat("EEEE, MMMM d", Locale.US)
-                .format(nowD), 16, Retro.INK, true));
-        String wxLine = station != null && station.hasData()
-                ? "Backyard " + Math.round(station.tempF) + "°F" : "Backyard —";
-        railClk.addView(dtext(wxLine, 14, Retro.MUTED, false));
-        railTop.addView(railClk, new LinearLayout.LayoutParams(0, -2, 1f));
-        rail.addView(railTop);
-        rail.addView(divider());
-
         long focusDay = selectedDayMs > 0 ? selectedDayMs : today;
         boolean focusToday = focusDay == today;
-        rail.addView(eyebrow(focusToday ? "TODAY"
-                : new SimpleDateFormat("EEEE, MMM d", Locale.US)
-                        .format(new Date(focusDay)).toUpperCase(Locale.US),
+        Calendar focusCal = Calendar.getInstance();
+        focusCal.setTimeInMillis(focusDay);
+        rail.addView(eyebrow(focusToday ? "TODAY" : "SELECTED DAY",
                 Retro.ORANGE_DARK));
-        LinearLayout agenda = new LinearLayout(this);
-        agenda.setOrientation(LinearLayout.VERTICAL);
-        List<ICal.Event> focus = eventsOnDay(focusDay);
-        if (focus.isEmpty()) {
-            agenda.addView(dtext("Nothing scheduled", 19, Retro.INK, true));
-            agenda.addView(dtext("Enjoy the quiet day.", 14, Retro.MUTED, false));
-        } else {
-            for (final ICal.Event e : focus) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.VERTICAL);
-                row.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
-                row.setPadding(dp(12), dp(8), dp(12), dp(8));
-                row.addView(dtext(e.allDay ? "All day"
-                        : new SimpleDateFormat("h:mm a", Locale.US)
-                                .format(new Date(e.startMs)),
-                        14, Retro.ORANGE_DARK, true));
-                TextView t = dtext(e.title, 18, Retro.INK, true);
-                t.setMaxLines(2);
-                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                row.addView(t);
-                if (e.location != null && e.location.trim().length() > 0)
-                    row.addView(locationLink(e, 14, Retro.ORANGE_DARK));
-                LinearLayout.LayoutParams rlp =
-                        new LinearLayout.LayoutParams(-1, -2);
-                rlp.setMargins(0, dp(4), 0, dp(4));
-                agenda.addView(row, rlp);
-            }
-        }
-        rail.addView(panelScroll(agenda),
-                new LinearLayout.LayoutParams(-1, 0, 0.7f));
+        rail.addView(dtext(new SimpleDateFormat("EEEE", Locale.US)
+                .format(new Date(focusDay)), 30, Retro.INK, true));
+        rail.addView(dtext(new SimpleDateFormat("MMMM d, yyyy", Locale.US)
+                .format(new Date(focusDay)), 20, Retro.MUTED, false));
+        rail.addView(divider());
 
-        // Tonight's dinner
-        int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7;
-        List<DinnerLink.Item> dinner = dinnerEntriesLocal(todayIdx);
+        // Selected day's dinner (weekly plan, Mon=0..Sun=6)
+        int focusIdx = (focusCal.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        List<DinnerLink.Item> dinner = dinnerEntriesLocal(focusIdx);
         LinearLayout dinnerBox = new LinearLayout(this);
         dinnerBox.setOrientation(LinearLayout.VERTICAL);
         dinnerBox.setBackground(rounded(Retro.ORANGE_SOFT, 14));
-        dinnerBox.setPadding(dp(14), dp(8), dp(14), dp(8));
-        dinnerBox.addView(eyebrow("TONIGHT'S DINNER", Retro.ORANGE_DARK));
+        dinnerBox.setPadding(dp(16), dp(12), dp(16), dp(12));
+        dinnerBox.addView(eyebrow("DINNER", Retro.ORANGE_DARK));
         if (dinner.isEmpty()) {
-            dinnerBox.addView(dtext("Not planned yet", 19, Retro.INK, true));
+            dinnerBox.addView(dtext("Not planned yet", 22, Retro.INK, true));
         } else {
             for (final DinnerLink.Item item : dinner) {
+                // Full dish names wrap; no ellipsis.
                 TextView t = dtext(DinnerLink.displayText(item)
-                        + (item.hasRecipe() ? "  ›" : ""), 19, Retro.INK, true);
-                t.setMaxLines(2);
-                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        + (item.hasRecipe() ? "  \u203a" : ""),
+                        22, Retro.INK, true);
                 if (item.hasRecipe()) {
                     final String rid = item.recipeId;
                     t.setOnClickListener(new View.OnClickListener() {
@@ -4394,85 +4420,59 @@ public class MainActivity extends Activity {
                 }
                 dinnerBox.addView(t);
             }
-            if (dinner.get(0).hasRecipe())
-                dinnerBox.addView(dtext("Tap to open recipe ›", 13,
-                        Retro.MUTED, false));
+            boolean anyRecipe = false;
+            for (DinnerLink.Item item : dinner)
+                if (item.hasRecipe()) anyRecipe = true;
+            if (anyRecipe)
+                dinnerBox.addView(dtext("Tap a dish to open its recipe \u203a",
+                        14, Retro.MUTED, false));
         }
-        String notes = dinnerNotesLocal(todayIdx);
+        String notes = dinnerNotesLocal(focusIdx);
         if (notes.length() > 0) {
-            TextView n = dtext("📝 " + notes, 14, Retro.INK, false);
+            TextView n = dtext("📝 " + notes, 17, Retro.INK, false);
             n.setTypeface(Typeface.create(Retro.BODY, Typeface.ITALIC));
-            n.setMaxLines(2);
-            n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            n.setPadding(0, dp(6), 0, 0);
             dinnerBox.addView(n);
         }
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
-        dlp.setMargins(0, dp(8), 0, dp(8));
+        dlp.setMargins(0, dp(4), 0, dp(12));
         rail.addView(dinnerBox, dlp);
 
-        rail.addView(eyebrow("TOMORROW", Retro.ORANGE_DARK));
-        LinearLayout tmr = new LinearLayout(this);
-        tmr.setOrientation(LinearLayout.VERTICAL);
-        List<ICal.Event> tomorrow = eventsOnDay(today + 86400000L);
-        if (tomorrow.isEmpty())
-            tmr.addView(dtext("Nothing scheduled", 16, Retro.MUTED, false));
-        int tShown = Math.min(3, tomorrow.size());
-        for (int i = 0; i < tShown; i++) {
-            ICal.Event e = tomorrow.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
-            row.setPadding(dp(12), dp(5), dp(12), dp(5));
-            row.addView(dtext(e.allDay ? "All day"
-                    : new SimpleDateFormat("h:mm a", Locale.US)
-                            .format(new Date(e.startMs)),
-                    13, Retro.MUTED, true));
-            TextView t = dtext(e.title, 16, Retro.INK, true);
-            t.setSingleLine(true);
-            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.addView(t);
-            LinearLayout.LayoutParams rlp =
-                    new LinearLayout.LayoutParams(-1, -2);
-            rlp.setMargins(0, dp(3), 0, dp(3));
-            tmr.addView(row, rlp);
+        rail.addView(eyebrow("EVENTS", Retro.ORANGE_DARK));
+        LinearLayout agenda = new LinearLayout(this);
+        agenda.setOrientation(LinearLayout.VERTICAL);
+        List<ICal.Event> focus = eventsOnDay(focusDay);
+        if (focus.isEmpty()) {
+            agenda.addView(dtext("Nothing scheduled", 22, Retro.INK, true));
+            agenda.addView(dtext("Enjoy the quiet day.", 16,
+                    Retro.MUTED, false));
+        } else {
+            for (final ICal.Event e : focus) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
+                row.setPadding(dp(14), dp(10), dp(14), dp(10));
+                String when = e.allDay ? "All day"
+                        : new SimpleDateFormat("h:mm a", Locale.US)
+                                .format(new Date(e.startMs))
+                        + (e.endMs > e.startMs
+                            ? " \u2013 " + new SimpleDateFormat("h:mm a",
+                                    Locale.US).format(new Date(e.endMs))
+                            : "");
+                row.addView(dtext(when, 16, Retro.ORANGE_DARK, true));
+                // Full title wraps; no maxLines/ellipsis.
+                row.addView(dtext(e.title, 21, Retro.INK, true));
+                if (e.location != null && e.location.trim().length() > 0)
+                    row.addView(locationLink(e, 16, Retro.ORANGE_DARK));
+                LinearLayout.LayoutParams rlp =
+                        new LinearLayout.LayoutParams(-1, -2);
+                rlp.setMargins(0, dp(4), 0, dp(4));
+                agenda.addView(row, rlp);
+            }
         }
-        if (tomorrow.size() > tShown)
-            tmr.addView(dtext("+" + (tomorrow.size() - tShown) + " more",
-                    13, Retro.ORANGE_DARK, true));
-        rail.addView(tmr);
-        // v2.9.1: fill the rail's dead middle with the week ahead
-        // (was a big empty gap under "Nothing scheduled").
-        rail.addView(divider());
-        rail.addView(eyebrow("COMING UP", Retro.ORANGE_DARK));
-        LinearLayout coming = new LinearLayout(this);
-        coming.setOrientation(LinearLayout.VERTICAL);
-        List<ICal.Event> ahead = new ArrayList<ICal.Event>();
-        for (ICal.Event e : events)
-            if (e.startMs >= today + 2 * 86400000L
-                    && e.startMs < today + 9 * 86400000L) ahead.add(e);
-        Collections.sort(ahead, new Comparator<ICal.Event>() {
-            public int compare(ICal.Event a, ICal.Event b) {
-                return Long.compare(a.startMs, b.startMs); } });
-        if (ahead.isEmpty())
-            coming.addView(dtext("Quiet week ahead.", 15, Retro.MUTED, false));
-        int cShown = Math.min(5, ahead.size());
-        for (int i = 0; i < cShown; i++) {
-            ICal.Event e = ahead.get(i);
-            TextView row = dtext(new SimpleDateFormat("EEE MMM d", Locale.US)
-                    .format(new Date(e.startMs))
-                    + (e.allDay ? "  " : "  " + new SimpleDateFormat(
-                            "h:mm a", Locale.US).format(new Date(e.startMs))
-                            + "  ")
-                    + e.title, 14, Retro.INK, false);
-            row.setSingleLine(true);
-            row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.setPadding(0, dp(3), 0, dp(3));
-            coming.addView(row);
-        }
-        if (ahead.size() > cShown)
-            coming.addView(dtext("+" + (ahead.size() - cShown) + " more this week",
-                    13, Retro.ORANGE_DARK, true));
-        rail.addView(panelScroll(coming),
+        // Internal scroll only when the selected day is packed;
+        // the page itself stays one screen.
+        rail.addView(panelScroll(agenda),
                 new LinearLayout.LayoutParams(-1, 0, 1f));
         body.addView(rail, railLp);
         page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
