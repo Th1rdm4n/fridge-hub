@@ -54,7 +54,9 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.10.6: FridgeDialog polish (dim scrim actually flagged on,
+ * (1920x1200 landscape, minSdk 26). v2.10.8: add-shift form
+ * compacted to fit Duet dialog cap unscrolled (dp budget in
+ * showAddShift). v2.10.6: FridgeDialog polish (dim scrim actually flagged on,
 stroked/elevated card, size-to-content capped height; add-shift
 form restructured). v2.10.5: custom FridgeDialog
  * (transparent window, own card, TextView buttons) replaces
@@ -783,6 +785,14 @@ public class MainActivity extends Activity {
         e.setHintTextColor(Retro.MUTED);
         e.setPadding(dp(14), dp(12), dp(14), dp(12));
         e.setMinHeight(dp(56));
+    }
+
+    /** Compact field for height-capped form dialogs (add-shift):
+     *  44dp instead of 56, tighter padding. */
+    private void styleFieldCompact(EditText e) {
+        styleField(e);
+        e.setPadding(dp(12), dp(8), dp(12), dp(8));
+        e.setMinHeight(dp(44));
     }
 
     private void styleCheck(CheckBox c) {
@@ -1905,38 +1915,47 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView t = text(label, 13, Retro.FADED, true);
+        TextView t = text(label, 11, Retro.FADED, true);
         t.setLetterSpacing(0.08f);
         t.setGravity(Gravity.CENTER);
         col.addView(t);
-        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(112)));
+        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(84)));
         return col;
     }
 
     /** Tap-a-day add-shift dialog: title/location, start+end time
-     *  wheels, invite-Kelly toggle, SAVE writes via Apps Script. */
+     *  wheels, invite-Kelly toggle, SAVE writes via Apps Script.
+     *  v2.10.8 dp budget (Duet logical window 1080x675dp at
+     *  Matthew's display setting; dialog cap 92% of 675 = 621dp
+     *  window, minus 40 wrap padding, 36 card padding, ~35 title,
+     *  11 rule, ~76 button row = ~423dp body -- the old ~512dp
+     *  body overflowed by ~89dp, clipping checkbox label + email).
+     *  Compact body now ~380dp: labels 15+21, fields 44+44, wheels
+     *  ~136, summary 23, invite 44, email 48, padding 4; empty
+     *  status GONE. Fits unscrolled with ~43dp slack; ScrollView
+     *  remains for phone/IME/error status. */
     private void showAddShift(final long dayMs) {
         try {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(0, dp(4), 0, dp(4));
+            box.setPadding(0, dp(2), 0, dp(2));
 
             final EditText titleF = new EditText(this);
             titleF.setText(ShiftEntry.DEFAULT_TITLE);
-            titleF.setTextSize(19);
+            titleF.setTextSize(17);
             titleF.setSingleLine(true);
-            styleField(titleF);
+            styleFieldCompact(titleF);
             box.addView(eyebrow("TITLE", Retro.FADED));
             box.addView(titleF,
                     new LinearLayout.LayoutParams(-1, -2));
             final EditText locF = new EditText(this);
             locF.setText(prefs.getString("keegan_default_location",
                     ShiftEntry.DEFAULT_LOCATION));
-            locF.setTextSize(19);
+            locF.setTextSize(17);
             locF.setSingleLine(true);
-            styleField(locF);
+            styleFieldCompact(locF);
             TextView locLab = eyebrow("LOCATION", Retro.FADED);
-            locLab.setPadding(0, dp(10), 0, 0);
+            locLab.setPadding(0, dp(6), 0, 0);
             box.addView(locLab);
             box.addView(locF,
                     new LinearLayout.LayoutParams(-1, -2));
@@ -1956,7 +1975,7 @@ public class MainActivity extends Activity {
             LinearLayout startCol = new LinearLayout(this);
             startCol.setOrientation(LinearLayout.VERTICAL);
             startCol.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
-            startCol.setPadding(dp(10), dp(8), dp(10), dp(8));
+            startCol.setPadding(dp(10), dp(6), dp(10), dp(6));
             TextView sLab = eyebrow("START", Retro.ORANGE_DARK);
             sLab.setGravity(Gravity.CENTER);
             startCol.addView(sLab);
@@ -1972,7 +1991,7 @@ public class MainActivity extends Activity {
             LinearLayout endCol = new LinearLayout(this);
             endCol.setOrientation(LinearLayout.VERTICAL);
             endCol.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
-            endCol.setPadding(dp(10), dp(8), dp(10), dp(8));
+            endCol.setPadding(dp(10), dp(6), dp(10), dp(6));
             TextView eLab = eyebrow("END", Retro.ORANGE_DARK);
             eLab.setGravity(Gravity.CENTER);
             endCol.addView(eLab);
@@ -1985,37 +2004,41 @@ public class MainActivity extends Activity {
             wheels.addView(endCol);
             LinearLayout.LayoutParams wheelsLp =
                     new LinearLayout.LayoutParams(-1, -2);
-            wheelsLp.setMargins(0, dp(14), 0, dp(6));
+            wheelsLp.setMargins(0, dp(8), 0, dp(4));
             box.addView(wheels, wheelsLp);
 
-            final TextView summary = text("", 22, Retro.CHOC, true);
+            final TextView summary = text("", 19, Retro.CHOC, true);
             summary.setGravity(Gravity.CENTER);
             box.addView(summary);
-            final TextView status = text("", 16, Retro.DEEP_RED, false);
+            final TextView status = text("", 15, Retro.DEEP_RED, false);
             status.setGravity(Gravity.CENTER);
+            // Empty status must not eat a line of the height budget.
+            status.setVisibility(View.GONE);
             box.addView(status);
 
             final CheckBox invite = new CheckBox(this);
             invite.setText("Invite Kelly (shows on her phone)");
             styleCheck(invite);
             invite.setChecked(true);
+            invite.setTextSize(16);
+            invite.setMinHeight(dp(40));
             LinearLayout.LayoutParams invLp =
                     new LinearLayout.LayoutParams(-1, -2);
-            invLp.setMargins(0, dp(6), 0, 0);
+            invLp.setMargins(0, dp(4), 0, 0);
             box.addView(invite, invLp);
             final EditText inviteF = new EditText(this);
             inviteF.setText(prefs.getString("shift_invite_email", ""));
             inviteF.setHint("Kelly's email");
-            inviteF.setTextSize(17);
+            inviteF.setTextSize(16);
             inviteF.setSingleLine(true);
             inviteF.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-            styleField(inviteF);
+            styleFieldCompact(inviteF);
             // Email on its own full-width row, explicit wrap height
             // so it can never stretch over the button row again.
             LinearLayout.LayoutParams emailLp =
                     new LinearLayout.LayoutParams(-1, -2);
-            emailLp.setMargins(0, dp(2), 0, dp(4));
+            emailLp.setMargins(0, dp(2), 0, dp(2));
             box.addView(inviteF, emailLp);
 
             final Runnable refreshSummary = new Runnable() {
@@ -2027,6 +2050,8 @@ public class MainActivity extends Activity {
                             eAmPm.getValue() == 1);
                     summary.setText(ShiftEntry.summary(t));
                     status.setText(t.error);
+                    status.setVisibility(t.error.length() > 0
+                            ? View.VISIBLE : View.GONE);
                 }
             };
             NumberPicker.OnValueChangeListener wheelChanged =
@@ -2066,6 +2091,7 @@ public class MainActivity extends Activity {
                                     eHour.getValue(), eMin.getValue() * 15,
                                     eAmPm.getValue() == 1);
                             if (t.error.length() > 0) {
+                                status.setVisibility(View.VISIBLE);
                                 status.setText(t.error);
                                 return;
                             }
@@ -2073,11 +2099,13 @@ public class MainActivity extends Activity {
                                     inviteF.getText().toString().trim();
                             if (invite.isChecked()
                                     && !ShiftEntry.looksLikeEmail(inviteEmail)) {
+                                status.setVisibility(View.VISIBLE);
                                 status.setText("Enter Kelly's email to "
                                         + "invite her, or uncheck the invite.");
                                 return;
                             }
                             if (!GoogleSheets.connected(MainActivity.this)) {
+                                status.setVisibility(View.VISIBLE);
                                 status.setText("Google Sheet/Apps Script "
                                         + "isn't connected — ⚙ Settings → "
                                         + "SHARED GOOGLE SHEET → CONNECT first. "
@@ -2089,6 +2117,7 @@ public class MainActivity extends Activity {
                             save.setEnabled(false);
                             save.setText("SAVING…");
                             status.setText("");
+                            status.setVisibility(View.GONE);
                             saveShift(dlg, save, status,
                                     titleF.getText().toString(),
                                     locF.getText().toString(), t,
@@ -2143,6 +2172,7 @@ public class MainActivity extends Activity {
                 ui(new Runnable() { public void run() {
                     save.setEnabled(true);
                     save.setText("SAVE SHIFT");
+                    status.setVisibility(View.VISIBLE);
                     if (ShiftEntry.isUnknownAction(e.getMessage())) {
                         status.setText("Apps Script needs the new Code.gs "
                                 + "— see the popup.");
