@@ -5,7 +5,27 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.4.1 (versionCode 10), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.4.2 (versionCode 11), minSdk 26, targetSdk 34.
+- v2.4.2 LEAVE BY geocode fix (Dec 20, 2026, Matthew photo: Huston
+  Middle School drive 25h52m / 1,377 mi, leave Mon for Tue practice —
+  Nominatim limit=1 + bounded=0 bias resolved a far same-name school
+  and the wrong route stuck in the 30-day cache). Fixes: bare
+  locations enriched with home locality ("Huston Middle School, New
+  Kensington, PA"; locality derived from home address, fallback New
+  Kensington, PA); query variants enriched/raw × bounded/unbounded,
+  bounded=1 viewbox ±0.75° around home first; limit=5, nearest
+  candidate to home wins; sanity gate >120 mi straight / >150 mi
+  routed = suspect: dialog warns "matched a place X away — probably
+  the wrong ..." + add city/state hint, NO leave-by shown, never
+  cached; matched place short display name shown in dialog; cache
+  keys versioned (geo2_/route2_) so pre-fix wrong entries invalidate
+  on upgrade; Settings DRIVE TIME gains "Clear drive-time cache"
+  (removes all versions). Desktop tests 162/162 (26 new). One live
+  Nominatim smoke: enriched+bounded query returned 0 candidates
+  (school is in Lower Burrell, not New Kensington — city mismatch),
+  so the raw+bounded variant is the expected hit; on-device tap test
+  is the real verification. Expected: Huston MS Lower Burrell area,
+  a few miles, ~10-15 min drive.
 - v2.4.1 Keegan filter fix (Dec 20, 2026, Matthew: "Can't use his
   name as a keyword, it pulls his dentist appts and such"): default
   keywords "Keegan, Walmart" -> "Walmart" only. Stored setting equal

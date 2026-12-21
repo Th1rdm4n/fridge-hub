@@ -1532,7 +1532,7 @@ public class MainActivity extends Activity {
         return "in " + m + " min — time to leave soon!";
     }
 
-    // ---------- drive time / LEAVE BY (v2.2.0) ----------
+    // ---------- drive time / LEAVE BY (v2.2.0, geocode fix v2.4.2) ----------
     // Tap a location -> approx drive from the home address in Settings
     // (Nominatim geocode + OSRM route, both cached in prefs; no live
     // traffic, no directions). Home address lives only in prefs and is
@@ -1612,15 +1612,39 @@ public class MainActivity extends Activity {
         double miles;
         boolean straightLine; // fallback estimate, labeled in UI
         boolean cached;
+        boolean suspect;      // matched place implausibly far: warn, no leave-by
+        double suspectMiles;  // how far the suspect match is
+        String matchedName = ""; // short display name of matched place
     }
 
     private void fillLeaveBy(ICal.Event e, DriveResult r,
                              TextView status, TextView leave) {
+        if (r.suspect) {
+            // Wrong same-name place almost certainly (v2.4.2: Huston
+            // Middle School matched 1,377 mi away). Warn plainly; do
+            // NOT present a leave-by time as fact.
+            status.setTextColor(Retro.DEEP_RED);
+            status.setText("⚠ That matched a place "
+                    + DriveTime.fmtMiles(r.suspectMiles) + " away"
+                    + (r.matchedName.length() > 0
+                            ? " (" + r.matchedName + ")" : "")
+                    + " — probably the wrong \"" + e.location + "\".\n"
+                    + "Add a city/state to the calendar event's location "
+                    + "(e.g. \"" + e.location + ", "
+                    + DriveTime.localityFromHome(
+                            prefs.getString("home_address", "")) + "\") "
+                    + "and tap again.");
+            leave.setTextColor(Retro.DEEP_RED);
+            leave.setText("Check the location");
+            return;
+        }
         StringBuilder sb = new StringBuilder();
         sb.append(r.straightLine ? "≈ " : "").append("Drive: ")
           .append(DriveTime.fmtMinutes(r.minutes));
         String mi = DriveTime.fmtMiles(r.miles);
         if (mi.length() > 0) sb.append("  •  ").append(mi);
+        if (r.matchedName.length() > 0)
+            sb.append("\nMatched: ").append(r.matchedName);
         if (r.straightLine)
             sb.append("\n(routing unavailable — straight-line estimate)");
         int buffer = arriveBufferMin();
@@ -1653,45 +1677,67 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Cache-first drive lookup. Throws with a plain-English message. */
+    /** Cache-first drive lookup. Throws with a plain-English message.
+     *  v2.4.2: versioned cache keys (pre-fix wrong routes orphaned),
+     *  only sane results cached, suspect matches returned flagged. */
     private DriveResult lookupDrive(String home, String dest) throws Exception {
         String homeKey = DriveTime.normalizeKey(home);
         String destKey = DriveTime.normalizeKey(dest);
-        String routePref = "route_" + DriveTime.keyHash(homeKey + ">" + destKey);
+        String routePref = DriveTime.routePrefKey(homeKey, destKey);
         String cached = prefs.getString(routePref, "");
         if (cached.length() > 0) {
             try {
-                String[] p = cached.split("\\|");
+                String[] p = cached.split("\\|", -1);
                 long ts = Long.parseLong(p[2]);
-                if (System.currentTimeMillis() - ts < 30L * 86400000L) {
+                double miles = Double.parseDouble(p[1]);
+                if (System.currentTimeMillis() - ts < 30L * 86400000L
+                        && !DriveTime.isSuspect(Double.NaN, miles)) {
                     DriveResult r = new DriveResult();
                     r.minutes = Integer.parseInt(p[0]);
-                    r.miles = Double.parseDouble(p[1]);
+                    r.miles = miles;
+                    r.matchedName = p.length > 3 ? p[3] : "";
                     r.cached = true;
                     return r;
                 }
+                prefs.edit().remove(routePref).apply(); // stale or suspect
             } catch (Exception ignored) { /* fall through to fresh lookup */ }
         }
-        double[] from = geocode(home, homeKey, "home address");
-        double[] to = geocode(dest, destKey, "event location");
+        DriveTime.Place from = geocodeHome(home, homeKey);
+        DriveTime.Place to = geocodeDest(dest, destKey, home, from);
+        double straight = DriveTime.haversineMiles(
+                from.lat, from.lon, to.lat, to.lon);
         DriveResult r = new DriveResult();
+        r.matchedName = DriveTime.shortDisplayName(to.displayName);
+        if (DriveTime.isSuspect(straight, Double.NaN)) {
+            r.suspect = true;
+            r.suspectMiles = straight;
+            Logg.log("drive suspect match rejected: "
+                    + Math.round(straight) + " mi straight-line");
+            return r; // never cached
+        }
         try {
             Http.Resp resp = Http.get(
-                    DriveTime.osrmUrl(from[0], from[1], to[0], to[1]), null);
+                    DriveTime.osrmUrl(from.lat, from.lon, to.lat, to.lon), null);
             double[] route = resp.code == 200
                     ? DriveTime.parseOsrm(resp.body) : null;
             if (route == null) throw new Exception("OSRM HTTP " + resp.code);
             r.minutes = DriveTime.driveMinutes(route[0]);
             r.miles = DriveTime.metersToMiles(route[1]);
+            if (DriveTime.isSuspect(straight, r.miles)) {
+                r.suspect = true;
+                r.suspectMiles = r.miles;
+                Logg.log("drive suspect route rejected: "
+                        + Math.round(r.miles) + " mi routed");
+                return r; // never cached
+            }
             prefs.edit().putString(routePref, r.minutes + "|" + r.miles
-                    + "|" + System.currentTimeMillis()).apply();
+                    + "|" + System.currentTimeMillis() + "|"
+                    + r.matchedName.replace("|", "/")).apply();
             Logg.log("drive ok: " + r.minutes + " min");
             return r;
         } catch (Exception ex) {
-            // Both points geocoded but routing failed: labeled estimate.
+            // Both points geocoded sanely but routing failed: estimate.
             Logg.log("routing failed, straight-line fallback: " + ex.getMessage());
-            double straight = DriveTime.haversineMiles(
-                    from[0], from[1], to[0], to[1]);
             r.minutes = DriveTime.straightLineMinutes(straight);
             r.miles = straight * 1.3;
             r.straightLine = true;
@@ -1699,37 +1745,106 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Geocode with prefs cache. One Nominatim request per uncached
-     *  place, only on tap; ~1.1s spacing respects the usage policy. */
-    private double[] geocode(String query, String normKey, String what)
+    /** One Nominatim request (1.1s spacing, usage policy). */
+    private List<DriveTime.Place> nominatim(String query, double centerLat,
+                                            double centerLon, boolean bounded)
             throws Exception {
-        String pref = "geo_" + DriveTime.keyHash(normKey);
-        String cached = prefs.getString(pref, "");
-        if (cached.length() > 0) {
-            try {
-                String[] p = cached.split(",");
-                return new double[]{Double.parseDouble(p[0]),
-                        Double.parseDouble(p[1])};
-            } catch (Exception ignored) { /* re-geocode */ }
-        }
-        double biasLat = parsePrefDouble("lat", 40.56);
-        double biasLon = parsePrefDouble("lon", -79.76);
         Thread.sleep(1100); // Nominatim: max ~1 request/second
         Http.Resp resp = Http.get(
-                DriveTime.nominatimUrl(query, biasLat, biasLon), null);
+                DriveTime.nominatimUrl(query, centerLat, centerLon, bounded),
+                null);
         if (resp.code != 200)
-            throw new Exception("Couldn't look up the " + what
-                    + " (HTTP " + resp.code + "). Check Wi-Fi and try again.");
-        double[] pt = DriveTime.parseNominatim(resp.body);
-        if (pt == null)
-            throw new Exception("Couldn't find the " + what + " on the map. "
-                    + ("event location".equals(what)
-                        ? "Adding a city or street address to the calendar "
-                                + "event's location usually fixes it."
-                        : "Try a fuller home address in ⚙ Settings "
-                                + "(street, city, state, ZIP)."));
-        prefs.edit().putString(pref, pt[0] + "," + pt[1]).apply();
-        return pt;
+            throw new Exception("Couldn't look up that place (HTTP "
+                    + resp.code + "). Check Wi-Fi and try again.");
+        return DriveTime.parseNominatimCandidates(resp.body);
+    }
+
+    /** Home geocode: cached (versioned key), bounded around the weather
+     *  lat/lon first, then unbounded; nearest candidate wins. */
+    private DriveTime.Place geocodeHome(String home, String homeKey)
+            throws Exception {
+        String pref = DriveTime.geoPrefKey(homeKey);
+        DriveTime.Place hit = readGeoCache(pref);
+        if (hit != null) return hit;
+        double biasLat = parsePrefDouble("lat", 40.56);
+        double biasLon = parsePrefDouble("lon", -79.76);
+        DriveTime.Place best = DriveTime.nearestPlace(
+                nominatim(home, biasLat, biasLon, true), biasLat, biasLon);
+        if (best == null)
+            best = DriveTime.nearestPlace(
+                    nominatim(home, biasLat, biasLon, false), biasLat, biasLon);
+        if (best == null)
+            throw new Exception("Couldn't find the home address on the map. "
+                    + "Try a fuller home address in ⚙ Settings "
+                    + "(street, city, state, ZIP).");
+        writeGeoCache(pref, best);
+        return best;
+    }
+
+    /** Destination geocode (v2.4.2): enriched/raw query variants,
+     *  bounded around home first; nearest candidate; only sane
+     *  (<=120 mi straight) results cached. A far-only match is returned
+     *  so the caller can warn instead of showing a bogus leave-by. */
+    private DriveTime.Place geocodeDest(String dest, String destKey,
+                                        String home, DriveTime.Place from)
+            throws Exception {
+        String pref = DriveTime.geoPrefKey(destKey);
+        DriveTime.Place hit = readGeoCache(pref);
+        if (hit != null && !DriveTime.isSuspect(DriveTime.haversineMiles(
+                from.lat, from.lon, hit.lat, hit.lon), Double.NaN))
+            return hit;
+        if (hit != null) prefs.edit().remove(pref).apply(); // suspect cache
+        DriveTime.Place farthest = null;
+        double farMiles = -1;
+        for (String[] variant : DriveTime.queryVariants(dest, home)) {
+            boolean bounded = "1".equals(variant[1]);
+            List<DriveTime.Place> cands = nominatim(
+                    variant[0], from.lat, from.lon, bounded);
+            DriveTime.Place near = DriveTime.nearestPlace(
+                    cands, from.lat, from.lon);
+            if (near == null) continue;
+            double mi = DriveTime.haversineMiles(
+                    from.lat, from.lon, near.lat, near.lon);
+            if (!DriveTime.isSuspect(mi, Double.NaN)) {
+                writeGeoCache(pref, near);
+                return near;
+            }
+            if (mi > farMiles) { farMiles = mi; farthest = near; }
+        }
+        if (farthest != null) return farthest; // caller flags suspect
+        throw new Exception("Couldn't find the event location on the map. "
+                + "Adding a city or street address to the calendar "
+                + "event's location usually fixes it.");
+    }
+
+    private DriveTime.Place readGeoCache(String pref) {
+        String cached = prefs.getString(pref, "");
+        if (cached.length() == 0) return null;
+        try {
+            int bar = cached.indexOf('|');
+            String coords = bar >= 0 ? cached.substring(0, bar) : cached;
+            String name = bar >= 0 ? cached.substring(bar + 1) : "";
+            String[] p = coords.split(",");
+            return new DriveTime.Place(Double.parseDouble(p[0]),
+                    Double.parseDouble(p[1]), name);
+        } catch (Exception ignored) {
+            return null; // re-geocode
+        }
+    }
+
+    private void writeGeoCache(String pref, DriveTime.Place place) {
+        prefs.edit().putString(pref, place.lat + "," + place.lon + "|"
+                + place.displayName.replace("|", "/")).apply();
+    }
+
+    /** Settings button: drop every cached geocode/route, any version. */
+    private int clearDriveCache() {
+        SharedPreferences.Editor ed = prefs.edit();
+        int n = 0;
+        for (String key : prefs.getAll().keySet())
+            if (DriveTime.isDriveCacheKey(key)) { ed.remove(key); n++; }
+        ed.apply();
+        return n;
     }
 
     private double parsePrefDouble(String key, double fallback) {
@@ -2511,6 +2626,25 @@ public class MainActivity extends Activity {
                 : "Status: no home address yet — LEAVE BY needs one", 17,
                 prefs.getString("home_address", "").trim().length() > 0
                         ? Retro.TEAL_DEEP : Retro.FADED, true));
+        Button clearDrive = bigButton("Clear drive-time cache", Retro.TEAL_DEEP);
+        clearDrive.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    int n = clearDriveCache();
+                    Logg.log("drive cache cleared: " + n + " entries");
+                    toast("Drive-time cache cleared (" + n
+                            + " entries) — next tap re-looks-up");
+                } catch (Exception ex) {
+                    Logg.log("clear drive cache failed: " + ex);
+                    toast("Clear failed: " + ex.getMessage());
+                }
+            }
+        });
+        drv.addView(clearDrive);
+        drv.addView(text("Use if a drive time ever looks wrong (e.g. matched "
+                + "a same-name place far away). Cached lookups are also "
+                + "versioned, so app updates drop stale ones automatically.",
+                14, Retro.FADED, false));
         page.addView(drv);
 
         LinearLayout amb = card();
@@ -2660,7 +2794,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.4.1 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.4.2 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 

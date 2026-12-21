@@ -114,13 +114,16 @@ public class TestFridge {
             + "\"osm_type\":\"way\",\"lat\":\"40.5731\",\"lon\":\"-79.7645\","
             + "\"class\":\"amenity\",\"type\":\"school\","
             + "\"display_name\":\"Example Middle School, PA\"}]";
-        double[] pt = DriveTime.parseNominatim(nom);
-        check("nom parse", pt != null && pt[0] == 40.5731 && pt[1] == -79.7645);
-        check("nom empty", DriveTime.parseNominatim("[]") == null);
-        check("nom junk", DriveTime.parseNominatim("not json") == null
-                && DriveTime.parseNominatim(null) == null);
-        check("nom bare numbers", DriveTime.parseNominatim(
-                "[{\"lat\":40.5,\"lon\":-79.7}]") != null);
+        java.util.List<DriveTime.Place> pts =
+                DriveTime.parseNominatimCandidates(nom);
+        check("nom parse", pts.size() == 1 && pts.get(0).lat == 40.5731
+                && pts.get(0).lon == -79.7645
+                && pts.get(0).displayName.contains("Example Middle School"));
+        check("nom empty", DriveTime.parseNominatimCandidates("[]").isEmpty());
+        check("nom junk", DriveTime.parseNominatimCandidates("not json").isEmpty()
+                && DriveTime.parseNominatimCandidates(null).isEmpty());
+        check("nom bare numbers", DriveTime.parseNominatimCandidates(
+                "[{\"lat\":40.5,\"lon\":-79.7}]").size() == 1);
         // OSRM parser: routes[0] duration/distance, waypoints after
         String osrm = "{\"code\":\"Ok\",\"routes\":[{\"legs\":[{\"steps\":[],"
             + "\"summary\":\"Main St\",\"weight\":1500.5,\"duration\":1499.2,"
@@ -139,10 +142,115 @@ public class TestFridge {
         String ou = DriveTime.osrmUrl(40.56, -79.76, 40.57, -79.70);
         check("osrm url order", ou.contains("-79.760000,40.560000;-79.700000,40.570000")
                 && ou.contains("overview=false"));
-        String nu = DriveTime.nominatimUrl("Huston Middle School", 40.56, -79.76);
-        check("nom url", nu.contains("q=Huston+Middle+School")
-                && nu.contains("viewbox=") && nu.contains("bounded=0")
-                && nu.contains("limit=1"));
+        String nu = DriveTime.nominatimUrl(
+                "Huston Middle School, New Kensington, PA", 40.56, -79.76, true);
+        check("nom url bounded", nu.contains("q=Huston+Middle+School")
+                && nu.contains("viewbox=-80.5100,41.3100,-79.0100,39.8100")
+                && nu.contains("bounded=1") && nu.contains("limit=5"));
+        String nu2 = DriveTime.nominatimUrl("Huston Middle School",
+                40.56, -79.76, false);
+        check("nom url unbounded", nu2.contains("bounded=0")
+                && nu2.contains("limit=5"));
+
+        // ---- LEAVE BY geocode fix (v2.4.2): 1,377 mi wrong match ----
+        String homeAddr = "123 Main St, New Kensington, PA 15068";
+        check("v242 locality from home",
+                DriveTime.localityFromHome(homeAddr).equals("New Kensington, PA"));
+        check("v242 locality city-state home",
+                DriveTime.localityFromHome("Lower Burrell, PA")
+                        .equals("Lower Burrell, PA"));
+        check("v242 locality fallback",
+                DriveTime.localityFromHome("").equals("New Kensington, PA")
+                && DriveTime.localityFromHome(null).equals("New Kensington, PA")
+                && DriveTime.localityFromHome("123 Main St")
+                        .equals("New Kensington, PA"));
+        check("v242 enrich bare school",
+                DriveTime.enrichQuery("Huston Middle School", homeAddr)
+                        .equals("Huston Middle School, New Kensington, PA"));
+        check("v242 enrich court comma",
+                DriveTime.enrichQuery("All American FH, Court 1", homeAddr)
+                        .equals("All American FH, Court 1, New Kensington, PA"));
+        check("v242 no enrich with state",
+                DriveTime.enrichQuery("Huston Middle School, Lower Burrell, PA",
+                        homeAddr)
+                        .equals("Huston Middle School, Lower Burrell, PA"));
+        check("v242 no enrich with zip",
+                DriveTime.enrichQuery("Walmart, 15068", homeAddr)
+                        .equals("Walmart, 15068"));
+        check("v242 hasLocality", !DriveTime.hasLocality("Huston Middle School")
+                && !DriveTime.hasLocality("All American FH, Court 1")
+                && DriveTime.hasLocality("Pittsburgh, Pennsylvania")
+                && DriveTime.hasLocality("School, Lower Burrell, PA"));
+        java.util.List<String[]> vars =
+                DriveTime.queryVariants("Huston Middle School", homeAddr);
+        check("v242 variants order", vars.size() == 4
+                && vars.get(0)[0].endsWith("New Kensington, PA")
+                && vars.get(0)[1].equals("1")
+                && vars.get(1)[0].equals("Huston Middle School")
+                && vars.get(1)[1].equals("1")
+                && vars.get(2)[1].equals("0") && vars.get(3)[1].equals("0"));
+        check("v242 variants dedupe localized",
+                DriveTime.queryVariants("Huston Middle School, PA", homeAddr)
+                        .size() == 2);
+        // nearest candidate: far same-name school first, local second
+        String multi = "[{\"lat\":\"29.76\",\"lon\":\"-95.37\","
+            + "\"display_name\":\"Huston Middle School, Houston, Texas, United States\"},"
+            + "{\"lat\":\"40.58\",\"lon\":\"-79.72\","
+            + "\"display_name\":\"Huston Middle School, Lower Burrell, "
+            + "Westmoreland County, Pennsylvania, 15068, United States\"}]";
+        java.util.List<DriveTime.Place> cands =
+                DriveTime.parseNominatimCandidates(multi);
+        check("v242 multi parse", cands.size() == 2
+                && cands.get(1).displayName.contains("Lower Burrell"));
+        DriveTime.Place near = DriveTime.nearestPlace(cands, 40.56, -79.76);
+        check("v242 nearest picks local", near != null && near.lat == 40.58);
+        check("v242 nearest empty",
+                DriveTime.nearestPlace(new java.util.ArrayList<DriveTime.Place>(),
+                        40.56, -79.76) == null);
+        // sanity gate: the reported 1,377 mi route / far straight-line
+        check("v242 suspect route 1377",
+                DriveTime.isSuspect(1200, 1377));
+        check("v242 suspect straight only",
+                DriveTime.isSuspect(121, Double.NaN));
+        check("v242 suspect route only",
+                DriveTime.isSuspect(100, 151));
+        check("v242 sane local", !DriveTime.isSuspect(4.2, 5.1)
+                && !DriveTime.isSuspect(120, 150));
+        check("v242 far candidate gated", DriveTime.isSuspect(
+                DriveTime.haversineMiles(40.56, -79.76, 29.76, -95.37),
+                Double.NaN));
+        check("v242 local candidate sane", !DriveTime.isSuspect(
+                DriveTime.haversineMiles(40.56, -79.76, 40.58, -79.72),
+                Double.NaN));
+        // short display name shows city/state, skips street/county/zip
+        check("v242 short name", DriveTime.shortDisplayName(
+                "Huston Middle School, 890 Hillcrest Drive, Lower Burrell, "
+                + "Westmoreland County, Pennsylvania, 15068, United States")
+                .equals("Huston Middle School, Lower Burrell, Pennsylvania"));
+        check("v242 short name far visible", DriveTime.shortDisplayName(
+                "Huston Middle School, Houston, Harris County, Texas, "
+                + "United States").contains("Texas"));
+        check("v242 short name empty",
+                DriveTime.shortDisplayName("").equals("")
+                && DriveTime.shortDisplayName(null).equals(""));
+        // cache versioning: new keys differ from pre-fix keys, clear
+        // button predicate catches both generations, nothing else
+        check("v242 cache keys versioned",
+                DriveTime.geoPrefKey("huston middle school")
+                        .startsWith("geo" + DriveTime.CACHE_VERSION + "_")
+                && DriveTime.routePrefKey("home", "huston middle school")
+                        .startsWith("route" + DriveTime.CACHE_VERSION + "_")
+                && !DriveTime.geoPrefKey("x").equals(
+                        "geo_" + DriveTime.keyHash("x")));
+        check("v242 clear predicate", DriveTime.isDriveCacheKey("geo_abc")
+                && DriveTime.isDriveCacheKey("route_abc")
+                && DriveTime.isDriveCacheKey(DriveTime.geoPrefKey("x"))
+                && DriveTime.isDriveCacheKey(DriveTime.routePrefKey("a", "b"))
+                && !DriveTime.isDriveCacheKey("home_address")
+                && !DriveTime.isDriveCacheKey("geography")
+                && !DriveTime.isDriveCacheKey(null));
+        check("v242 fmt miles thousands",
+                DriveTime.fmtMiles(1377).equals("1,377 mi"));
 
         // ---- Keegan's Work filter/hours (v2.3.0) ----
         java.util.List<String> kk = KeeganWork.parseKeywords("Keegan, Walmart");
