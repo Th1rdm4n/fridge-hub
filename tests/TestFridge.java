@@ -571,6 +571,38 @@ public class TestFridge {
         check("tombstone accumulates",
                 ShiftEntry.liveTombstones(tomb2, nowMs).size() == 2);
 
+        // ---- v2.4.4 default shift location full address ----
+        check("default location full address",
+                ShiftEntry.DEFAULT_LOCATION.contains("2010 Village Center Dr")
+                && ShiftEntry.DEFAULT_LOCATION.contains("Tarentum, PA 15084"));
+        check("migrate old default",
+                ShiftEntry.DEFAULT_LOCATION.equals(
+                        ShiftEntry.migrateDefaultLocation("Walmart Pittsburgh Mills")));
+        check("migrate old default case/spacing",
+                ShiftEntry.DEFAULT_LOCATION.equals(
+                        ShiftEntry.migrateDefaultLocation("  walmart   pittsburgh mills ")));
+        check("migrate unset null", ShiftEntry.migrateDefaultLocation(null) == null);
+        check("migrate custom preserved",
+                ShiftEntry.migrateDefaultLocation("Walmart Greensburg") == null
+                && ShiftEntry.migrateDefaultLocation(ShiftEntry.DEFAULT_LOCATION) == null
+                && ShiftEntry.migrateDefaultLocation("") == null);
+        ShiftEntry.Pending mig1 = new ShiftEntry.Pending();
+        mig1.location = "Walmart Pittsburgh Mills";
+        ShiftEntry.Pending mig2 = new ShiftEntry.Pending();
+        mig2.location = "Somewhere else";
+        java.util.List<ShiftEntry.Pending> migList =
+                new java.util.ArrayList<ShiftEntry.Pending>();
+        migList.add(mig1); migList.add(mig2);
+        check("migrate pending locations",
+                ShiftEntry.migratePendingLocations(migList) == 1
+                && mig1.location.equals(ShiftEntry.DEFAULT_LOCATION)
+                && mig2.location.equals("Somewhere else")
+                && ShiftEntry.migratePendingLocations(migList) == 0
+                && ShiftEntry.migratePendingLocations(null) == 0);
+        check("default location street variant",
+                DriveTime.streetAddressOnly(ShiftEntry.DEFAULT_LOCATION)
+                        .equals("2010 Village Center Dr, Tarentum, PA 15084"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

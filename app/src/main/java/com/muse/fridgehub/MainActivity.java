@@ -93,6 +93,16 @@ public class MainActivity extends Activity {
         keeganYear = calYear;
         keeganMonth = calMonth;
         loadPending();
+        // v2.4.4: bare "Walmart Pittsburgh Mills" default location
+        // wouldn't geocode for LEAVE BY — migrate stored default +
+        // pending shifts to the full street address (custom values
+        // preserved).
+        String migratedLoc = ShiftEntry.migrateDefaultLocation(
+                prefs.getString("keegan_default_location", null));
+        if (migratedLoc != null)
+            prefs.edit().putString("keegan_default_location", migratedLoc).apply();
+        if (ShiftEntry.migratePendingLocations(pendingShifts) > 0)
+            savePending();
         // v2.4.1: old keyword default "Keegan, Walmart" pulled in
         // dentist appts etc. — migrate stored value once (custom
         // edits beyond the old default are preserved).
@@ -464,7 +474,7 @@ public class MainActivity extends Activity {
         out.add(demo("Demo: Family dinner at home", "", today + 18 * 3600000L, 60, 0));
         out.add(demo("Demo: Dragons Futsal game vs Landsharks U12",
                 "All American FH, Court 1", today + 86400000L + 12 * 3600000L, 60, 1));
-        out.add(demo("Demo: Keegan work shift", "Walmart Pittsburgh Mills",
+        out.add(demo("Demo: Keegan work shift", ShiftEntry.DEFAULT_LOCATION,
                 today + 86400000L + 16 * 3600000L, 240, 2));
         out.add(demo("Demo: Trash night", "", today + 2 * 86400000L + 20 * 3600000L, 30, 0));
         Collections.sort(out, new Comparator<ICal.Event>() {
@@ -2795,7 +2805,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.4.3 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.4.4 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 

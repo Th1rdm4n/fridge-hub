@@ -5,7 +5,19 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.4.3 (versionCode 12), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.4.4 (versionCode 13), minSdk 26, targetSdk 34.
+- v2.4.4 shift default location full address (Dec 20, 2026, Matthew
+  photo: first saved shift OK but LEAVE BY couldn't find bare
+  "Walmart Pittsburgh Mills" -- suite fix v2.4.3 doesn't cover a bare
+  mall name). Default location now "Walmart Pittsburgh Mills, 2010
+  Village Center Dr, Tarentum, PA 15084" (Walmart Supercenter #3838,
+  verified walmart.com/store/3838-tarentum-pa). Stored default equal
+  to old bare name auto-migrates on first launch (custom preserved);
+  pending local shifts with old location migrated too so their
+  LEAVE BY works pre-iCal-catch-up. The already-saved Google
+  Calendar event keeps old location text until edited there; future
+  shifts get full address. Desktop tests 182/182 (7 new). On-device
+  tap test pending.
 - v2.4.3 LEAVE BY simplification (Dec 20, 2026, Matthew photos: PPG
   Paints Arena correct 41 min/25 mi, Huston MS correct 4 min/1.3 mi,
   but Lochlan orthodontist "Pediatric Dentistry of Pittsburgh, 1600

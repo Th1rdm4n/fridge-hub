@@ -32,7 +32,38 @@ import java.util.regex.Pattern;
  */
 public final class ShiftEntry {
     public static final String DEFAULT_TITLE = "Keegan — Walmart";
-    public static final String DEFAULT_LOCATION = "Walmart Pittsburgh Mills";
+    /** Pre-v2.4.4 default: bare mall name Nominatim couldn't find. */
+    public static final String OLD_DEFAULT_LOCATION = "Walmart Pittsburgh Mills";
+    /** Full street address so LEAVE BY geocodes it (Walmart
+     *  Supercenter #3838, Tarentum — walmart.com/store/3838). */
+    public static final String DEFAULT_LOCATION =
+            "Walmart Pittsburgh Mills, 2010 Village Center Dr, "
+            + "Tarentum, PA 15084";
+
+    /** v2.4.4 migration: stored default equal to the old bare mall
+     *  name (any case/spacing) -> new full-address default. Returns
+     *  null when nothing to migrate (unset, already new, or a custom
+     *  location Matthew typed — preserved untouched). */
+    public static String migrateDefaultLocation(String stored) {
+        if (stored == null) return null;
+        return normTitle(stored).equals(normTitle(OLD_DEFAULT_LOCATION))
+                ? DEFAULT_LOCATION : null;
+    }
+
+    /** v2.4.4: pending local shifts saved with the old bare location
+     *  get the full address so their LEAVE BY works before the iCal
+     *  feed catches up. Exact old-default match only; returns how
+     *  many entries changed. The Google Calendar event itself keeps
+     *  the old location text until edited there. */
+    public static int migratePendingLocations(List<Pending> pending) {
+        int n = 0;
+        if (pending != null) for (Pending p : pending)
+            if (normTitle(p.location).equals(normTitle(OLD_DEFAULT_LOCATION))) {
+                p.location = DEFAULT_LOCATION;
+                n++;
+            }
+        return n;
+    }
     public static final String DESCRIPTION = "Added from Fridge Hub";
     /** Longest believable shift; wheel combos beyond this are mistakes. */
     public static final long MAX_SHIFT_MS = 18L * 3600000L;
