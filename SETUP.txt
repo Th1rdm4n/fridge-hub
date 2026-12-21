@@ -2,7 +2,7 @@ FRIDGE HUB v1.1 - SHOPPING + DINNER SYNC SETUP
 ==============================================
 One-time, about 5 minutes, on a computer. No Google Cloud project,
 no sign-in on the tablet, nothing expires or needs reconnecting.
-Your household never does any of this - they just edit the Sheet.
+Kelly never does any of this - she just edits the Sheet.
 
 You need two files from Muse: Fridge-Hub.apk (install on the Fire HD 8)
 and Code.gs (its contents get pasted in step 2 below).
@@ -10,8 +10,8 @@ and Code.gs (its contents get pasted in step 2 below).
 STEP 1 - CREATE THE SHEET
   - Go to sheets.google.com and create a blank spreadsheet
     (any name, e.g. "Fridge Hub").
-  - Click Share (top right) and add your household as Editor.
-    That is the whole point: you, your household, and the fridge all edit
+  - Click Share (top right) and add Kelly as Editor.
+    That is the whole point: you, Kelly, and the fridge all edit
     the same shopping list and dinner menu.
 
 STEP 2 - ADD THE SCRIPT
@@ -48,7 +48,7 @@ STEP 4 - CONNECT THE TABLET
   - It tests the connection right away and tells you plainly:
     "Connected" with the shopping item count, or what went wrong.
   - The Shopping and Dinner tabs in the sheet are created
-    automatically on first connect. Anyone with access can type items straight
+    automatically on first connect. Kelly can type items straight
     into the Shopping tab from her phone; TRUE (or x, or a ticked
     checkbox) in column B means done.
 
@@ -70,3 +70,36 @@ LATER, IF YOU EDIT THE SCRIPT
 
 Calendar setup is separate - secret iCal URLs go in the same
 Settings tab; see BUILD_NOTES.md.
+
+UPDATE v2.4.0 - KEEGAN SHIFT ENTRY (one-time redeploy)
+======================================================
+Fridge Hub v2.4.0 lets you tap a day on Keegan's Work, spin the
+start/end time wheels, and put the shift on your Google Calendar
+(Kelly gets invited, so it shows on her phone). The calendar feeds
+the tablet reads are read-only, so the write rides this same Apps
+Script - but the script needs the new Code.gs first:
+
+  1. Open the shared Sheet > Extensions > Apps Script.
+  2. Select all the old code and delete it. Paste the ENTIRE new
+     Code.gs. IMPORTANT: set the TOKEN line at the top back to the
+     SAME secret word you already use, or shopping/dinner disconnect.
+  3. Save, then Deploy > Manage deployments > pencil (edit) >
+     Version: New version > Deploy. (Same /exec URL - nothing to
+     re-paste on the tablet. A brand-new deployment would change
+     the URL; don't do that.)
+  4. Google will ask to authorize again, now including Calendar
+     access (that is what lets the script create the shift event).
+     Pick your account > Advanced > "Go to ... (unsafe)" > Allow.
+  5. On the tablet: gear Settings > Calendars > "Shift invite
+     email" - type Kelly's email once > SAVE SETTINGS. (It is only
+     stored on the tablet.) Optionally set which calendar shifts
+     go on (blank = your primary) and the default location.
+  6. Keegan's Work tab > tap a day > wheels > SAVE SHIFT.
+
+Notes: the shift shows on the fridge immediately; Google's calendar
+feed back to the tablet can lag minutes to hours, and the app hides
+the duplicate when the feed catches up. Deleting a shift (tap it >
+DELETE SHIFT) removes it from your calendar and Kelly's, though
+Google may not send her a cancellation email. If you skip this
+redeploy, shopping/dinner keep working and saving a shift just
+shows a reminder to do these steps.

@@ -7,7 +7,8 @@
  * tablet talks to the deployment's /exec URL.
  *
  * The token below is the ONLY gate: anyone who has both the /exec URL and
- * this token can read/change the shopping list and dinner menu. Pick a
+ * this token can read/change the shopping list and dinner menu AND add or
+ * delete "Keegan — Walmart" shift events on your calendar (v2.4.0). Pick a
  * secret word (not a password you use elsewhere), set it here, and enter
  * the same word in Fridge Hub Settings. Keep both private.
  *
@@ -25,7 +26,28 @@
  *   ?token=T&action=toggle&row=3&done=TRUE&item=Milk   (item optional check)
  *   ?token=T&action=clear                              (delete checked rows)
  *   ?token=T&action=dinner&day=Mon&menu=Tacos
+ *   ?token=T&action=addShift&title=Keegan — Walmart&start=<ISO UTC>&end=<ISO UTC>
+ *        &location=Walmart Pittsburgh Mills&calendar=        (blank = primary)
+ *        &inviteEmail=kelly@example.com&sendInvites=true
+ *        (inviteEmail comes from Fridge Hub Settings on the tablet; if it
+ *         is blank, the SHIFT_INVITE_EMAIL script property is used instead.
+ *         Set that in Apps Script > Project Settings > Script properties
+ *         if you prefer — never hardcode a real address in shared code.)
+ *   ?token=T&action=deleteShift&eventId=<id>                 (exact, preferred)
+ *   ?token=T&action=deleteShift&title=...&start=<ISO UTC>&calendar=
+ *        (fallback: one event matching title + start within 2 minutes)
  * Every response is JSON: {"ok":true,...} or {"ok":false,"error":"..."}.
+ *
+ * Calendar shifts (v2.4.0): the tablet's iCal feeds are read-only, so
+ * Keegan's Work "tap a day, spin the time wheels" writes go through this
+ * script instead — it runs as you, so CalendarApp can create/delete the
+ * event on your real calendar. calendar= blank or "primary" means your
+ * default calendar; otherwise pass a calendar ID or exact calendar name.
+ * After pasting this version you MUST redeploy as a NEW VERSION
+ * (Deploy > Manage deployments > pencil > Version: New version) and
+ * approve the Calendar permission Google asks for, or the live web app
+ * keeps running the old code and shift actions answer "Unknown action".
+ * Keep TOKEN below set to the SAME secret word as before.
  */
 
 // ==== EDIT THIS: your secret word. Same word goes in Fridge Hub Settings. ====
@@ -68,6 +90,8 @@ function handle_(e) {
       if (action === 'toggle') return json_(toggleItem_(shopping, p));
       if (action === 'clear') return json_(clearDone_(shopping));
       if (action === 'dinner') return json_(writeDinner_(dinner, p));
+      if (action === 'addShift') return json_(addShift_(p));
+      if (action === 'deleteShift') return json_(deleteShift_(p));
       return json_({ ok: false, error: 'Unknown action: ' + action });
     } finally {
       lock.releaseLock();
@@ -200,4 +224,132 @@ function writeDinner_(sh, p) {
   var row = idx + 2; // ensureDinner_ lays out Mon=row2 .. Sun=row8
   sh.getRange(row, 1, 1, 2).setValues([[day, String(p.menu)]]);
   return { ok: true, day: day, menu: String(p.menu) };
+}
+
+// ---------- Keegan shifts -> Google Calendar (v2.4.0) ----------
+
+/**
+ * Resolve the target calendar: blank/"primary" = default calendar,
+ * an ID (contains @, e.g. ...@group.calendar.google.com) via
+ * getCalendarById, anything else treated as an exact calendar name.
+ * Returns {cal: Calendar} or {error: "..."}.
+ */
+function resolveCalendar_(raw) {
+  var name = String(raw || '').trim();
+  if (name === '' || name.toLowerCase() === 'primary') {
+    return { cal: CalendarApp.getDefaultCalendar() };
+  }
+  if (name.indexOf('@') >= 0) {
+    var byId = CalendarApp.getCalendarById(name);
+    if (byId) return { cal: byId };
+    return { error: 'No calendar with ID "' + name + '" — check Fridge Hub '
+        + 'Settings > Keegan shift calendar (blank = your primary calendar).' };
+  }
+  var byName = CalendarApp.getCalendarsByName(name);
+  if (byName && byName.length > 0) return { cal: byName[0] };
+  return { error: 'No calendar named "' + name + '" — check Fridge Hub '
+      + 'Settings > Keegan shift calendar (blank = your primary calendar, '
+      + 'or use the exact calendar name / ID).' };
+}
+
+function parseShiftDate_(raw, label) {
+  var d = new Date(String(raw || ''));
+  if (isNaN(d.getTime())) return { error: 'Bad ' + label + ' time: ' + raw };
+  return { date: d };
+}
+
+function addShift_(p) {
+  var title = String(p.title || '').trim() || 'Keegan — Walmart';
+  var start = parseShiftDate_(p.start, 'start');
+  if (start.error) return { ok: false, error: start.error };
+  var end = parseShiftDate_(p.end, 'end');
+  if (end.error) return { ok: false, error: end.error };
+  if (end.date.getTime() <= start.date.getTime())
+    return { ok: false, error: 'Shift end must be after its start.' };
+  if (end.date.getTime() - start.date.getTime() > 24 * 3600000)
+    return { ok: false, error: 'That shift is over 24 hours — check the times.' };
+  var target = resolveCalendar_(p.calendar);
+  if (target.error) return { ok: false, error: target.error };
+  var options = {};
+  var location = String(p.location || '').trim();
+  if (location !== '') options.location = location;
+  var description = String(p.description || '').trim();
+  if (description !== '') options.description = description;
+  // Invite a guest (whoever is in Settings) so the shift lands on her
+  // phone too. Payload email wins; script property is the fallback.
+  var invite = String(p.inviteEmail || '').trim();
+  if (invite === '') {
+    invite = String(PropertiesService.getScriptProperties()
+        .getProperty('SHIFT_INVITE_EMAIL') || '').trim();
+  }
+  var invited = false;
+  if (invite !== '') {
+    if (invite.indexOf('@') < 1)
+      return { ok: false, error: 'Invite email "' + invite + '" does not '
+          + 'look like an email address — fix it in Fridge Hub Settings.' };
+    options.guests = invite;
+    options.sendInvites = String(p.sendInvites || 'true') !== 'false';
+    invited = true;
+  }
+  var event = target.cal.createEvent(title, start.date, end.date, options);
+  return {
+    ok: true,
+    eventId: event.getId(),
+    invited: invited,
+    calendarName: target.cal.getName(),
+    title: title,
+    start: start.date.toISOString(),
+    end: end.date.toISOString()
+  };
+}
+
+// NOTE: CalendarApp's deleteEvent() takes no sendInvites option, so a
+// deleted shift disappears from the guest's calendar but Google may not
+// send a cancellation email. (The Advanced Calendar service could, at
+// the cost of extra setup — not worth it for a family fridge.)
+function deleteShift_(p) {
+  var target = resolveCalendar_(p.calendar);
+  if (target.error) return { ok: false, error: target.error };
+  var cal = target.cal;
+
+  // Exact delete when the tablet stored the id from addShift.
+  var eventId = String(p.eventId || '').trim();
+  if (eventId !== '') {
+    var byId = cal.getEventById(eventId);
+    if (!byId)
+      return { ok: false, error: 'That shift is already gone from "'
+          + cal.getName() + '" (or it lives on a different calendar).' };
+    var goneTitle = byId.getTitle();
+    byId.deleteEvent();
+    return { ok: true, deleted: 1, title: goneTitle,
+             calendarName: cal.getName() };
+  }
+
+  // Fallback: title + start window. Refuse ambiguity rather than
+  // deleting the wrong event.
+  var title = String(p.title || '').trim();
+  var start = parseShiftDate_(p.start, 'start');
+  if (start.error) return { ok: false, error: start.error };
+  var from = new Date(start.date.getTime() - 2 * 3600000);
+  var to = new Date(start.date.getTime() + 2 * 3600000);
+  var candidates = cal.getEvents(from, to);
+  var matches = [];
+  for (var i = 0; i < candidates.length; i++) {
+    var ev = candidates[i];
+    var sameTitle = ev.getTitle().trim().toLowerCase()
+        === title.toLowerCase();
+    var sameStart = Math.abs(ev.getStartTime().getTime()
+        - start.date.getTime()) <= 2 * 60000;
+    if (sameTitle && sameStart) matches.push(ev);
+  }
+  if (matches.length === 0)
+    return { ok: false, error: 'No "' + title + '" shift found at that '
+        + 'time on "' + cal.getName() + '" — it may already be deleted, '
+        + 'or it lives on a different calendar than the one in Settings.' };
+  if (matches.length > 1)
+    return { ok: false, error: matches.length + ' matching shifts at that '
+        + 'time — delete this one in Google Calendar so the wrong one '
+        + 'isn\'t removed.' };
+  matches[0].deleteEvent();
+  return { ok: true, deleted: 1, title: title, calendarName: cal.getName() };
 }

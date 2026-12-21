@@ -32,6 +32,11 @@ public final class ICal {
         public long startMs;
         public long endMs;
         public boolean allDay;
+        // v2.4.0: locally-entered shift not yet seen in the iCal feed
+        // (ShiftEntry pending list); eventId is the Google Calendar id
+        // returned by Apps Script, used for exact delete.
+        public boolean pending;
+        public String eventId = "";
     }
 
     private static class Raw {

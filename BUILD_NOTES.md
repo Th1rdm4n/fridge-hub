@@ -5,7 +5,38 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.3.0 (versionCode 8), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.4.0 (versionCode 9), minSdk 26, targetSdk 34.
+- v2.4.0 manual Keegan shift entry (Dec 20, 2026, Matthew: "click the
+  blank calendar day and a box pops up selecting start and stop time
+  on a selector wheel? ... can they go into our calendar that way?"
+  + "Have them invite Kelly also"): Keegan tab gains a compact month
+  grid (Prev/Next, shift days dotted w/ start time) beside upcoming
+  shifts; tap blank day -> ADD SHIFT dialog (title/location fields,
+  start/end NumberPicker wheels hour/min-15/AM-PM, live summary,
+  overnight end rolls +1 day, >18h/equal wheels rejected, "Invite
+  Kelly" checkbox default on + email field); tap shift day -> list +
+  ADD ANOTHER; tap upcoming shift -> DELETE SHIFT (confirm). Writes
+  ride the existing Apps Script (iCal is read-only): new Code.gs
+  actions addShift/deleteShift, CalendarApp.createEvent on target
+  calendar (Settings keegan_calendar_target, blank=primary, ID or
+  exact name), title "Keegan — Walmart", location default "Walmart
+  Pittsburgh Mills" (Settings keegan_default_location), description
+  "Added from Fridge Hub", guests+sendInvites for Kelly (email from
+  Settings shift_invite_email pref / dialog field, stored ONLY in
+  tablet prefs, never hardcoded/committed; Code.gs fallback =
+  SHIFT_INVITE_EMAIL script property, placeholder only in repo).
+  Delete by eventId when stored, else title+start window search
+  (ambiguity refused); CalendarApp deleteEvent has no sendInvites
+  option, so no cancellation email guarantee (documented). Local
+  pending-shifts list (prefs keegan_pending_shifts) merges into the
+  tab immediately, deduped/pruned when iCal feed catches up (title +
+  start within 2 min; future shifts kept, stale past pruned at 7d);
+  delete tombstones (keegan_deleted_shifts, 7d) hide feed-lag
+  resurrections. Old script "Unknown action" -> redeploy-help dialog,
+  shopping/dinner unaffected. Matthew must redeploy Code.gs as new
+  version + approve Calendar permission once (SETUP.txt section).
+  Pure logic ShiftEntry.java; desktop tests 119/119 (39 new).
+  On-device pending.
 - v2.3.0 KEEGAN'S WORK tab + OPEN RECIPE BOX (Dec 20, 2026, Matthew:
   fridge is magnetic, no printed mount; Kelly pulls tablet off to cook):
   new tab between CALENDAR and FUTSAL filtering fetched iCal events by
@@ -111,6 +142,10 @@ Sideload the APK; no root/unlock needed.
   mini calendar, from up to 3 secret-iCal URLs with labels/colors.
   Refresh 15 min + manual; last-good data kept on fetch failure with a
   stale warning. Demo events until a URL is added.
+- **KEEGAN'S WORK** — keyword-filtered shifts (default `Keegan, Walmart`),
+  next-shift hero, weekly hours, mini month grid; tap a day to add a
+  shift with time wheels (writes to Google Calendar via Apps Script,
+  invites Kelly), tap a shift to delete. Pending list bridges iCal lag.
 - **FUTSAL** — same events filtered by keywords (default
   `futsal, dragons, lochy, soccer`, editable), next-up countdown card,
   upcoming list with location/court.

@@ -216,5 +216,33 @@ public final class GoogleSheets {
                 {"day", DAYS[dayIdx]}, {"menu", menu}});
     }
 
+    // ---------- Keegan shifts -> Google Calendar (v2.4.0) ----------
+    // iCal feeds are read-only, so shift writes ride the same Apps
+    // Script: it runs as Matthew and CalendarApp.createEvent() puts
+    // the shift on his real calendar. Requires the v2.4.0 Code.gs
+    // redeployed as a new version (old script answers
+    // "Unknown action: addShift" — ShiftEntry.isUnknownAction).
+
+    /** Create a calendar event; returns the raw JSON body (eventId +
+     *  calendarName inside, parsed by ShiftEntry). */
+    public static String addShift(Context c, String title, long startMs,
+                                  long endMs, String location, String calendar,
+                                  String inviteEmail, boolean sendInvites)
+            throws Exception {
+        JSONObject j = mutate(c, "addShift", ShiftEntry.addParams(
+                title, startMs, endMs, location, calendar,
+                inviteEmail, sendInvites));
+        return j.toString();
+    }
+
+    /** Delete a calendar event by id when known, else title+start. */
+    public static String deleteShift(Context c, String eventId, String title,
+                                     long startMs, String calendar)
+            throws Exception {
+        JSONObject j = mutate(c, "deleteShift",
+                ShiftEntry.deleteParams(eventId, title, startMs, calendar));
+        return j.toString();
+    }
+
     private GoogleSheets() {}
 }

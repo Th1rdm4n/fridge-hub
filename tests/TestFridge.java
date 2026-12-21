@@ -193,6 +193,147 @@ public class TestFridge {
         java.util.List<ICal.Event> up2 = KeeganWork.upcoming(evs, kk, mon + 23 * H);
         check("upcoming ended excluded", up2.size() == 3 && up2.get(0) == e2);
 
+
+        // ---- Manual shift entry (v2.4.0) ----
+        // wheel math
+        check("wheel 12AM=0", ShiftEntry.toHour24(12, false) == 0);
+        check("wheel 12PM=12", ShiftEntry.toHour24(12, true) == 12);
+        check("wheel 4PM=16", ShiftEntry.toHour24(4, true) == 16);
+        check("wheel 1AM=1", ShiftEntry.toHour24(1, false) == 1);
+        check("wheel inverse 0", ShiftEntry.fromHour24(0)[0] == 12
+                && ShiftEntry.fromHour24(0)[1] == 0);
+        check("wheel inverse 13", ShiftEntry.fromHour24(13)[0] == 1
+                && ShiftEntry.fromHour24(13)[1] == 1);
+        check("wheel inverse 12", ShiftEntry.fromHour24(12)[0] == 12
+                && ShiftEntry.fromHour24(12)[1] == 1);
+        long day = KeeganWork.weekStartMs(System.currentTimeMillis()) + 5 * 24 * H;
+        ShiftEntry.Times t1 = ShiftEntry.buildTimes(day, 4, 0, true, 10, 0, true);
+        check("shift 4-10pm 6h", t1.error.length() == 0 && !t1.overnight
+                && t1.endMs - t1.startMs == 6 * H);
+        ShiftEntry.Times t2 = ShiftEntry.buildTimes(day, 10, 0, true, 6, 0, false);
+        check("shift overnight 10pm-6am", t2.error.length() == 0 && t2.overnight
+                && t2.endMs - t2.startMs == 8 * H);
+        ShiftEntry.Times t3 = ShiftEntry.buildTimes(day, 4, 30, true, 12, 0, false);
+        check("shift 4:30pm-midnight", t3.overnight
+                && t3.endMs - t3.startMs == 7 * H + H / 2);
+        ShiftEntry.Times t4 = ShiftEntry.buildTimes(day, 9, 0, false, 9, 0, false);
+        check("shift equal wheels rejected", t4.error.length() > 0);
+        ShiftEntry.Times t5 = ShiftEntry.buildTimes(day, 6, 0, false, 2, 0, false);
+        check("shift 20h rejected", t5.error.length() > 0);
+        check("summary overnight", ShiftEntry.summary(t2).contains("(next day)")
+                && ShiftEntry.summary(t2).contains("8h"));
+        check("summary plain", ShiftEntry.summary(t1).contains("6h")
+                && !ShiftEntry.summary(t1).contains("next day"));
+        // payload building
+        String[][] ap = ShiftEntry.addParams("", t1.startMs, t1.endMs,
+                " Walmart Pittsburgh Mills ", "", " kelly@example.com ", true);
+        check("payload default title", ap[0][1].equals(ShiftEntry.DEFAULT_TITLE));
+        check("payload iso start", ap[1][1].endsWith("Z") && ap[1][1].contains("T"));
+        check("payload location trimmed", ap[3][1].equals("Walmart Pittsburgh Mills"));
+        check("payload invite", ap[6][0].equals("inviteEmail")
+                && ap[6][1].equals("kelly@example.com")
+                && ap[7][1].equals("true"));
+        String[][] dp = ShiftEntry.deleteParams("abc@google.com", "Keegan — Walmart",
+                t1.startMs, "");
+        check("delete payload id", dp[0][1].equals("abc@google.com")
+                && dp[3][1].equals("") && dp[4][1].equals("true"));
+        check("email sanity", ShiftEntry.looksLikeEmail("kelly@example.com")
+                && !ShiftEntry.looksLikeEmail("kelly")
+                && !ShiftEntry.looksLikeEmail("kelly@example")
+                && !ShiftEntry.looksLikeEmail("a b@example.com")
+                && !ShiftEntry.looksLikeEmail(null));
+        // response parsing
+        String addBody = "{\"ok\":true,\"eventId\":\"xyz123@google.com\","
+                + "\"invited\":true,\"calendarName\":\"Matthew\"}";
+        check("parse eventId", ShiftEntry.parseEventId(addBody).equals("xyz123@google.com"));
+        check("parse calendarName", ShiftEntry.parseCalendarName(addBody).equals("Matthew"));
+        check("parse eventId absent", ShiftEntry.parseEventId("{\"ok\":true}").equals("")
+                && ShiftEntry.parseEventId(null).equals(""));
+        check("unknown action detect",
+                ShiftEntry.isUnknownAction("Unknown action: addShift")
+                && !ShiftEntry.isUnknownAction("Bad token")
+                && !ShiftEntry.isUnknownAction(null));
+        // pending serialize/parse round-trip (tabs/newlines in fields)
+        ShiftEntry.Pending pp1 = new ShiftEntry.Pending();
+        pp1.title = "Keegan — Walmart"; pp1.location = "Walmart\tPittsburgh Mills";
+        pp1.eventId = "xyz123@google.com";
+        pp1.startMs = t1.startMs; pp1.endMs = t1.endMs;
+        pp1.addedMs = System.currentTimeMillis();
+        java.util.List<ShiftEntry.Pending> plist =
+                new java.util.ArrayList<ShiftEntry.Pending>();
+        plist.add(pp1);
+        java.util.List<ShiftEntry.Pending> back =
+                ShiftEntry.parse(ShiftEntry.serialize(plist));
+        check("pending round-trip", back.size() == 1
+                && back.get(0).title.equals(pp1.title)
+                && back.get(0).location.equals(pp1.location)
+                && back.get(0).eventId.equals(pp1.eventId)
+                && back.get(0).startMs == pp1.startMs);
+        check("pending parse junk", ShiftEntry.parse("garbage\n\t\t").isEmpty()
+                && ShiftEntry.parse(null).isEmpty()
+                && ShiftEntry.parse("").isEmpty());
+        // dedupe: feed catches up -> pending merged out, pruned
+        ICal.Event feedEv = new ICal.Event();
+        feedEv.title = "keegan — walmart"; feedEv.startMs = t1.startMs;
+        feedEv.endMs = t1.endMs;
+        java.util.List<ICal.Event> feed = new java.util.ArrayList<ICal.Event>();
+        feed.add(feedEv);
+        check("pending in feed", ShiftEntry.inFeed(pp1, feed));
+        check("merge dedupes", ShiftEntry.merge(feed, plist, 0).size() == 1);
+        check("prune when in feed",
+                ShiftEntry.prune(plist, feed, System.currentTimeMillis()).isEmpty());
+        // different title same time does NOT swallow pending
+        ICal.Event other = new ICal.Event();
+        other.title = "Dragons Futsal practice"; other.startMs = t1.startMs;
+        other.endMs = t1.endMs;
+        java.util.List<ICal.Event> feed2 = new java.util.ArrayList<ICal.Event>();
+        feed2.add(other);
+        check("merge keeps pending vs other event",
+                ShiftEntry.merge(feed2, plist, 0).size() == 2);
+        ICal.Event mergedPending = ShiftEntry.merge(feed2, plist, 7).get(1);
+        check("merged pending flagged", mergedPending.pending
+                && mergedPending.eventId.equals("xyz123@google.com"));
+        // prune rules: future shift added long ago kept; stale past dropped
+        long nowMs = System.currentTimeMillis();
+        ShiftEntry.Pending future = new ShiftEntry.Pending();
+        future.startMs = nowMs + 20 * 24 * H; future.endMs = future.startMs + 6 * H;
+        future.addedMs = nowMs - 10 * 24 * H;
+        java.util.List<ShiftEntry.Pending> fl =
+                new java.util.ArrayList<ShiftEntry.Pending>(); fl.add(future);
+        check("prune keeps future shift",
+                ShiftEntry.prune(fl, feed2, nowMs).size() == 1);
+        ShiftEntry.Pending stale = new ShiftEntry.Pending();
+        stale.startMs = nowMs - 2 * 24 * H; stale.endMs = stale.startMs + 6 * H;
+        stale.addedMs = nowMs - 10 * 24 * H;
+        java.util.List<ShiftEntry.Pending> sl =
+                new java.util.ArrayList<ShiftEntry.Pending>(); sl.add(stale);
+        check("prune drops stale past",
+                ShiftEntry.prune(sl, feed2, nowMs).isEmpty());
+        ShiftEntry.Pending recent = new ShiftEntry.Pending();
+        recent.startMs = nowMs - 2 * 24 * H; recent.endMs = recent.startMs + 6 * H;
+        recent.addedMs = nowMs - H;
+        java.util.List<ShiftEntry.Pending> rl =
+                new java.util.ArrayList<ShiftEntry.Pending>(); rl.add(recent);
+        check("prune keeps recent past",
+                ShiftEntry.prune(rl, feed2, nowMs).size() == 1);
+        // tombstones
+        String tomb = ShiftEntry.addTombstone("", "Keegan — Walmart",
+                t1.startMs, nowMs);
+        check("tombstone live", ShiftEntry.liveTombstones(tomb, nowMs).size() == 1);
+        check("tombstone expires",
+                ShiftEntry.liveTombstones(tomb, nowMs + 8 * 24 * H).isEmpty());
+        ICal.Event resurfaced = new ICal.Event();
+        resurfaced.title = "Keegan — Walmart"; resurfaced.startMs = t1.startMs;
+        check("tombstone match", ShiftEntry.isTombstoned(resurfaced,
+                ShiftEntry.liveTombstones(tomb, nowMs)));
+        resurfaced.startMs = t1.startMs + H;
+        check("tombstone no match other time", !ShiftEntry.isTombstoned(
+                resurfaced, ShiftEntry.liveTombstones(tomb, nowMs)));
+        String tomb2 = ShiftEntry.addTombstone(tomb, "Keegan — Walmart",
+                t1.startMs + 24 * H, nowMs);
+        check("tombstone accumulates",
+                ShiftEntry.liveTombstones(tomb2, nowMs).size() == 2);
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

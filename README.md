@@ -23,8 +23,13 @@ No root needed. like, then sideload the APK from the Releases page.
   Set your home address in Settings → Drive Time / Leave By.
 - **Keegan's Work** — calendar events filtered by keywords (default
   `Keegan, Walmart`, editable in Settings), next-shift card with
-  countdown (or ON SHIFT NOW), upcoming shifts, and this week's
-  shift count + hours.
+  countdown (or ON SHIFT NOW), upcoming shifts, this week's shift
+  count + hours, and a mini month grid: tap a day, spin start/end
+  time wheels, and the shift is written to Google Calendar through
+  the Apps Script (iCal feeds are read-only), inviting a guest
+  (email from Settings, stored only on the tablet) so it shows on
+  their phone too. Tap a shift to delete it. A local pending list
+  shows new shifts immediately while the iCal feed catches up.
 - **Futsal** — the same calendar data filtered by keywords (default
   `futsal, dragons, soccer`, editable), next-game countdown card,
   upcoming games with court/location.
@@ -46,9 +51,10 @@ No OAuth client, no sign-in on the tablet, nothing expires. Anyone you
 share the sheet with as Editor can edit the lists from their phone; the
 fridge reads and writes the same tabs.
 
-The Apps Script URL + a secret token you choose are the only gate to those
-two lists — keep both private. Anyone holding both can read/change the
-shopping list and dinner menu (nothing else in your account).
+The Apps Script URL + a secret token you choose are the only gate —
+keep both private. Anyone holding both can read/change the shopping
+list and dinner menu, and add/delete shift events on the target
+calendar (nothing else in your account).
 
 ## Setup
 
@@ -58,7 +64,9 @@ shopping list and dinner menu (nothing else in your account).
    calendar → Integrate calendar → copy the "Secret address in iCal
    format" → paste into the app's Settings. Repeat for up to 3 calendars.
    Treat secret iCal URLs like passwords.
-3. **Sheet sync:** follow `SETUP.txt` — create a Sheet, share it with
+3. **Sheet sync + shift entry:** follow `SETUP.txt` (includes the
+   one-time v2.4.0 Code.gs redeploy + Calendar permission for
+   Keegan shift entry) — create a Sheet, share it with
    your household as Editor, paste `apps-script/Code.gs` into
    Extensions → Apps Script, set your `TOKEN`, deploy as a web app
    (Execute as Me, access Anyone), then paste the `/exec` URL + token

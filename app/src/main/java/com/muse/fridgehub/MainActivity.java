@@ -19,6 +19,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.NumberPicker;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -89,6 +90,9 @@ public class MainActivity extends Activity {
         Calendar nowCal = Calendar.getInstance();
         calYear = nowCal.get(Calendar.YEAR);
         calMonth = nowCal.get(Calendar.MONTH);
+        keeganYear = calYear;
+        keeganMonth = calMonth;
+        loadPending();
         selectedDayMs = startOfDay(System.currentTimeMillis());
         loadCached();
         showTab(TAB_CAL);
@@ -733,73 +737,149 @@ public class MainActivity extends Activity {
     }
 
 
-    // ---------- Keegan's Work (v2.3.0) ----------
-    // Same fetched iCal events, keyword-filtered (Settings, default
-    // "Keegan, Walmart" - generic "work" left out on purpose).
+    // ---------- Keegan's Work (v2.3.0 tab, v2.4.0 manual entry) ----------
+    // Keyword-filtered iCal events + shifts entered on the fridge:
+    // tap a day in the mini month -> time wheels -> Apps Script writes
+    // the event to Google Calendar (iCal feeds are read-only) and
+    // invites Kelly. Local pending list bridges iCal feed lag.
+
+    private List<ShiftEntry.Pending> pendingShifts =
+            new ArrayList<ShiftEntry.Pending>();
+    private int keeganYear, keeganMonth; // mini-month state, month 0-11
+
+    private void loadPending() {
+        pendingShifts = ShiftEntry.parse(
+                prefs.getString("keegan_pending_shifts", ""));
+    }
+
+    private void savePending() {
+        prefs.edit().putString("keegan_pending_shifts",
+                ShiftEntry.serialize(pendingShifts)).apply();
+    }
+
+    /** Feed events + pending shifts the feed hasn't caught up to,
+     *  minus just-deleted tombstones. Prunes/saves pending as a side
+     *  effect when the feed catches up. */
+    private List<ICal.Event> keeganMerged() {
+        long now = System.currentTimeMillis();
+        List<ShiftEntry.Pending> pruned =
+                ShiftEntry.prune(pendingShifts, events, now);
+        if (pruned.size() != pendingShifts.size()) {
+            pendingShifts = pruned;
+            savePending();
+        }
+        List<ICal.Event> merged = ShiftEntry.merge(
+                events, pendingShifts, Retro.ORANGE);
+        List<String> tomb = ShiftEntry.liveTombstones(
+                prefs.getString("keegan_deleted_shifts", ""), now);
+        if (!tomb.isEmpty()) {
+            List<ICal.Event> kept = new ArrayList<ICal.Event>();
+            for (ICal.Event e : merged)
+                if (!ShiftEntry.isTombstoned(e, tomb)) kept.add(e);
+            merged = kept;
+        }
+        return merged;
+    }
+
+    private List<ICal.Event> shiftsOnDay(List<ICal.Event> matched, long dayMs) {
+        List<ICal.Event> out = new ArrayList<ICal.Event>();
+        for (ICal.Event e : matched)
+            if (e.startMs < dayMs + 86400000L && e.endMs > dayMs) out.add(e);
+        return out;
+    }
 
     private void renderKeegan(LinearLayout page) {
         String kwRaw = prefs.getString("keegan_keywords",
                 KeeganWork.DEFAULT_KEYWORDS);
         List<String> keys = KeeganWork.parseKeywords(kwRaw);
         long now = System.currentTimeMillis();
-        List<ICal.Event> shifts = KeeganWork.upcoming(events, keys, now);
-        // This-week totals need shifts earlier this week too, so filter
-        // the full event list, not just upcoming.
+        List<ICal.Event> merged = keeganMerged();
         List<ICal.Event> allMatched = new ArrayList<ICal.Event>();
-        for (ICal.Event e : events)
+        for (ICal.Event e : merged)
             if (KeeganWork.matches(e.title, e.location, keys)) allMatched.add(e);
+        List<ICal.Event> shifts = KeeganWork.upcoming(merged, keys, now);
         KeeganWork.Week week = KeeganWork.thisWeek(allMatched, now);
 
-        page.addView(text("KEEGAN'S WORK — WALMART", 22, Retro.ORANGE_DARK, true));
-        page.addView(text("This week: " + week.shifts
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout headCol = new LinearLayout(this);
+        headCol.setOrientation(LinearLayout.VERTICAL);
+        headCol.addView(text("KEEGAN'S WORK — WALMART", 22,
+                Retro.ORANGE_DARK, true));
+        headCol.addView(text("This week: " + week.shifts
                 + (week.shifts == 1 ? " shift" : " shifts") + " · "
-                + KeeganWork.fmtHours(week.hours) + " hrs",
-                18, Retro.CHOC, true));
+                + KeeganWork.fmtHours(week.hours) + " hrs"
+                + "   •   Tap a day to add a shift", 17, Retro.CHOC, true));
+        head.addView(headCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button addBtn = bigButton("＋ ADD SHIFT", Retro.ORANGE);
+        addBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showAddShift(startOfDay(System.currentTimeMillis()));
+            }
+        });
+        head.addView(addBtn, new LinearLayout.LayoutParams(dp(220), -2));
+        page.addView(head);
 
         if (shifts.isEmpty()) {
             LinearLayout c = card();
-            c.addView(text("No upcoming shifts found.", 22, Retro.CHOC, true));
-            c.addView(text("This tab shows calendar events matching: " + kwRaw
-                    + "\nChange the words in ⚙ Settings → Calendars → "
-                    + "\"Keegan's Work keywords\" (comma separated). If his "
-                    + "shifts are titled differently, add that word — e.g. "
-                    + "shift. Make sure the calendar holding his schedule "
-                    + "is one of the iCal URLs above.", 16, Retro.FADED, false));
+            c.addView(text("No upcoming shifts yet.", 22, Retro.CHOC, true));
+            c.addView(text("Tap a day in the calendar below, spin the "
+                    + "start/end wheels, and SAVE SHIFT — it goes onto "
+                    + "the Google Calendar (and invites Kelly), then "
+                    + "shows here right away. Calendar events matching: "
+                    + kwRaw + " (⚙ Settings → Calendars).",
+                    16, Retro.FADED, false));
             page.addView(c);
-            return;
+        } else {
+            ICal.Event next = shifts.get(0);
+            boolean inProgress = now >= next.startMs && now < next.endMs;
+            LinearLayout hero = card();
+            hero.setBackground(rounded(Retro.PANEL_DARK, 12));
+            hero.setPadding(dp(16), dp(8), dp(16), dp(8));
+            hero.addView(text(inProgress ? "ON SHIFT NOW" : "NEXT SHIFT",
+                    16, Retro.HARVEST_GOLD, true));
+            hero.addView(text(next.title, 26, Color.WHITE, true));
+            String when = new SimpleDateFormat("EEEE MMM d", Locale.US)
+                    .format(new Date(next.startMs)) + "  •  " + timeRange(next);
+            String dur = KeeganWork.durationLabel(next);
+            if (dur.length() > 0) when += "  (" + dur + ")";
+            if (next.pending) when += "  •  just added";
+            hero.addView(text(when, 19, Retro.CREAM, false));
+            if (next.location.length() > 0)
+                hero.addView(locationLink(next, 17, Retro.HARVEST_GOLD));
+            hero.addView(text(inProgress
+                    ? "Ends " + new SimpleDateFormat("h:mm a", Locale.US)
+                            .format(new Date(next.endMs))
+                    : countdown(next.startMs), 21, Retro.HARVEST_GOLD, true));
+            page.addView(hero);
         }
 
-        ICal.Event next = shifts.get(0);
-        boolean inProgress = now >= next.startMs && now < next.endMs;
-        LinearLayout hero = card();
-        hero.setBackground(rounded(Retro.PANEL_DARK, 12));
-        hero.setPadding(dp(16), dp(8), dp(16), dp(8));
-        hero.addView(text(inProgress ? "ON SHIFT NOW" : "NEXT SHIFT",
-                16, Retro.HARVEST_GOLD, true));
-        hero.addView(text(next.title, 26, Color.WHITE, true));
-        String when = new SimpleDateFormat("EEEE MMM d", Locale.US)
-                .format(new Date(next.startMs)) + "  •  " + timeRange(next);
-        String dur = KeeganWork.durationLabel(next);
-        if (dur.length() > 0) when += "  (" + dur + ")";
-        hero.addView(text(when, 19, Retro.CREAM, false));
-        if (next.location.length() > 0)
-            hero.addView(locationLink(next, 17, Retro.HARVEST_GOLD));
-        hero.addView(text(inProgress
-                ? "Ends " + new SimpleDateFormat("h:mm a", Locale.US)
-                        .format(new Date(next.endMs))
-                : countdown(next.startMs), 21, Retro.HARVEST_GOLD, true));
-        page.addView(hero);
+        // Mini month (tap a day to add) + upcoming list, side by side.
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.HORIZONTAL);
+        main.addView(keeganMonthGrid(allMatched),
+                new LinearLayout.LayoutParams(0, -2, 1.05f));
 
-        page.addView(text("UPCOMING SHIFTS", 18, Retro.ORANGE_DARK, true));
-        SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
+        LinearLayout upCol = new LinearLayout(this);
+        upCol.setOrientation(LinearLayout.VERTICAL);
+        upCol.setPadding(dp(12), 0, 0, 0);
+        upCol.addView(text("UPCOMING SHIFTS", 18, Retro.ORANGE_DARK, true));
+        upCol.addView(text("Tap a shift to delete it.", 14,
+                Retro.FADED, false));
         LinearLayout c = card();
+        if (shifts.isEmpty()) {
+            c.addView(text("Nothing scheduled — tap a day on the left.",
+                    17, Retro.FADED, false));
+        }
+        SimpleDateFormat dayFmt = new SimpleDateFormat("EEE MMM d", Locale.US);
         int shown = 0;
-        for (ICal.Event e : shifts) {
+        for (final ICal.Event e : shifts) {
             if (shown++ >= 20) break;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(4), 0, dp(4));
+            row.setPadding(dp(4), dp(4), dp(4), dp(4));
             row.addView(text(dayFmt.format(new Date(e.startMs)), 18,
                     Retro.ORANGE_DARK, true),
                     new LinearLayout.LayoutParams(dp(120), -2));
@@ -809,17 +889,538 @@ public class MainActivity extends Activity {
             String tr = timeRange(e);
             String d = KeeganWork.durationLabel(e);
             if (d.length() > 0) tr += "  (" + d + ")";
+            if (e.pending) tr += "  •  just added";
             col.addView(text(tr, 15, Retro.FADED, false));
             if (e.location.length() > 0)
                 col.addView(locationLink(e, 15, Retro.ORANGE_DARK));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showShiftOptions(e); }
+            });
             c.addView(row);
         }
-        page.addView(c);
+        upCol.addView(c);
         if (shifts.size() > 20)
-            page.addView(text("+ " + (shifts.size() - 20) + " more shifts",
+            upCol.addView(text("+ " + (shifts.size() - 20) + " more shifts",
                     15, Retro.FADED, false));
+        main.addView(upCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        page.addView(main);
     }
+
+    /** Compact month grid for the Keegan tab; shift days dotted,
+     *  tap any day to add (or see/add-another on a shift day). */
+    private View keeganMonthGrid(final List<ICal.Event> allMatched) {
+        String[] monthNames = {"January","February","March","April","May",
+                "June","July","August","September","October","November",
+                "December"};
+        LinearLayout gridCol = new LinearLayout(this);
+        gridCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+        Button prev = navButton("‹");
+        prev.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int[] ym = MonthGrid.shiftMonth(keeganYear, keeganMonth, -1);
+                keeganYear = ym[0]; keeganMonth = ym[1]; render();
+            }
+        });
+        nav.addView(prev);
+        TextView mt = text(monthNames[keeganMonth] + " " + keeganYear,
+                22, Retro.INK, true);
+        mt.setGravity(Gravity.CENTER);
+        nav.addView(mt, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button next = navButton("›");
+        next.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                int[] ym = MonthGrid.shiftMonth(keeganYear, keeganMonth, 1);
+                keeganYear = ym[0]; keeganMonth = ym[1]; render();
+            }
+        });
+        nav.addView(next);
+        gridCol.addView(nav);
+
+        String[] dow = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 7; i++) {
+            TextView chip = text(dow[i], 13, Color.WHITE, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(rounded(
+                    i == 0 || i == 6 ? Retro.RED : Retro.ORANGE, 8));
+            chip.setPadding(0, dp(4), 0, dp(4));
+            LinearLayout.LayoutParams clp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            clp.setMargins(dp(2), dp(4), dp(2), dp(4));
+            chips.addView(chip, clp);
+        }
+        gridCol.addView(chips);
+
+        long today = startOfDay(System.currentTimeMillis());
+        SimpleDateFormat hourFmt = new SimpleDateFormat("h:mm a", Locale.US);
+        for (int row = 0; row < 6; row++) {
+            LinearLayout week = new LinearLayout(this);
+            week.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 7; col++) {
+                final long dayMs = MonthGrid.cellDayMs(
+                        keeganYear, keeganMonth, row, col);
+                boolean inMonth = MonthGrid.inMonth(
+                        dayMs, keeganYear, keeganMonth);
+                boolean isToday = dayMs == today;
+                boolean weekend = col == 0 || col == 6;
+                Calendar dc = Calendar.getInstance();
+                dc.setTimeInMillis(dayMs);
+                final List<ICal.Event> dayShifts =
+                        shiftsOnDay(allMatched, dayMs);
+
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setPadding(dp(6), dp(3), dp(6), dp(3));
+                int fill = isToday ? Retro.ORANGE
+                        : (inMonth ? Color.WHITE : Retro.CREAM);
+                cell.setBackground(cellBg(fill, Retro.LINE_GREY, 1));
+                cell.addView(text(String.valueOf(
+                        dc.get(Calendar.DAY_OF_MONTH)), 18,
+                        isToday ? Color.WHITE
+                                : (!inMonth ? Retro.GREY
+                                : (weekend ? Retro.RED : Retro.INK)), true));
+                if (!dayShifts.isEmpty()) {
+                    String label = "● " + hourFmt.format(
+                            new Date(dayShifts.get(0).startMs));
+                    if (dayShifts.size() > 1)
+                        label += " +" + (dayShifts.size() - 1);
+                    TextView dot = text(label, 12,
+                            isToday ? Color.WHITE : Retro.ORANGE_DARK, true);
+                    dot.setSingleLine(true);
+                    cell.addView(dot);
+                }
+                cell.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        if (dayShifts.isEmpty()) showAddShift(dayMs);
+                        else showKeeganDay(dayMs, dayShifts);
+                    }
+                });
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, dp(56), 1f);
+                lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                week.addView(cell, lp);
+            }
+            gridCol.addView(week);
+        }
+        return gridCol;
+    }
+
+    /** Tapped a day that already has shift(s): list + add another. */
+    private void showKeeganDay(final long dayMs, List<ICal.Event> dayShifts) {
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(24), dp(12), dp(24), dp(8));
+            for (final ICal.Event e : dayShifts) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(0, dp(6), 0, dp(6));
+                row.addView(text(e.title, 21, Retro.CHOC, true));
+                String tr = timeRange(e);
+                String d = KeeganWork.durationLabel(e);
+                if (d.length() > 0) tr += "  (" + d + ")";
+                if (e.location.length() > 0) tr += "  •  " + e.location;
+                row.addView(text(tr, 16, Retro.FADED, false));
+                row.addView(text("Tap to delete this shift", 14,
+                        Retro.ORANGE_DARK, true));
+                row.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { showShiftOptions(e); }
+                });
+                box.addView(row);
+            }
+            String title = new SimpleDateFormat("EEEE, MMMM d", Locale.US)
+                    .format(new Date(dayMs));
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setView(box)
+                    .setPositiveButton("＋ ADD ANOTHER SHIFT",
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    showAddShift(dayMs);
+                                }
+                            })
+                    .setNegativeButton("Close", null)
+                    .show();
+        } catch (Exception e) {
+            Logg.log("keegan day dialog error: " + e);
+            toast("Couldn't open that day: " + e.getMessage());
+        }
+    }
+
+    private NumberPicker wheel(int min, int max, int value,
+                               String[] displayed) {
+        NumberPicker p = new NumberPicker(this);
+        p.setMinValue(min);
+        p.setMaxValue(max);
+        if (displayed != null) p.setDisplayedValues(displayed);
+        p.setValue(value);
+        p.setWrapSelectorWheel(true);
+        p.setDescendantFocusability(NumberPicker.FOCUS_BLOCK_DESCENDANTS);
+        return p;
+    }
+
+    private LinearLayout wheelCol(String label, NumberPicker p) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView t = text(label, 14, Retro.FADED, true);
+        t.setGravity(Gravity.CENTER);
+        col.addView(t);
+        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(150)));
+        return col;
+    }
+
+    /** Tap-a-day add-shift dialog: title/location, start+end time
+     *  wheels, invite-Kelly toggle, SAVE writes via Apps Script. */
+    private void showAddShift(final long dayMs) {
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(24), dp(10), dp(24), dp(10));
+
+            final EditText titleF = new EditText(this);
+            titleF.setText(ShiftEntry.DEFAULT_TITLE);
+            titleF.setTextSize(19);
+            titleF.setSingleLine(true);
+            box.addView(text("Title", 14, Retro.FADED, true));
+            box.addView(titleF);
+            final EditText locF = new EditText(this);
+            locF.setText(prefs.getString("keegan_default_location",
+                    ShiftEntry.DEFAULT_LOCATION));
+            locF.setTextSize(19);
+            locF.setSingleLine(true);
+            box.addView(text("Location", 14, Retro.FADED, true));
+            box.addView(locF);
+
+            String[] mins = {"00", "15", "30", "45"};
+            String[] ampm = {"AM", "PM"};
+            final NumberPicker sHour = wheel(1, 12, 4, null);
+            final NumberPicker sMin = wheel(0, 3, 0, mins);
+            final NumberPicker sAmPm = wheel(0, 1, 1, ampm);
+            final NumberPicker eHour = wheel(1, 12, 10, null);
+            final NumberPicker eMin = wheel(0, 3, 0, mins);
+            final NumberPicker eAmPm = wheel(0, 1, 1, ampm);
+
+            LinearLayout wheels = new LinearLayout(this);
+            wheels.setOrientation(LinearLayout.HORIZONTAL);
+            wheels.setGravity(Gravity.CENTER);
+            LinearLayout startCol = new LinearLayout(this);
+            startCol.setOrientation(LinearLayout.VERTICAL);
+            TextView sLab = text("START", 17, Retro.ORANGE_DARK, true);
+            sLab.setGravity(Gravity.CENTER);
+            startCol.addView(sLab);
+            LinearLayout sRow = new LinearLayout(this);
+            sRow.setOrientation(LinearLayout.HORIZONTAL);
+            sRow.addView(wheelCol("Hour", sHour));
+            sRow.addView(wheelCol("Min", sMin));
+            sRow.addView(wheelCol("", sAmPm));
+            startCol.addView(sRow);
+            wheels.addView(startCol);
+            TextView arrow = text("  →  ", 26, Retro.CHOC, true);
+            wheels.addView(arrow);
+            LinearLayout endCol = new LinearLayout(this);
+            endCol.setOrientation(LinearLayout.VERTICAL);
+            TextView eLab = text("END", 17, Retro.ORANGE_DARK, true);
+            eLab.setGravity(Gravity.CENTER);
+            endCol.addView(eLab);
+            LinearLayout eRow = new LinearLayout(this);
+            eRow.setOrientation(LinearLayout.HORIZONTAL);
+            eRow.addView(wheelCol("Hour", eHour));
+            eRow.addView(wheelCol("Min", eMin));
+            eRow.addView(wheelCol("", eAmPm));
+            endCol.addView(eRow);
+            wheels.addView(endCol);
+            box.addView(wheels);
+
+            final TextView summary = text("", 22, Retro.CHOC, true);
+            summary.setGravity(Gravity.CENTER);
+            box.addView(summary);
+            final TextView status = text("", 16, Retro.DEEP_RED, false);
+            status.setGravity(Gravity.CENTER);
+            box.addView(status);
+
+            final CheckBox invite = new CheckBox(this);
+            invite.setText("Invite Kelly (shows on her phone)");
+            invite.setTextSize(18);
+            invite.setChecked(true);
+            box.addView(invite);
+            final EditText inviteF = new EditText(this);
+            inviteF.setText(prefs.getString("shift_invite_email", ""));
+            inviteF.setHint("Kelly's email");
+            inviteF.setTextSize(17);
+            inviteF.setSingleLine(true);
+            inviteF.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            box.addView(inviteF);
+
+            final Runnable refreshSummary = new Runnable() {
+                public void run() {
+                    ShiftEntry.Times t = ShiftEntry.buildTimes(dayMs,
+                            sHour.getValue(), sMin.getValue() * 15,
+                            sAmPm.getValue() == 1,
+                            eHour.getValue(), eMin.getValue() * 15,
+                            eAmPm.getValue() == 1);
+                    summary.setText(ShiftEntry.summary(t));
+                    status.setText(t.error);
+                }
+            };
+            NumberPicker.OnValueChangeListener wheelChanged =
+                    new NumberPicker.OnValueChangeListener() {
+                        public void onValueChange(NumberPicker p,
+                                                  int oldV, int newV) {
+                            refreshSummary.run();
+                        }
+                    };
+            sHour.setOnValueChangedListener(wheelChanged);
+            sMin.setOnValueChangedListener(wheelChanged);
+            sAmPm.setOnValueChangedListener(wheelChanged);
+            eHour.setOnValueChangedListener(wheelChanged);
+            eMin.setOnValueChangedListener(wheelChanged);
+            eAmPm.setOnValueChangedListener(wheelChanged);
+            refreshSummary.run();
+
+            ScrollView sv = new ScrollView(this);
+            sv.addView(box);
+            String title = "Add shift — " + new SimpleDateFormat(
+                    "EEEE, MMMM d", Locale.US).format(new Date(dayMs));
+            final AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setView(sv)
+                    .setPositiveButton("SAVE SHIFT", null)
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            dlg.setOnShowListener(new DialogInterface.OnShowListener() {
+                public void onShow(DialogInterface d) {
+                    final Button save = dlg.getButton(
+                            AlertDialog.BUTTON_POSITIVE);
+                    save.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            ShiftEntry.Times t = ShiftEntry.buildTimes(dayMs,
+                                    sHour.getValue(), sMin.getValue() * 15,
+                                    sAmPm.getValue() == 1,
+                                    eHour.getValue(), eMin.getValue() * 15,
+                                    eAmPm.getValue() == 1);
+                            if (t.error.length() > 0) {
+                                status.setText(t.error);
+                                return;
+                            }
+                            String inviteEmail =
+                                    inviteF.getText().toString().trim();
+                            if (invite.isChecked()
+                                    && !ShiftEntry.looksLikeEmail(inviteEmail)) {
+                                status.setText("Enter Kelly's email to "
+                                        + "invite her, or uncheck the invite.");
+                                return;
+                            }
+                            if (!GoogleSheets.connected(MainActivity.this)) {
+                                status.setText("Google Sheet/Apps Script "
+                                        + "isn't connected — ⚙ Settings → "
+                                        + "SHARED GOOGLE SHEET → CONNECT first. "
+                                        + "Shift writes ride that connection.");
+                                return;
+                            }
+                            prefs.edit().putString("shift_invite_email",
+                                    inviteEmail).apply();
+                            save.setEnabled(false);
+                            save.setText("SAVING…");
+                            status.setText("");
+                            saveShift(dlg, save, status,
+                                    titleF.getText().toString(),
+                                    locF.getText().toString(), t,
+                                    invite.isChecked() ? inviteEmail : "",
+                                    invite.isChecked());
+                        }
+                    });
+                }
+            });
+            dlg.show();
+        } catch (Exception e) {
+            Logg.log("add shift dialog error: " + e);
+            toast("Couldn't open add-shift: " + e.getMessage());
+        }
+    }
+
+    private void saveShift(final AlertDialog dlg, final Button save,
+                           final TextView status, final String title,
+                           final String location, final ShiftEntry.Times t,
+                           final String inviteEmail,
+                           final boolean sendInvites) {
+        final String calendar =
+                prefs.getString("keegan_calendar_target", "").trim();
+        bg(new Runnable() { public void run() {
+            try {
+                String body = GoogleSheets.addShift(MainActivity.this,
+                        title, t.startMs, t.endMs, location, calendar,
+                        inviteEmail, sendInvites);
+                final String eventId = ShiftEntry.parseEventId(body);
+                final String calName = ShiftEntry.parseCalendarName(body);
+                ui(new Runnable() { public void run() {
+                    ShiftEntry.Pending p = new ShiftEntry.Pending();
+                    p.title = title.trim().length() == 0
+                            ? ShiftEntry.DEFAULT_TITLE : title.trim();
+                    p.location = location.trim();
+                    p.eventId = eventId;
+                    p.startMs = t.startMs;
+                    p.endMs = t.endMs;
+                    p.addedMs = System.currentTimeMillis();
+                    pendingShifts.add(p);
+                    savePending();
+                    dlg.dismiss();
+                    toast("Shift added to Google Calendar"
+                            + (calName.length() > 0 ? " (" + calName + ")" : "")
+                            + (sendInvites ? " — Kelly invited" : "")
+                            + ". Showing here now; the calendar feed may "
+                            + "take a while to catch up.");
+                    Logg.log("shift added, pending=" + pendingShifts.size());
+                    refreshCalendar(true);
+                    render();
+                } });
+            } catch (final Exception e) {
+                Logg.log("add shift failed: " + e.getMessage());
+                ui(new Runnable() { public void run() {
+                    save.setEnabled(true);
+                    save.setText("SAVE SHIFT");
+                    if (ShiftEntry.isUnknownAction(e.getMessage())) {
+                        status.setText("Apps Script needs the new Code.gs "
+                                + "— see the popup.");
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("One-time Apps Script update")
+                                .setMessage(ShiftEntry.REDEPLOY_HELP)
+                                .setPositiveButton("OK", null)
+                                .show();
+                    } else {
+                        status.setText("Couldn't add shift: "
+                                + e.getMessage());
+                    }
+                } });
+            }
+        } });
+    }
+
+    /** Tap an upcoming shift: details + delete. */
+    private void showShiftOptions(final ICal.Event e) {
+        try {
+            String msg = new SimpleDateFormat("EEEE, MMMM d", Locale.US)
+                    .format(new Date(e.startMs)) + "\n" + timeRange(e);
+            String d = KeeganWork.durationLabel(e);
+            if (d.length() > 0) msg += "  (" + d + ")";
+            if (e.location.length() > 0) msg += "\n📍 " + e.location;
+            if (e.pending) msg += "\n(just added — calendar feed catching up)";
+            new AlertDialog.Builder(this)
+                    .setTitle(e.title)
+                    .setMessage(msg)
+                    .setPositiveButton("Close", null)
+                    .setNegativeButton("DELETE SHIFT",
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface dlg, int w) {
+                                    confirmDeleteShift(e);
+                                }
+                            })
+                    .show();
+        } catch (Exception ex) {
+            Logg.log("shift options error: " + ex);
+            toast("Couldn't open that shift: " + ex.getMessage());
+        }
+    }
+
+    private void confirmDeleteShift(final ICal.Event e) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete this shift?")
+                .setMessage(e.title + "\n"
+                        + new SimpleDateFormat("EEEE, MMMM d, h:mm a",
+                                Locale.US).format(new Date(e.startMs))
+                        + "\n\nRemoves it from Google Calendar (and from "
+                        + "Kelly's calendar if she was invited; Google "
+                        + "may not send a cancellation email).")
+                .setPositiveButton("DELETE",
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                deleteShift(e);
+                            }
+                        })
+                .setNegativeButton("Keep it", null)
+                .show();
+    }
+
+    private void deleteShift(final ICal.Event e) {
+        if (!GoogleSheets.connected(this)) {
+            toast("Apps Script isn't connected — ⚙ Settings → SHARED "
+                    + "GOOGLE SHEET → CONNECT, then try again.");
+            return;
+        }
+        final String calendar =
+                prefs.getString("keegan_calendar_target", "").trim();
+        toast("Deleting shift…");
+        bg(new Runnable() { public void run() {
+            try {
+                GoogleSheets.deleteShift(MainActivity.this,
+                        e.eventId, e.title, e.startMs, calendar);
+                ui(new Runnable() { public void run() {
+                    afterShiftDeleted(e);
+                    toast("Shift deleted from Google Calendar");
+                } });
+            } catch (final Exception ex) {
+                Logg.log("delete shift failed: " + ex.getMessage());
+                ui(new Runnable() { public void run() {
+                    if (ShiftEntry.isUnknownAction(ex.getMessage())) {
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("One-time Apps Script update")
+                                .setMessage(ShiftEntry.REDEPLOY_HELP)
+                                .setPositiveButton("OK", null)
+                                .show();
+                    } else if (e.pending) {
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Couldn't delete on Google Calendar")
+                                .setMessage(ex.getMessage()
+                                        + "\n\nRemove it from this tablet "
+                                        + "only? (It would stay on Google "
+                                        + "Calendar if it's really there.)")
+                                .setPositiveButton("Remove from tablet",
+                                        new DialogInterface.OnClickListener() {
+                                            public void onClick(
+                                                    DialogInterface d, int w) {
+                                                afterShiftDeleted(e);
+                                            }
+                                        })
+                                .setNegativeButton("Keep it", null)
+                                .show();
+                    } else {
+                        toast("Couldn't delete shift: " + ex.getMessage());
+                    }
+                } });
+            }
+        } });
+    }
+
+    /** Local cleanup after a delete: pending entry out, tombstone in
+     *  (lagging iCal feed may briefly resurrect it), feed refresh. */
+    private void afterShiftDeleted(ICal.Event e) {
+        List<ShiftEntry.Pending> kept = new ArrayList<ShiftEntry.Pending>();
+        for (ShiftEntry.Pending p : pendingShifts) {
+            boolean same = (e.eventId.length() > 0
+                    && e.eventId.equals(p.eventId))
+                    || (Math.abs(p.startMs - e.startMs) <= 120000L
+                    && ShiftEntry.normTitle(p.title)
+                            .equals(ShiftEntry.normTitle(e.title)));
+            if (!same) kept.add(p);
+        }
+        pendingShifts = kept;
+        savePending();
+        prefs.edit().putString("keegan_deleted_shifts",
+                ShiftEntry.addTombstone(
+                        prefs.getString("keegan_deleted_shifts", ""),
+                        e.title, e.startMs, System.currentTimeMillis()))
+                .apply();
+        Logg.log("shift deleted locally, pending=" + pendingShifts.size());
+        refreshCalendar(true);
+        render();
+    }
+
 
     /** Dinner tab button: Kelly pulls the tablet off the fridge to cook. */
     private void launchRecipeBox() {
@@ -1846,6 +2447,26 @@ public class MainActivity extends Activity {
                 "Keegan's Work keywords (comma separated)",
                 prefs.getString("keegan_keywords", KeeganWork.DEFAULT_KEYWORDS),
                 KeeganWork.DEFAULT_KEYWORDS, false);
+        final EditText keeganCalF = field(cal,
+                "Keegan shift calendar (blank = your primary calendar)",
+                prefs.getString("keegan_calendar_target", ""),
+                "blank, or exact calendar name / ID", false);
+        final EditText keeganLocF = field(cal,
+                "Keegan shift default location",
+                prefs.getString("keegan_default_location",
+                        ShiftEntry.DEFAULT_LOCATION),
+                ShiftEntry.DEFAULT_LOCATION, false);
+        final EditText inviteF = field(cal,
+                "Shift invite email (Kelly — invited to every shift)",
+                prefs.getString("shift_invite_email", ""),
+                "Kelly's email", false);
+        inviteF.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        cal.addView(text("Tap a day on Keegan's Work to add a shift: it is "
+                + "written to the calendar above through the Apps Script "
+                + "(needs the v2.4.0 Code.gs redeployed as a new version) "
+                + "and Kelly is invited so it shows on her phone. Her "
+                + "email stays on this tablet only.", 14, Retro.FADED, false));
         cal.addView(text("Keegan's Work tab shows events whose title or "
                 + "location contains any of these words. Default avoids "
                 + "generic \"work\" so it doesn't catch everything — add "
@@ -1926,6 +2547,9 @@ public class MainActivity extends Activity {
                 }
                 ed.putString("futsal_keywords", kwF.getText().toString().trim());
                 ed.putString("keegan_keywords", keeganKwF.getText().toString().trim());
+                ed.putString("keegan_calendar_target", keeganCalF.getText().toString().trim());
+                ed.putString("keegan_default_location", keeganLocF.getText().toString().trim());
+                ed.putString("shift_invite_email", inviteF.getText().toString().trim());
                 ed.putString("lat", latF.getText().toString().trim());
                 ed.putString("lon", lonF.getText().toString().trim());
                 ed.putString("home_address", homeF.getText().toString().trim());
@@ -2026,7 +2650,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        page.addView(text("Fridge Hub 2.3.0 • Duet • Calendar 15 min, "
+        page.addView(text("Fridge Hub 2.4.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 14, Retro.FADED, false));
     }
 
