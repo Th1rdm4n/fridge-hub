@@ -7,25 +7,56 @@
  * tablet talks to the deployment's /exec URL.
  *
  * The token below is the ONLY gate: anyone who has both the /exec URL and
- * this token can read/change the shopping list and dinner menu AND add or
- * delete "Keegan — Walmart" shift events on your calendar (v2.4.0). Pick a
- * secret word (not a password you use elsewhere), set it here, and enter
- * the same word in Fridge Hub Settings. Keep both private.
+ * this token can read/change the shopping list and dinner menu, sync the
+ * shared Recipe Box cookbook, AND add or delete "Keegan — Walmart" shift
+ * events on your calendar (v2.4.0). Pick a secret word (not a password you
+ * use elsewhere), set it here, and enter the same word in Fridge Hub
+ * Settings (and Recipe Box Settings on each phone/tablet). Keep both private.
  *
- * Your household does not need any of this — they just edit the Sheet directly.
+ * Kelly does not need any of this for shopping/dinner — she just edits the
+ * Sheet directly. For shared recipes she installs Recipe Box, connects it
+ * with the same URL + token, and sets "Your name" to Kelly.
  *
  * Sheet layout (tabs/headers/day rows are created automatically if missing):
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by   (row 1 = header)
- *   "Dinner":   A=day (Mon..Sun), B=menu text             (rows 2-8)
+ *   "Dinner":   A=day (Mon..Sun), B=menu text, C=recipeId (rows 2-8;
+ *               recipeId = Recipe Box recipe UUID linked to that day,
+ *               "" = plain menu text with no linked recipe)
+ *   "Recipes":  A=id (UUID), B=owner, C=updatedAt (epoch ms),
+ *               D=deleted (TRUE/FALSE tombstone), E=json (full recipe card
+ *               as a JSON string; favorites/notes/cooked are shared)
  *
- * All actions are GET with query parameters (Apps Script answers with a
- * 302 redirect, which breaks POST bodies on old Android; GET-with-params
- * is the pragmatic route for a grocery list):
+ * Shopping/dinner/shift actions are GET with query parameters (Apps Script
+ * answers with a 302 redirect, which breaks POST bodies on old Android;
+ * GET-with-params is the pragmatic route for a grocery list). Recipe
+ * upsert/delete accept GET too, but Recipe Box sends them as POST form
+ * fields because a full recipe JSON can exceed safe URL length; the client
+ * follows the 302 with a GET to collect the JSON result (the POST has
+ * already run by then). A JSON request body is also accepted for POST.
  *   ?token=T&action=get
  *   ?token=T&action=add&item=Milk&by=Fridge
  *   ?token=T&action=toggle&row=3&done=TRUE&item=Milk   (item optional check)
  *   ?token=T&action=clear                              (delete checked rows)
- *   ?token=T&action=dinner&day=Mon&menu=Tacos
+ *   ?token=T&action=dinner&day=Mon&menu=Tacos&recipeId=<uuid or "">
+ *   ?token=T&action=dinnerSet&day=Mon&menu=Tacos&recipeId=<uuid or "">
+ *        (dinnerSet is an alias of dinner. recipeId present = set/clear the
+ *         link; recipeId ABSENT = leave the stored link unchanged, so old
+ *         menu-only clients don't destroy it. A client editing the menu
+ *         text by hand should send recipeId="" to unlink.)
+ *   ?token=T&action=recipesList[&since=<epoch ms>]
+ *        -> {ok, recipes:[{id,owner,updatedAt,deleted,title,json}]}
+ *           json is a STRING holding the full card; tombstones included.
+ *   action=recipeUpsert&id=<uuid>&owner=<name>&updatedAt=<epoch ms>
+ *        &json=<full card JSON string>
+ *        First writer claims ownership; later upserts by anyone may edit
+ *        (favorites/notes/cooked/content) but the stored owner is always
+ *        preserved. Last-write-wins on updatedAt: a stale upsert returns
+ *        {ok:true, applied:false, reason:"stale", recipe:{...stored row}}.
+ *   action=recipeDelete&id=<uuid>&owner=<name>&updatedAt=<epoch ms>
+ *        Tombstone delete. Only the stored owner may delete: a mismatched
+ *        owner returns {ok:true, applied:false, reason:"owner_mismatch",
+ *        error:"Only <owner> can delete...", recipe:{...stored row}} and
+ *        nothing changes. Deleting an unknown id creates a tombstone.
  *   ?token=T&action=addShift&title=Keegan — Walmart&start=<ISO UTC>&end=<ISO UTC>
  *        &location=Walmart Pittsburgh Mills&calendar=        (blank = primary)
  *        &inviteEmail=kelly@example.com&sendInvites=true
@@ -59,8 +90,25 @@ function doGet(e) {
   return handle_(e);
 }
 
+// POST exists for recipeUpsert/recipeDelete: a full recipe JSON string is
+// too big for a safe GET URL. Form fields land in e.parameter exactly like
+// query params; a JSON body is merged in too. Apps Script answers POST
+// with a 302 — clients follow it with a GET to read the JSON result.
+function doPost(e) {
+  return handle_(e);
+}
+
 function handle_(e) {
-  var p = (e && e.parameter) || {};
+  var p = {};
+  var raw = (e && e.parameter) || {};
+  for (var k in raw) p[k] = raw[k];
+  if (e && e.postData && e.postData.contents
+      && String(e.postData.type || '').indexOf('json') >= 0) {
+    try {
+      var body = JSON.parse(e.postData.contents);
+      for (var bk in body) if (!(bk in p)) p[bk] = body[bk];
+    } catch (ignored) { /* fall through: token check will fail plainly */ }
+  }
   try {
     if (TOKEN === 'CHANGE-ME-to-a-secret-word') {
       return json_({ ok: false, error: 'Set TOKEN at the top of Code.gs first, then redeploy as a new version.' });
@@ -70,7 +118,7 @@ function handle_(e) {
     }
 
     // Serialize everything: tab creation and row edits must not race
-    // (fridge polling vs. someone typing in the sheet vs. a tap to check off).
+    // (fridge polling vs. Kelly typing in the sheet vs. a tap to check off).
     var lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
@@ -89,7 +137,14 @@ function handle_(e) {
       if (action === 'add') return json_(addItem_(shopping, p));
       if (action === 'toggle') return json_(toggleItem_(shopping, p));
       if (action === 'clear') return json_(clearDone_(shopping));
-      if (action === 'dinner') return json_(writeDinner_(dinner, p));
+      if (action === 'dinner' || action === 'dinnerSet')
+        return json_(writeDinner_(dinner, p));
+      if (action === 'recipesList')
+        return json_(listRecipes_(ensureRecipes_(ss), p));
+      if (action === 'recipeUpsert')
+        return json_(upsertRecipe_(ensureRecipes_(ss), p));
+      if (action === 'recipeDelete')
+        return json_(deleteRecipe_(ensureRecipes_(ss), p));
       if (action === 'addShift') return json_(addShift_(p));
       if (action === 'deleteShift') return json_(deleteShift_(p));
       return json_({ ok: false, error: 'Unknown action: ' + action });
@@ -122,7 +177,10 @@ function ensureDinner_(ss) {
   var sh = ss.getSheetByName('Dinner');
   if (!sh) sh = ss.insertSheet('Dinner');
   if (String(sh.getRange(1, 1).getValue()).trim() === '') {
-    sh.getRange(1, 1, 1, 2).setValues([['Day', 'Menu']]);
+    sh.getRange(1, 1, 1, 3).setValues([['Day', 'Menu', 'RecipeId']]);
+  } else if (String(sh.getRange(1, 3).getValue()).trim() === '') {
+    // Pre-recipe-link sheet: gain column C without touching A/B.
+    sh.getRange(1, 3).setValue('RecipeId');
   }
   // Make sure rows 2-8 are Mon..Sun (fill gaps only; never touch menus).
   var days = sh.getRange(2, 1, 7, 1).getValues();
@@ -137,7 +195,7 @@ function ensureDinner_(ss) {
 // ---------- shopping ----------
 
 function isDone_(v) {
-  if (v === true) return true; // someone ticked a real checkbox cell
+  if (v === true) return true; // Kelly ticked a real checkbox cell
   var s = String(v).trim().toLowerCase();
   return s === 'true' || s === 'x' || s === '✓' || s === '1' || s === 'yes';
 }
@@ -204,14 +262,18 @@ function clearDone_(sh) {
 // ---------- dinner ----------
 
 function readDinner_(sh) {
-  var vals = sh.getRange(2, 1, 7, 2).getValues();
+  var vals = sh.getRange(2, 1, 7, 3).getValues();
   var byDay = {};
   for (var i = 0; i < vals.length; i++) {
-    byDay[String(vals[i][0]).trim()] = String(vals[i][1]).trim();
+    byDay[String(vals[i][0]).trim()] = {
+      menu: String(vals[i][1]).trim(),
+      recipeId: String(vals[i][2] || '').trim()
+    };
   }
   var out = [];
   for (var d = 0; d < 7; d++) {
-    out.push({ day: DAYS[d], menu: byDay[DAYS[d]] || '' });
+    var e = byDay[DAYS[d]] || { menu: '', recipeId: '' };
+    out.push({ day: DAYS[d], menu: e.menu, recipeId: e.recipeId });
   }
   return out;
 }
@@ -222,8 +284,267 @@ function writeDinner_(sh, p) {
   if (idx < 0) return { ok: false, error: 'Bad day: ' + day + ' (use Mon..Sun)' };
   if (!('menu' in p)) return { ok: false, error: 'Missing menu' };
   var row = idx + 2; // ensureDinner_ lays out Mon=row2 .. Sun=row8
-  sh.getRange(row, 1, 1, 2).setValues([[day, String(p.menu)]]);
-  return { ok: true, day: day, menu: String(p.menu) };
+  // recipeId present (even "") sets/clears the link; absent preserves the
+  // stored link so old menu-only clients stay backward compatible.
+  var recipeId = ('recipeId' in p)
+      ? String(p.recipeId || '').trim()
+      : String(sh.getRange(row, 3).getValue() || '').trim();
+  sh.getRange(row, 1, 1, 3).setValues([[day, String(p.menu), recipeId]]);
+  return { ok: true, day: day, menu: String(p.menu), recipeId: recipeId };
+}
+
+// ---------- shared Recipe Box cookbook (Recipes tab) ----------
+//
+// One row per recipe id, tombstones kept forever (family scale; a kept
+// tombstone is what stops a deleted card resurrecting from an old backup
+// or a phone that was offline). Ownership is first-claim: whoever syncs a
+// new id first owns it. Anyone with the token may EDIT any card — shared
+// favorites/notes/cooked are the point — but only the owner may DELETE
+// (or resurrect a tombstone), enforced here against the stored owner, not
+// just hidden in the app UI. updatedAt is epoch ms, last-write-wins.
+
+var RECIPE_JSON_MAX = 45000; // Sheets cells cap at 50,000 chars; stay under.
+
+function ensureRecipes_(ss) {
+  var sh = ss.getSheetByName('Recipes');
+  if (!sh) sh = ss.insertSheet('Recipes');
+  if (String(sh.getRange(1, 1).getValue()).trim() === '') {
+    sh.getRange(1, 1, 1, 5)
+        .setValues([['id', 'owner', 'updatedAt', 'deleted', 'json']]);
+  }
+  return sh;
+}
+
+function recipeRows_(sh) {
+  var last = sh.getLastRow();
+  var out = [];
+  if (last < 2) return out;
+  var vals = sh.getRange(2, 1, last - 1, 5).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    var id = String(vals[i][0] || '').trim();
+    if (id === '') continue;
+    out.push({
+      row: i + 2,
+      id: id,
+      owner: String(vals[i][1] || '').trim(),
+      updatedAt: Number(vals[i][2]) || 0,
+      deleted: isDone_(vals[i][3]),
+      json: String(vals[i][4] || '')
+    });
+  }
+  return out;
+}
+
+function findRecipe_(sh, id) {
+  var rows = recipeRows_(sh);
+  for (var i = 0; i < rows.length; i++)
+    if (rows[i].id === id) return rows[i];
+  return null;
+}
+
+/** Wire shape for one stored row. json stays a string; title is lifted out
+ *  so the fridge can label a linked dinner without parsing the card. */
+function recipeWire_(r) {
+  var title = '';
+  try { title = String(JSON.parse(r.json).title || ''); } catch (ignored) {}
+  return {
+    id: r.id, owner: r.owner, updatedAt: r.updatedAt,
+    deleted: r.deleted, title: title, json: r.json
+  };
+}
+
+function listRecipes_(sh, p) {
+  var since = Number(p.since) || 0;
+  var rows = recipeRows_(sh);
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    if (since > 0 && rows[i].updatedAt <= since) continue;
+    out.push(recipeWire_(rows[i]));
+  }
+  return { ok: true, recipes: out, count: out.length };
+}
+
+function sameOwner_(a, b) {
+  return String(a || '').trim().toLowerCase()
+      === String(b || '').trim().toLowerCase();
+}
+
+/**
+ * Fit a recipe JSON string into one Sheets cell. Over RECIPE_JSON_MAX,
+ * strip in order: long prose fields, then cap line lengths, then drop
+ * instruction/ingredient tails, then truncate notes/title. Always returns
+ * valid JSON; a stripped card carries _truncated:true so clients can say
+ * so instead of silently losing text. `dirty` (a local-only flag) is
+ * always removed before storage.
+ */
+function fitRecipeJson_(jsonText, id, owner, updatedAt, deleted) {
+  var card;
+  try { card = JSON.parse(jsonText); } catch (e) { card = null; }
+  if (!card || typeof card !== 'object' || card instanceof Array) {
+    return { error: 'Recipe json is not a JSON object.' };
+  }
+  card.id = id;
+  card.owner = owner;
+  card.updatedAt = updatedAt;
+  card.deleted = deleted;
+  delete card.dirty;
+  var text = JSON.stringify(card);
+  if (text.length <= RECIPE_JSON_MAX) return { json: text, truncated: false };
+
+  card._truncated = true;
+  var prose = ['description', 'summary', 'nutrition', 'keywords',
+               'rating', 'category', 'cuisine', 'parseNote'];
+  for (var i = 0; i < prose.length; i++) {
+    delete card[prose[i]];
+    text = JSON.stringify(card);
+    if (text.length <= RECIPE_JSON_MAX) return { json: text, truncated: true };
+  }
+  var lists = ['instructions', 'ingredients', 'tags'];
+  for (var cap = 500; cap >= 80; cap = Math.floor(cap / 2)) {
+    for (var li = 0; li < lists.length; li++) {
+      var arr = card[lists[li]];
+      if (arr instanceof Array)
+        for (var j = 0; j < arr.length; j++)
+          if (String(arr[j]).length > cap)
+            arr[j] = String(arr[j]).substring(0, cap);
+    }
+    text = JSON.stringify(card);
+    if (text.length <= RECIPE_JSON_MAX) return { json: text, truncated: true };
+  }
+  // Drop tails (instructions first — ingredients are the shopping list).
+  while (text.length > RECIPE_JSON_MAX) {
+    var dropped = false;
+    for (var di = 0; di < lists.length && !dropped; di++) {
+      var darr = card[lists[di]];
+      if (darr instanceof Array && darr.length > 1) {
+        darr.pop();
+        dropped = true;
+      }
+    }
+    if (!dropped) break;
+    text = JSON.stringify(card);
+  }
+  if (text.length <= RECIPE_JSON_MAX) return { json: text, truncated: true };
+  var fields = ['notes', 'title', 'sourceUrl', 'imageUrl', 'author'];
+  for (var fi = 0; fi < fields.length && text.length > RECIPE_JSON_MAX; fi++) {
+    var v = String(card[fields[fi]] || '');
+    var over = text.length - RECIPE_JSON_MAX;
+    card[fields[fi]] = v.substring(0, Math.max(0, v.length - over - 8));
+    text = JSON.stringify(card);
+  }
+  if (text.length > RECIPE_JSON_MAX) {
+    // Last resort: a minimal tombstone-shaped card still syncs identity.
+    card = { id: id, owner: owner, updatedAt: updatedAt, deleted: deleted,
+             title: String(card.title || '').substring(0, 200),
+             _truncated: true };
+    text = JSON.stringify(card);
+  }
+  return { json: text, truncated: true };
+}
+
+function writeRecipeRow_(sh, existing, id, owner, updatedAt, deleted, jsonText) {
+  var values = [[id, owner, updatedAt, deleted ? 'TRUE' : 'FALSE', jsonText]];
+  if (existing) sh.getRange(existing.row, 1, 1, 5).setValues(values);
+  else sh.appendRow(values[0]);
+  return { row: existing ? existing.row : sh.getLastRow(), id: id,
+           owner: owner, updatedAt: updatedAt, deleted: deleted,
+           json: jsonText };
+}
+
+function upsertRecipe_(sh, p) {
+  var id = String(p.id || '').trim();
+  var jsonText = String(p.json || p.recipe || '');
+  var card = null;
+  try { card = JSON.parse(jsonText); } catch (ignored) {}
+  if (id === '' && card) id = String(card.id || '').trim();
+  if (id === '') return { ok: false, error: 'Missing recipe id' };
+  if (!card) return { ok: false, error: 'Missing or unreadable recipe json' };
+  var payloadOwner = String(p.owner || card.owner || '').trim();
+  var updatedAt = Number(p.updatedAt || card.updatedAt) || 0;
+  if (updatedAt <= 0) updatedAt = new Date().getTime();
+  var deleted = ('deleted' in p) ? isDone_(p.deleted) : card.deleted === true;
+
+  var existing = findRecipe_(sh, id);
+  if (!existing) {
+    // First claim: the first person to sync this id owns it. An ownerless
+    // first claim is refused so a card never lands with nobody able to
+    // delete it — the client asks for "Your name" before first sync.
+    if (payloadOwner === '')
+      return { ok: false, error: 'Set your name before syncing — the first '
+          + 'person to sync a recipe owns it (only they can delete it).' };
+    var fitNew = fitRecipeJson_(jsonText, id, payloadOwner, updatedAt, deleted);
+    if (fitNew.error) return { ok: false, error: fitNew.error };
+    var created = writeRecipeRow_(sh, null, id, payloadOwner, updatedAt,
+                                  deleted, fitNew.json);
+    return { ok: true, applied: true, claimed: true,
+             truncated: fitNew.truncated, recipe: recipeWire_(created) };
+  }
+
+  // Anyone may edit; the stored owner is preserved no matter what the
+  // payload claims. Changing the deleted state (delete OR resurrect) is
+  // owner-only, same rule as recipeDelete.
+  if (deleted !== existing.deleted && !sameOwner_(payloadOwner, existing.owner)) {
+    return { ok: true, applied: false, reason: 'owner_mismatch',
+      error: 'Only ' + existing.owner + ' can delete this recipe — '
+          + existing.owner + ' added it.',
+      recipe: recipeWire_(existing) };
+  }
+  if (updatedAt < existing.updatedAt
+      || (updatedAt === existing.updatedAt
+          && jsonText !== existing.json)) {
+    // Last-write-wins; equal timestamps keep the first writer so two
+    // phones editing in the same millisecond converge instead of flapping.
+    return { ok: true, applied: false, reason: 'stale',
+             recipe: recipeWire_(existing) };
+  }
+  var fit = fitRecipeJson_(jsonText, id, existing.owner, updatedAt, deleted);
+  if (fit.error) return { ok: false, error: fit.error };
+  var saved = writeRecipeRow_(sh, existing, id, existing.owner, updatedAt,
+                              deleted, fit.json);
+  return { ok: true, applied: true, claimed: false,
+           truncated: fit.truncated, recipe: recipeWire_(saved) };
+}
+
+function deleteRecipe_(sh, p) {
+  var id = String(p.id || '').trim();
+  if (id === '') return { ok: false, error: 'Missing recipe id' };
+  var payloadOwner = String(p.owner || '').trim();
+  var updatedAt = Number(p.updatedAt) || new Date().getTime();
+  var existing = findRecipe_(sh, id);
+
+  if (!existing) {
+    // Tombstone for a card the server never saw (e.g. deleted before its
+    // first sync finished elsewhere) so it can't resurrect later.
+    if (payloadOwner === '')
+      return { ok: false, error: 'Set your name before syncing — only the '
+          + 'person who added a recipe can delete it.' };
+    var ghost = fitRecipeJson_(
+        JSON.stringify({ id: id, title: String(p.title || '') }),
+        id, payloadOwner, updatedAt, true);
+    var made = writeRecipeRow_(sh, null, id, payloadOwner, updatedAt, true,
+                               ghost.json);
+    return { ok: true, applied: true, recipe: recipeWire_(made) };
+  }
+  if (!sameOwner_(payloadOwner, existing.owner)) {
+    return { ok: true, applied: false, reason: 'owner_mismatch',
+      error: 'Only ' + existing.owner + ' can delete this recipe — '
+          + existing.owner + ' added it.',
+      recipe: recipeWire_(existing) };
+  }
+  if (updatedAt < existing.updatedAt) {
+    return { ok: true, applied: false, reason: 'stale',
+             recipe: recipeWire_(existing) };
+  }
+  // Keep the full card JSON in the tombstone (title etc. still readable,
+  // and an owner resurrect via upsert starts from real content).
+  var card = null;
+  try { card = JSON.parse(existing.json); } catch (ignored) {}
+  if (!card) card = { id: id, title: '' };
+  var fit = fitRecipeJson_(JSON.stringify(card), id, existing.owner,
+                           updatedAt, true);
+  var saved = writeRecipeRow_(sh, existing, id, existing.owner, updatedAt,
+                              true, fit.json);
+  return { ok: true, applied: true, recipe: recipeWire_(saved) };
 }
 
 // ---------- Keegan shifts -> Google Calendar (v2.4.0) ----------
@@ -275,7 +596,7 @@ function addShift_(p) {
   if (location !== '') options.location = location;
   var description = String(p.description || '').trim();
   if (description !== '') options.description = description;
-  // Invite a guest (whoever is in Settings) so the shift lands on her
+  // Invite Kelly (or whoever is in Settings) so the shift lands on her
   // phone too. Payload email wins; script property is the fallback.
   var invite = String(p.inviteEmail || '').trim();
   if (invite === '') {

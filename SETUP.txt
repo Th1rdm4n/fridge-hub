@@ -103,3 +103,26 @@ DELETE SHIFT) removes it from your calendar and Kelly's, though
 Google may not send her a cancellation email. If you skip this
 redeploy, shopping/dinner keep working and saving a shift just
 shows a reminder to do these steps.
+
+UPDATE - SHARED RECIPE BOX SYNC (one-time redeploy, with Recipe Box v1.5.0)
+==========================================================================
+Recipe Box v1.5.0 syncs one shared cookbook (Matthew, Kelly, fridge Duet)
+through this same Sheet/script. The script needs the new Code.gs first:
+
+  1. Open the shared Sheet > Extensions > Apps Script.
+  2. Select all the old code and delete it. Paste the ENTIRE new
+     Code.gs. IMPORTANT: set the TOKEN line at the top back to the
+     SAME secret word you already use, or everything disconnects.
+  3. Save, then Deploy > Manage deployments > pencil (edit) >
+     Version: New version > Deploy. (Same /exec URL - nothing to
+     re-paste anywhere. No new Google permission for this update.)
+  4. On each phone/tablet: Recipe Box gear Settings > Fridge Sheet
+     connection (same /exec URL + token), then set "Your name"
+     (Matthew / Kelly / Fridge) and tap SYNC NOW.
+  5. The script auto-creates a "Recipes" tab and adds a RecipeId
+     column to Dinner. Don't edit the Recipes tab by hand.
+
+Rules: anyone can edit a recipe (favorites/notes/cooked are shared);
+only the person who added it can delete it. If you skip this redeploy,
+shopping/dinner/shifts keep working and Recipe Box sync shows a
+reminder to do these steps.

@@ -347,3 +347,23 @@ revision with sideloadable APK attached. Update the repo on every revision
 without asking. Publish copy scrubs family demo data (names/school/workplace)
 and contains only the placeholder Apps Script TOKEN — never commit real
 tokens, secret iCal URLs, keystores, or build artifacts.
+
+## Code.gs shared Recipe Box sync (Dec 20, 2026, with Recipe Box v1.5.0)
+Canonical backend stays apps-script/Code.gs. New actions recipesList /
+recipeUpsert / recipeDelete (POST form or GET; JSON body also accepted)
+back a "Recipes" tab (id/owner/updatedAt/deleted/json, auto-created).
+First sync claims ownership; anyone may edit (shared favorites/notes/
+cooked), only the stored owner may delete/resurrect — enforced
+server-side, upserts preserve the stored owner, last-write-wins on
+updatedAt (stale/equal returns applied:false + stored row). Recipe json
+>45k is stripped to fit Sheets' 50k cell cap (_truncated flag). Dinner
+tab gains column C recipeId: dinnerSet/dinner with recipeId present sets
+or clears ("") the link, absent preserves it (old clients compatible);
+action=get dinner rows now {day,menu,recipeId}. Shopping/shifts
+unchanged. Matthew must paste + redeploy as NEW VERSION (same /exec,
+same TOKEN) before Recipe Box sync works; no new Google permission.
+Tests: tests/TestCodeGs.js 28/28 (Node, mocked Sheets) + node --check.
+Fridge app dinner-tap deep link is a separate Fridge Hub revision:
+launch com.muse.recipebox with extra "recipe_id"=<uuid> (or
+recipebox://recipe/<uuid>); manual dinner edits must send recipeId=""
+to unlink, preserving sends the stored recipeId.
