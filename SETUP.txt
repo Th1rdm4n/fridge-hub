@@ -1,10 +1,10 @@
-FRIDGE HUB v1.1 - SHOPPING + DINNER SYNC SETUP
+FRIDGE HUB - SHOPPING + DINNER SYNC SETUP
 ==============================================
 One-time, about 5 minutes, on a computer. No Google Cloud project,
 no sign-in on the tablet, nothing expires or needs reconnecting.
 Kelly never does any of this - she just edits the Sheet.
 
-You need two files from Muse: Fridge-Hub.apk (install on the Fire HD 8)
+You need two files from Muse: Fridge-Hub.apk (install on the Chromebook Duet)
 and Code.gs (its contents get pasted in step 2 below).
 
 STEP 1 - CREATE THE SHEET

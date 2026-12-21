@@ -5,7 +5,69 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.6.1 (versionCode 16), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.7.0 (versionCode 17), minSdk 26, targetSdk 34.
+- v2.7.0 commercial-grade UI consistency polish (Dec 20, 2026,
+  Matthew: "Looks for any flaws in the UI and really polish it up
+  overall. I want this looking like an expensive paid commercial
+  app."): NO functional/protocol changes — Code.gs untouched,
+  same prefs/actions/dialog flows, try/catch+toasts retained.
+  Design system in Retro.java + MainActivity helpers: refined
+  paper/orange tokens with measured contrast (INK 12.3:1, MUTED
+  #525D68 6.3:1 replaces #6B7280, text-orange ORANGE_DARK #C2410C
+  5.2:1 replaces #EA580C 3.6:1, RED_DEEP #B91C1C, vivid ORANGE is
+  accent/fill only), one type family (theme sans-serif-condensed
+  -> sans-serif so dialogs/inputs match programmatic text),
+  radii system (cards/heroes 16, buttons/cells 12, chips 9, pills
+  round, dialogs 20), button hierarchy (primary filled orange
+  gradient ORANGE_DARK->ORANGE_DEEP / secondary orange-outline /
+  destructive muted-red outline — teal/avocado/dark/red filled
+  slabs retired), RippleDrawable pressed feedback on every
+  tappable surface (was: none anywhere), card elevation 2dp /
+  hero 4dp, eyebrow/pageTitle/sectionTitle/divider helpers,
+  styleField (bordered 56dp inputs — Settings fields were
+  white-on-white invisible), styleCheck (orange tint, 52dp),
+  styleDialog (rounded paper window, 22sp ink title, 17sp
+  message, filled primary positive / text negative / red-text
+  neutral+destructive, 52dp buttons; DELETE/CLEAR WEEK no longer
+  look like SAVE). Flaws fixed by surface — Header/tabs: status
+  13sp->14 muted, clock truly centered (title/status equal
+  240dp), unselected tabs cream-on-paper invisible -> white +
+  border, selected gradient+lift. Calendar: event titles were
+  11sp full-color (orange-on-white 2.8:1) -> 12sp ink with
+  colored dot, +N more muted bold, selected ring teal -> orange,
+  today gradient, chips orange-dark, day panel dividers + empty
+  state, mini-month monospace text block ([today] broke columns)
+  -> real grid with filled today pill + red weekends. Keegan:
+  hero unified (gradient, eyebrow, countdown pill), upcoming
+  rows dividers/60dp/ripple, grid today gradient + shift-time
+  soft pill, day dialog dividers + red delete hint, add-shift
+  eyebrow labels + bordered fields + START/END cream group
+  cards, checkbox styled. Futsal: teal gradient hero + countdown
+  pill, upcoming dividers, kit reminder soft-orange card.
+  Dinner: cells borderless -> white card + border, today soft
+  tint + orange ring + TODAY chip, notes grey italic text ->
+  cream inset card 48dp tap target, EDIT/NOTES pills 40dp ->
+  48dp, empty state italic muted, CLEAR WEEK red slab ->
+  destructive outline, edit dialog entry dividers + destructive
+  DELETE/CLEAR DAY. Shopping: banners bordered soft-orange,
+  input bordered, ADD primary (was avocado), Clear/Refresh
+  secondary, rows dividers/60dp/ripple, added-by quiet suffix
+  (smaller muted span), done check teal-deep. Weather: metric
+  eyebrow labels, forecast ragged text lines -> aligned
+  day/desc/H-L columns with dividers, Steelers hero unified,
+  headings one size/color. Settings: section titles above field
+  labels in hierarchy (labels were teal shouting), help 14->15sp
+  muted, SAVE/CONNECT primary, DISCONNECT destructive, EXPORT/
+  GITHUB/clear-cache secondary, stale footer "2.4.4" -> 2.7.0
+  centered (also Logg header 1.1 -> 2.7.0, SETUP.txt Fire HD 8
+  -> Duet). Emoji audit: functional set kept (⚙ 📍 📖 📝 ✎ 🚗
+  ⚠ ↻), 🎉 empty states removed, fullwidth ＋ -> +, location
+  links shortened to "· drive time ›" with real 48dp target
+  (was text+6dp). Desktop tests 247/247 unchanged + Code.gs
+  70/70 + node --check (Code.gs byte-unchanged). On-device tap/
+  visual test pending Matthew photo — dialog window rounding,
+  ripple/elevation rendering, and Duet fit are the things only
+  the real screen can confirm.
 - v2.6.1 dinner NOTES + CLEAR WEEK + pill buttons (Dec 20, 2026,
   Matthew: "Edit buttons look better. Can we add a notes button beside
   it for Kelly to put cooking instructions? Do the day menu fields

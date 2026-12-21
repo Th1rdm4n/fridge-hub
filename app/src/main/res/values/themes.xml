@@ -1,9 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- v2.7.0: one type family (sans-serif, matching Retro.HEAD/BODY;
+         the old sans-serif-condensed made dialogs/inputs clash with
+         programmatic text), text-orange accent for framework widgets
+         (checkboxes, pickers, dialog buttons before code styling). -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FAF7F2</item>
-        <item name="android:colorAccent">#F97316</item>
+        <item name="android:colorAccent">#C2410C</item>
         <item name="android:textColorPrimary">#263238</item>
-        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:textColorSecondary">#525D68</item>
+        <item name="android:textColorHint">#525D68</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+    </style>
+
+    <style name="AppDialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#C2410C</item>
+        <item name="android:textColorPrimary">#263238</item>
+        <item name="android:textColorSecondary">#525D68</item>
     </style>
 </resources>
