@@ -5,7 +5,29 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.8.0 (versionCode 18), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.8.1 (versionCode 19), minSdk 26, targetSdk 34.
+- v2.8.1 phone layout (Dec 20, 2026, Matthew phone screenshot +
+  clarifications: "the tabs aren't in a straight line, two are
+  lower" / UI sat low): root cause was equal-weight tab buttons at
+  phone width (~800dp landscape) wrapping KEEGAN'S WORK and
+  WEATHER + SPORTS to two lines inside fixed 56dp height — those
+  two tabs sat lower/clipped, ragged row; plus 240+240dp header
+  squeezing clock/status into a tall block. Fix: Responsive.java
+  breakpoints (narrow <1000dp, compact <600dp; Duet ~1280dp
+  unchanged). Narrow: short single-line labels (WORK, WEATHER),
+  all tabs same 48dp height, top-aligned row, text vertically
+  centered, horizontal scroller with gear pinned outside (always
+  reachable), selected tab scrolls into view. Compact header:
+  title+clock row, date+status single ellipsized line, slimmer
+  wave, page bottom padding 64->28dp. Orientation lock removed
+  (phones get portrait; Duet landscape as mounted);
+  onConfigurationChanged rebuilds shell preserving tab. Narrow
+  audit: calendar grid/day-panel stack, Keegan head/grid/upcoming
+  stack, dinner 4->3/2/1 columns by width, weather cols stack +
+  metrics 3->2 compact, futsal/keegan date columns narrower.
+  Code.gs unchanged. Desktop tests 288/288 (20 new Responsive).
+  On-device verify: phone portrait+landscape tab row straight,
+  gear reachable, rotate keeps tab; Duet unchanged.
 - v2.8.0 QR setup sharing (Dec 20, 2026, Matthew approved):
   Settings -> SHARED GOOGLE SHEET gains SHARE SETUP / IMPORT SETUP
   so a connected device can set up Recipe Box or another Fridge
