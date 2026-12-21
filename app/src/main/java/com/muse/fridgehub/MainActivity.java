@@ -54,7 +54,9 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.10.5: custom FridgeDialog
+ * (1920x1200 landscape, minSdk 26). v2.10.6: FridgeDialog polish (dim scrim actually flagged on,
+stroked/elevated card, size-to-content capped height; add-shift
+form restructured). v2.10.5: custom FridgeDialog
  * (transparent window, own card, TextView buttons) replaces
  * AlertDialog everywhere -- square-top dialog buttons persisted
  * through v2.10.4. v2.10.0: Duet two-row bottom
@@ -878,7 +880,13 @@ public class MainActivity extends Activity {
                     android.R.style.Theme_Translucent_NoTitleBar);
             card = new LinearLayout(MainActivity.this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(rounded(Retro.PAPER, 20));
+            // v2.10.6: popups must read as popups -- warm orange-
+            // tinted stroke + real elevation shadow over a dimmed
+            // scrim (dinner/notes blended into the page panels).
+            GradientDrawable cardBg = rounded(Retro.PAPER, 20);
+            cardBg.setStroke(dp(2), Color.rgb(0xE8, 0xC9, 0xA8));
+            card.setBackground(cardBg);
+            card.setElevation(dp(24));
             card.setPadding(dp(24), dp(20), dp(24), dp(16));
             card.setClipChildren(false);
             card.setClipToPadding(false);
@@ -898,13 +906,32 @@ public class MainActivity extends Activity {
             buttonRow.setPadding(0, dp(12), 0, 0);
             buttonRow.setClipChildren(false);
             buttonRow.setClipToPadding(false);
+            // Hairline above the button row: separates actions
+            // from form content (add-shift photo read as one blob).
+            View rule = new View(MainActivity.this);
+            rule.setBackgroundColor(Retro.LINE_GREY);
+            LinearLayout.LayoutParams rlp =
+                    new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+            rlp.setMargins(0, dp(10), 0, 0);
+            card.addView(rule, rlp);
             card.addView(buttonRow,
                     new LinearLayout.LayoutParams(-1, -2));
-            dialog.setContentView(card);
+            // Transparent padded wrapper so the card shadow has
+            // room to fall instead of clipping at the window edge.
+            FrameLayout wrap = new FrameLayout(MainActivity.this);
+            wrap.setPadding(dp(20), dp(20), dp(20), dp(20));
+            wrap.setClipChildren(false);
+            wrap.setClipToPadding(false);
+            wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
+            dialog.setContentView(wrap);
             dialog.setCanceledOnTouchOutside(true);
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(
                         new ColorDrawable(Color.TRANSPARENT));
+                // dimAmount alone does nothing without the flag --
+                // that is why v2.10.5 popups had no scrim at all.
+                dialog.getWindow().addFlags(WindowManager.LayoutParams
+                        .FLAG_DIM_BEHIND);
                 dialog.getWindow().setDimAmount(0.45f);
                 dialog.getWindow().setSoftInputMode(
                         WindowManager.LayoutParams
@@ -924,8 +951,9 @@ public class MainActivity extends Activity {
             return this;
         }
 
-        /** Form dialogs: near-full height, body scrolls between the
-         *  fixed title and the fixed button row (IME resizes). */
+        /** Form dialogs: body may scroll between the fixed title
+         *  and button row when content exceeds the height cap
+         *  (size-to-content since v2.10.6; IME resizes). */
         FridgeDialog tall() { tall = true; return this; }
 
         FridgeDialog widthFraction(double f) {
@@ -971,26 +999,38 @@ public class MainActivity extends Activity {
                     buttonRow.getChildAt(i).setLayoutParams(lp);
                 }
             }
-            if (tall) {
-                LinearLayout.LayoutParams blp =
-                        new LinearLayout.LayoutParams(-1, 0, 1f);
-                body.setLayoutParams(blp);
-                if (body.getChildCount() == 1
-                        && body.getChildAt(0) instanceof ScrollView) {
-                    body.getChildAt(0).setLayoutParams(
-                            new LinearLayout.LayoutParams(-1, -1));
-                }
-            }
             dialog.show();
             if (dialog.getWindow() != null) {
                 android.util.DisplayMetrics dm =
                         getResources().getDisplayMetrics();
                 double frac = widthFraction > 0 ? widthFraction
-                        : (narrow() ? 0.94 : 0.80);
+                        : (narrow() ? 0.94 : 0.78);
                 int w = (int) (dm.widthPixels * frac);
-                if (!narrow()) w = Math.min(w, dp(820));
-                int h = tall ? (int) (dm.heightPixels * 0.92)
-                        : WindowManager.LayoutParams.WRAP_CONTENT;
+                if (!narrow()) w = Math.min(w, dp(760));
+                // v2.10.6: size to content, cap at 92% of screen
+                // height. tall() used to force 92% always, which
+                // stretched the add-shift email field over the
+                // button row and left dinner edit mostly empty.
+                // Measure the card at final width; only when the
+                // content truly exceeds the cap does the body
+                // become the weighted scrolling region.
+                int maxH = (int) (dm.heightPixels * 0.92);
+                card.measure(
+                        View.MeasureSpec.makeMeasureSpec(
+                                w - dp(40), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(
+                                0, View.MeasureSpec.UNSPECIFIED));
+                int desired = card.getMeasuredHeight() + dp(40);
+                int h = Math.min(desired, maxH);
+                if (desired > maxH) {
+                    body.setLayoutParams(
+                            new LinearLayout.LayoutParams(-1, 0, 1f));
+                    if (body.getChildCount() == 1
+                            && body.getChildAt(0) instanceof ScrollView) {
+                        body.getChildAt(0).setLayoutParams(
+                                new LinearLayout.LayoutParams(-1, -1));
+                    }
+                }
                 dialog.getWindow().setLayout(w, h);
                 View decor = dialog.getWindow().getDecorView();
                 if (decor instanceof ViewGroup) {
@@ -1854,7 +1894,7 @@ public class MainActivity extends Activity {
         t.setLetterSpacing(0.08f);
         t.setGravity(Gravity.CENTER);
         col.addView(t);
-        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(150)));
+        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(132)));
         return col;
     }
 
@@ -1872,7 +1912,8 @@ public class MainActivity extends Activity {
             titleF.setSingleLine(true);
             styleField(titleF);
             box.addView(eyebrow("TITLE", Retro.FADED));
-            box.addView(titleF);
+            box.addView(titleF,
+                    new LinearLayout.LayoutParams(-1, -2));
             final EditText locF = new EditText(this);
             locF.setText(prefs.getString("keegan_default_location",
                     ShiftEntry.DEFAULT_LOCATION));
@@ -1882,7 +1923,8 @@ public class MainActivity extends Activity {
             TextView locLab = eyebrow("LOCATION", Retro.FADED);
             locLab.setPadding(0, dp(10), 0, 0);
             box.addView(locLab);
-            box.addView(locF);
+            box.addView(locF,
+                    new LinearLayout.LayoutParams(-1, -2));
 
             String[] mins = {"00", "15", "30", "45"};
             String[] ampm = {"AM", "PM"};
@@ -1942,7 +1984,10 @@ public class MainActivity extends Activity {
             invite.setText("Invite Kelly (shows on her phone)");
             styleCheck(invite);
             invite.setChecked(true);
-            box.addView(invite);
+            LinearLayout.LayoutParams invLp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            invLp.setMargins(0, dp(6), 0, 0);
+            box.addView(invite, invLp);
             final EditText inviteF = new EditText(this);
             inviteF.setText(prefs.getString("shift_invite_email", ""));
             inviteF.setHint("Kelly's email");
@@ -1951,7 +1996,12 @@ public class MainActivity extends Activity {
             inviteF.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
             styleField(inviteF);
-            box.addView(inviteF);
+            // Email on its own full-width row, explicit wrap height
+            // so it can never stretch over the button row again.
+            LinearLayout.LayoutParams emailLp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            emailLp.setMargins(0, dp(2), 0, dp(4));
+            box.addView(inviteF, emailLp);
 
             final Runnable refreshSummary = new Runnable() {
                 public void run() {
@@ -1985,6 +2035,7 @@ public class MainActivity extends Activity {
                     "EEEE, MMMM d", Locale.US).format(new Date(dayMs));
             final FridgeDialog dlg = new FridgeDialog(title)
                     .view(sv).tall()
+                    .widthFraction(narrow() ? 0.94 : 0.72)
                     .button("Cancel", BTN_TEXT, null)
                     .button("SAVE SHIFT", BTN_PRIMARY, null, false);
             final TextView save = dlg.primaryBtn;
