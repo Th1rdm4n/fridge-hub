@@ -1036,6 +1036,28 @@ public class TestFridge {
         check("QR scanned code imports",
                 SetupCode.decode(scanned).token.equals("demo-token-42"));
 
+        // ---- Responsive (v2.8.1 phone layout) ----
+        check("resp Duet 1280 wide", !Responsive.narrow(1280));
+        check("resp phone landscape 800 narrow", Responsive.narrow(800));
+        check("resp phone portrait 400 compact", Responsive.compact(400));
+        check("resp 800 not compact", !Responsive.compact(800));
+        check("resp boundary 1000 wide", !Responsive.narrow(1000));
+        check("resp boundary 999 narrow", Responsive.narrow(999));
+        check("resp zero width safe", !Responsive.narrow(0) && !Responsive.compact(0));
+        check("resp full keegan label", Responsive.tabLabel(1, false).equals("KEEGAN'S WORK"));
+        check("resp short work label", Responsive.tabLabel(1, true).equals("WORK"));
+        check("resp short weather label", Responsive.tabLabel(5, true).equals("WEATHER"));
+        check("resp gear label both", Responsive.tabLabel(6, true).equals(Responsive.tabLabel(6, false)));
+        check("resp bad idx empty", Responsive.tabLabel(99, true).equals(""));
+        check("resp dinner Duet 4", Responsive.dinnerColumns(1280) == 4);
+        check("resp dinner phone-land 3", Responsive.dinnerColumns(800) == 3);
+        check("resp dinner large-portrait 2", Responsive.dinnerColumns(560) == 2);
+        check("resp dinner small-portrait 1", Responsive.dinnerColumns(400) == 1);
+        check("resp metrics portrait 2", Responsive.metricColumns(400) == 2);
+        check("resp metrics wide 3", Responsive.metricColumns(1280) == 3);
+        check("resp padding compact 12", Responsive.pagePaddingDp(400) == 12);
+        check("resp padding wide 20", Responsive.pagePaddingDp(1280) == 20);
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
