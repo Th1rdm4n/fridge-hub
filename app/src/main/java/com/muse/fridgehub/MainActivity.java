@@ -888,8 +888,11 @@ public class MainActivity extends Activity {
             card.setBackground(cardBg);
             card.setElevation(dp(24));
             card.setPadding(dp(24), dp(20), dp(24), dp(16));
-            card.setClipChildren(false);
-            card.setClipToPadding(false);
+            // v2.10.7: card/body CLIP. With clip off, a height-
+            // capped dialog let body content (add-shift email
+            // field) paint over the fixed button row.
+            card.setClipChildren(true);
+            card.setClipToPadding(true);
             if (title != null && title.length() > 0) {
                 TextView t = text(title, 22, Retro.INK, true);
                 t.setPadding(0, 0, 0, dp(8));
@@ -897,8 +900,8 @@ public class MainActivity extends Activity {
             }
             body = new LinearLayout(MainActivity.this);
             body.setOrientation(LinearLayout.VERTICAL);
-            body.setClipChildren(false);
-            body.setClipToPadding(false);
+            body.setClipChildren(true);
+            body.setClipToPadding(true);
             card.addView(body, new LinearLayout.LayoutParams(-1, -2));
             buttonRow = new LinearLayout(MainActivity.this);
             buttonRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1022,13 +1025,25 @@ public class MainActivity extends Activity {
                                 0, View.MeasureSpec.UNSPECIFIED));
                 int desired = card.getMeasuredHeight() + dp(40);
                 int h = Math.min(desired, maxH);
+                // v2.10.7: card must FILL the window height.
+                // Wrap-height card + weighted body inside a
+                // capped window overflowed: body kept its full
+                // measured height and painted over the button
+                // row (add-shift email behind Cancel/SAVE).
+                card.setLayoutParams(
+                        new FrameLayout.LayoutParams(-1, -1));
                 if (desired > maxH) {
                     body.setLayoutParams(
                             new LinearLayout.LayoutParams(-1, 0, 1f));
                     if (body.getChildCount() == 1
                             && body.getChildAt(0) instanceof ScrollView) {
-                        body.getChildAt(0).setLayoutParams(
+                        ScrollView bodySv =
+                                (ScrollView) body.getChildAt(0);
+                        bodySv.setLayoutParams(
                                 new LinearLayout.LayoutParams(-1, -1));
+                        bodySv.setClipChildren(true);
+                        bodySv.setClipToPadding(true);
+                        bodySv.setFillViewport(false);
                     }
                 }
                 dialog.getWindow().setLayout(w, h);
@@ -1894,7 +1909,7 @@ public class MainActivity extends Activity {
         t.setLetterSpacing(0.08f);
         t.setGravity(Gravity.CENTER);
         col.addView(t);
-        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(132)));
+        col.addView(p, new LinearLayout.LayoutParams(dp(84), dp(112)));
         return col;
     }
 
@@ -2030,7 +2045,11 @@ public class MainActivity extends Activity {
             refreshSummary.run();
 
             ScrollView sv = new ScrollView(this);
-            sv.addView(box);
+            sv.setClipChildren(true);
+            sv.setClipToPadding(true);
+            sv.setFillViewport(false);
+            box.setClipChildren(true);
+            sv.addView(box, new ScrollView.LayoutParams(-1, -2));
             String title = "Add shift — " + new SimpleDateFormat(
                     "EEEE, MMMM d", Locale.US).format(new Date(dayMs));
             final FridgeDialog dlg = new FridgeDialog(title)
