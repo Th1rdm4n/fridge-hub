@@ -18,8 +18,10 @@ import java.util.List;
  *
  * Sheet layout (tabs/headers created by the script if missing):
  *   "Shopping": A=item, B=done (TRUE/FALSE), C=added-by
- *   "Dinner":   A=day (Mon..Sun), B=menu text   (rows 2-8, Mon first)
- * The sheet is shared with your household as Editor, so both phones + fridge
+ *   "Dinner":   A=day (Mon..Sun), B=menu text, C=recipeId (optional,
+ *               v2.5.0; rows 2-8, Mon first). Older scripts have no
+ *               column C and dinner rows simply carry no recipeId.
+ * The sheet is shared with Kelly as Editor, so both phones + fridge
  * edit the same lists — the thing Google Tasks could not do.
  */
 public final class GoogleSheets {
@@ -196,24 +198,49 @@ public final class GoogleSheets {
 
     // ---------- Dinner ----------
 
+    /**
+     * Returns DinnerLink.Entry[7] Mon..Sun (menu + optional recipeId).
+     * Parsing lives in DinnerLink so it is desktop-tested; a script that
+     * predates the recipeId column just yields blank ids.
+     */
+    public static DinnerLink.Entry[] readDinnerEntries(Context c)
+            throws Exception {
+        JSONArray vals = getData(c, false).optJSONArray("dinner");
+        return DinnerLink.parse(vals == null ? null : vals.toString());
+    }
+
     /** Returns String[7] Mon..Sun ("" when blank / day row missing). */
     public static String[] readDinner(Context c) throws Exception {
+        DinnerLink.Entry[] entries = readDinnerEntries(c);
         String[] out = new String[7];
-        for (int i = 0; i < 7; i++) out[i] = "";
-        JSONArray vals = getData(c, false).optJSONArray("dinner");
-        if (vals == null) return out;
-        for (int i = 0; i < vals.length(); i++) {
-            JSONObject o = vals.getJSONObject(i);
-            String day = o.optString("day").trim();
-            for (int d = 0; d < 7; d++)
-                if (DAYS[d].equalsIgnoreCase(day)) out[d] = o.optString("menu").trim();
-        }
+        for (int i = 0; i < 7; i++) out[i] = entries[i].menu;
         return out;
     }
 
-    public static void writeDinner(Context c, int dayIdx, String menu) throws Exception {
-        mutate(c, "dinner", new String[][]{
-                {"day", DAYS[dayIdx]}, {"menu", menu}});
+    public static void writeDinner(Context c, int dayIdx, String menu)
+            throws Exception {
+        writeDinner(c, dayIdx, menu, "");
+    }
+
+    /**
+     * Write one day's menu + recipeId ("" clears the link). Sent as the
+     * long-standing action=dinner with a recipeId param: new scripts store
+     * it in Dinner column C, old scripts ignore the extra param (menu still
+     * saves; the link clear only takes effect once the new Code.gs is
+     * deployed). If a future script renames the action to dinnerSet (the
+     * name Recipe Box uses), an "Unknown action" answer retries once
+     * under that name with the same params.
+     */
+    public static void writeDinner(Context c, int dayIdx, String menu,
+                                   String recipeId) throws Exception {
+        String[][] params = DinnerLink.writeParams(dayIdx, menu, recipeId);
+        try {
+            mutate(c, "dinner", params);
+        } catch (Exception e) {
+            if (!ShiftEntry.isUnknownAction(e.getMessage())) throw e;
+            Logg.log("dinner action unknown, retrying as dinnerSet");
+            mutate(c, "dinnerSet", params);
+        }
     }
 
     // ---------- Keegan shifts -> Google Calendar (v2.4.0) ----------

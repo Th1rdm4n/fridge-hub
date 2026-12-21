@@ -603,6 +603,79 @@ public class TestFridge {
                 DriveTime.streetAddressOnly(ShiftEntry.DEFAULT_LOCATION)
                         .equals("2010 Village Center Dr, Tarentum, PA 15084"));
 
+        // ---- DinnerLink (v2.5.0 dinner -> Recipe Box) ----
+        // New script: recipeId present on linked days only
+        DinnerLink.Entry[] dl = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"menu\":\"Tacos\",\"recipeId\":\"r-123\"},"
+            + "{\"day\":\"Tue\",\"menu\":\"Leftovers\"},"
+            + "{\"day\":\"Wed\",\"menu\":\"Chili\",\"recipeId\":\"\"},"
+            + "{\"day\":\"Thu\",\"menu\":\"\",\"recipeId\":\"r-orphan\"},"
+            + "{\"day\":\"Fri\",\"menu\":\"Pizza night\",\"recipeId\":42},"
+            + "{\"day\":\"Sat\",\"menu\":\"Soup\",\"recipeId\":null},"
+            + "{\"day\":\"Sun\",\"menu\":\"Roast\",\"recipe_id\":\"r-9\"}]");
+        check("dinner linked id", dl[0].menu.equals("Tacos")
+                && dl[0].recipeId.equals("r-123") && dl[0].hasRecipe());
+        check("dinner no id field plain", dl[1].menu.equals("Leftovers")
+                && dl[1].recipeId.equals("") && !dl[1].hasRecipe());
+        check("dinner blank id plain", dl[2].recipeId.equals("")
+                && !dl[2].hasRecipe());
+        check("dinner orphan id dropped", dl[3].menu.equals("")
+                && dl[3].recipeId.equals(""));
+        check("dinner numeric id", dl[4].recipeId.equals("42")
+                && dl[4].hasRecipe());
+        check("dinner null id plain", dl[5].recipeId.equals(""));
+        check("dinner recipe_id alias", dl[6].recipeId.equals("r-9"));
+        // Old script payload (no recipeId anywhere) parses as before
+        DinnerLink.Entry[] old = DinnerLink.parse(
+            "[{\"day\":\"Mon\",\"menu\":\"Tacos\"},{\"day\":\"Sun\","
+            + "\"menu\":\"Roast, potatoes\"}]");
+        check("dinner old payload", old[0].menu.equals("Tacos")
+                && old[0].recipeId.equals("") && old[6].menu.equals("Roast, potatoes")
+                && old[3].menu.equals(""));
+        // Escapes/commas/braces inside menu text, full day name, out of order
+        DinnerLink.Entry[] esc = DinnerLink.parse(
+            "[{\"day\":\"Friday\",\"menu\":\"Mac \\\"n\\\" cheese, {big}\","
+            + "\"recipeId\":\"a/b\"},{\"day\":\"Mon\",\"menu\":\"Line\\nbreak\"}]");
+        check("dinner escapes + full day", esc[4].menu.equals("Mac \"n\" cheese, {big}")
+                && esc[4].recipeId.equals("a/b") && esc[0].menu.equals("Line\nbreak"));
+        // Positional rows + missing/garbled input never throw
+        DinnerLink.Entry[] pos = DinnerLink.parse(
+            "[[\"Mon\",\"Tacos\",\"r-1\"],[\"Tue\",\"Salad\"]]");
+        check("dinner positional rows", pos[0].recipeId.equals("r-1")
+                && pos[1].menu.equals("Salad") && pos[1].recipeId.equals(""));
+        check("dinner null input blank", DinnerLink.parse(null)[0].menu.equals(""));
+        check("dinner garbled input blank",
+                DinnerLink.parse("not json")[6].recipeId.equals(""));
+        check("dinner empty array blank", DinnerLink.parse("[]")[2].menu.equals(""));
+        // Edit rule: unchanged name preserves, changed/cleared drops
+        check("edit unchanged preserves",
+                DinnerLink.resolveRecipeId("Tacos", "r-123", "Tacos").equals("r-123"));
+        check("edit whitespace-only preserves",
+                DinnerLink.resolveRecipeId("Tacos", "r-123", "  Tacos ").equals("r-123"));
+        check("edit changed clears",
+                DinnerLink.resolveRecipeId("Tacos", "r-123", "Burritos").equals(""));
+        check("edit cleared clears",
+                DinnerLink.resolveRecipeId("Tacos", "r-123", "").equals(""));
+        check("edit plain stays plain",
+                DinnerLink.resolveRecipeId("Leftovers", "", "Leftovers").equals(""));
+        check("edit case change clears",
+                DinnerLink.resolveRecipeId("Tacos", "r-123", "tacos").equals(""));
+        // Display + write params
+        check("display linked has book",
+                DinnerLink.displayText(dl[0]).contains("Tacos")
+                && DinnerLink.displayText(dl[0]).contains("\uD83D\uDCD6"));
+        check("display plain no book",
+                DinnerLink.displayText(dl[1]).equals("Leftovers"));
+        String[][] wp = DinnerLink.writeParams(0, "Tacos", "r-123");
+        check("write params carry id", wp[0][1].equals("Mon")
+                && wp[1][1].equals("Tacos") && wp[2][0].equals("recipeId")
+                && wp[2][1].equals("r-123"));
+        check("write params clear is empty",
+                DinnerLink.writeParams(0, "Burritos", null)[2][1].equals(""));
+        check("cleanId junk", DinnerLink.cleanId(" null ").equals("")
+                && DinnerLink.cleanId(null).equals("")
+                && DinnerLink.cleanId(" r-1 ").equals("r-1"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

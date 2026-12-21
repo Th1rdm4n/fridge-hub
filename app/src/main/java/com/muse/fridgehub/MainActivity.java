@@ -1441,8 +1441,19 @@ public class MainActivity extends Activity {
 
     /** Dinner tab button: Kelly pulls the tablet off the fridge to cook. */
     private void launchRecipeBox() {
+        launchRecipeBox("");
+    }
+
+    /**
+     * Open Recipe Box, optionally straight to one recipe (v2.5.0 dinner
+     * link). The id rides under both extra names Recipe Box might read
+     * ('recipe_id' + 'recipeId'); blank id = plain launch, as before.
+     */
+    private void launchRecipeBox(String recipeId) {
+        String id = DinnerLink.cleanId(recipeId);
         try {
-            Logg.log("recipe box launch attempt");
+            Logg.log("recipe box launch attempt"
+                    + (id.length() > 0 ? " recipeId=" + id : ""));
             Intent i = getPackageManager()
                     .getLaunchIntentForPackage("com.muse.recipebox");
             if (i == null) {
@@ -1450,11 +1461,19 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this)
                         .setTitle("Recipe Box")
                         .setMessage("Recipe Box isn't installed on this device.\n\n"
-                                + "Install Recipe-Box.apk on the Duet, then this "
-                                + "button opens it right from the dinner menu.")
+                                + "Install Recipe-Box.apk on the Duet, then "
+                                + (id.length() > 0
+                                        ? "tapping a 📖 dinner opens its recipe "
+                                                + "right from the dinner menu."
+                                        : "this button opens it right from the "
+                                                + "dinner menu."))
                         .setPositiveButton("OK", null)
                         .show();
                 return;
+            }
+            if (id.length() > 0) {
+                i.putExtra("recipe_id", id);
+                i.putExtra("recipeId", id);
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
@@ -1874,13 +1893,22 @@ public class MainActivity extends Activity {
         return d;
     }
 
+    /** Recipe Box link per day (v2.5.0); "" = plain text dinner. */
+    private String[] dinnerRecipeLocal() {
+        String[] d = new String[7];
+        for (int i = 0; i < 7; i++)
+            d[i] = DinnerLink.cleanId(prefs.getString("dinner_recipe_" + i, ""));
+        return d;
+    }
+
     private void renderDinner(LinearLayout page) {
         page.addView(text("WEEKLY DINNER MENU", 22, Retro.ORANGE_DARK, true));
         page.addView(text(GoogleSheets.connected(this)
-                ? "Synced with the shared Google Sheet (Dinner tab). Tap a day to edit."
-                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap a day to edit.",
+                ? "Synced with the shared Google Sheet (Dinner tab). Tap a day to edit; tap a 📖 dinner to open its recipe."
+                : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. Tap a day to edit; tap a 📖 dinner to open its recipe.",
                 15, Retro.FADED, false));
         String[] dinner = dinnerLocal();
+        String[] dinnerRecipe = dinnerRecipeLocal();
         int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7; // Mon=0
         LinearLayout row1 = new LinearLayout(this);
         LinearLayout row2 = new LinearLayout(this);
@@ -1896,8 +1924,30 @@ public class MainActivity extends Activity {
             cell.addView(text(DAYS_FULL[i].toUpperCase(Locale.US)
                     + (i == todayIdx ? "  • TODAY" : ""), 16,
                     i == todayIdx ? Retro.CHOC : Retro.AVOCADO_DEEP, true));
-            cell.addView(text(dinner[i].length() > 0 ? dinner[i] : "— tap to plan —",
-                    21, Retro.CHOC, dinner[i].length() > 0));
+            DinnerLink.Entry entry = new DinnerLink.Entry();
+            entry.menu = dinner[i];
+            entry.recipeId = dinnerRecipe[i];
+            if (entry.hasRecipe()) {
+                // Linked dinner (planned from Recipe Box): name is the
+                // link — 📖 + underline, tap opens that recipe. The rest
+                // of the cell still tap-to-edits like every other day.
+                final String recipeId = entry.recipeId;
+                TextView link = text(DinnerLink.displayText(entry), 21,
+                        Retro.ORANGE_DARK, true);
+                link.setPaintFlags(link.getPaintFlags()
+                        | Paint.UNDERLINE_TEXT_FLAG);
+                link.setPadding(0, dp(4), 0, dp(4));
+                link.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { launchRecipeBox(recipeId); }
+                });
+                cell.addView(link);
+                cell.addView(text("tap name for recipe • tap day to edit",
+                        13, Retro.FADED, false));
+            } else {
+                cell.addView(text(dinner[i].length() > 0 ? dinner[i]
+                                : "— tap to plan —",
+                        21, Retro.CHOC, dinner[i].length() > 0));
+            }
             cell.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { editDinner(idx); }
             });
@@ -1926,19 +1976,35 @@ public class MainActivity extends Activity {
     }
 
     private void editDinner(final int idx) {
+        final String oldMenu = dinnerLocal()[idx];
+        final String oldRecipeId = dinnerRecipeLocal()[idx];
         final EditText input = new EditText(this);
-        input.setText(dinnerLocal()[idx]);
+        input.setText(oldMenu);
         input.setHint("e.g. Tacos + Spanish rice");
         input.setTextSize(20);
-        new AlertDialog.Builder(this)
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), dp(4));
+        if (oldRecipeId.length() > 0 && oldMenu.length() > 0)
+            form.addView(text("📖 Linked to a Recipe Box recipe. Saving the "
+                    + "same name keeps the link; typing a different dinner "
+                    + "removes it.", 15, Retro.FADED, false));
+        form.addView(input);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(DAYS_FULL[idx] + " dinner")
-                .setView(input)
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                .setView(form);
+        b.setPositiveButton("Save", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
                         String val = input.getText().toString().trim();
-                        prefs.edit().putString("dinner_" + idx, val).apply();
+                        // Unchanged name keeps the recipe link; a manually
+                        // changed/cleared dinner drops it (DinnerLink rule).
+                        String recipeId = DinnerLink.resolveRecipeId(
+                                oldMenu, oldRecipeId, val);
+                        prefs.edit().putString("dinner_" + idx, val)
+                                .putString("dinner_recipe_" + idx, recipeId)
+                                .apply();
                         render();
-                        pushDinner(idx, val);
+                        pushDinner(idx, val, recipeId);
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -1952,12 +2018,20 @@ public class MainActivity extends Activity {
             public void run() {
                 try {
                     GoogleSheets.ensureSetup(MainActivity.this);
-                    String[] dinner = GoogleSheets.readDinner(MainActivity.this);
+                    DinnerLink.Entry[] dinner =
+                            GoogleSheets.readDinnerEntries(MainActivity.this);
                     SharedPreferences.Editor ed = prefs.edit();
                     boolean changed = false;
                     for (int i = 0; i < 7; i++) {
-                        if (!dinner[i].equals(prefs.getString("dinner_" + i, ""))) {
-                            ed.putString("dinner_" + i, dinner[i]);
+                        if (!dinner[i].menu.equals(
+                                prefs.getString("dinner_" + i, ""))) {
+                            ed.putString("dinner_" + i, dinner[i].menu);
+                            changed = true;
+                        }
+                        if (!dinner[i].recipeId.equals(DinnerLink.cleanId(
+                                prefs.getString("dinner_recipe_" + i, "")))) {
+                            ed.putString("dinner_recipe_" + i,
+                                    dinner[i].recipeId);
                             changed = true;
                         }
                     }
@@ -1972,13 +2046,15 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void pushDinner(final int idx, final String val) {
+    private void pushDinner(final int idx, final String val,
+                            final String recipeId) {
         if (!GoogleSheets.connected(this)) return;
         bg(new Runnable() {
             public void run() {
                 try {
                     GoogleSheets.ensureSetup(MainActivity.this);
-                    GoogleSheets.writeDinner(MainActivity.this, idx, val);
+                    GoogleSheets.writeDinner(MainActivity.this, idx, val,
+                            recipeId);
                 } catch (Exception e) {
                     Logg.log("dinner push failed: " + e.getMessage());
                     ui(new Runnable() { public void run() {

@@ -33,9 +33,12 @@ No root needed. like, then sideload the APK from the Releases page.
 - **Futsal** — the same calendar data filtered by keywords (default
   `futsal, dragons, soccer`, editable), next-game countdown card,
   upcoming games with court/location.
-- **Dinner** — Mon–Sun menu grid, tap a day to edit. OPEN RECIPE BOX
-  button launches the companion Recipe Box app (which has a FRIDGE HUB
-  button back) — pull the tablet off the fridge and cook from the card.
+- **Dinner** — Mon–Sun menu grid, tap a day to edit. A dinner planned
+  from Recipe Box shows a book marker + underline; tapping its name opens
+  that exact recipe in Recipe Box (editing the name by hand unlinks it).
+  OPEN RECIPE BOX button launches the companion Recipe Box app (which has
+  a FRIDGE HUB button back) — pull the tablet off the fridge and cook
+  from the card.
 - **Shopping** — shared list, tap to check off, add items from the fridge.
 - **Weather + Sports** — backyard conditions from your own Ambient
   Weather station (free API + application keys from ambientweather.net,

@@ -5,7 +5,23 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.4.4 (versionCode 13), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.5.0 (versionCode 14), minSdk 26, targetSdk 34.
+- v2.5.0 dinner -> Recipe Box linking (Dec 20, 2026): a dinner planned
+  from Recipe Box carries its recipe id through the shared Sheet (Dinner
+  tab column C `recipeId`; action=get rows gain optional `recipeId`,
+  absent/null/blank = plain text dinner as before). DINNER cell shows the
+  menu name with 📖 + underline when linked; tapping the name launches
+  Recipe Box (com.muse.recipebox, manifest <queries> already present)
+  with extras `recipe_id` and `recipeId` + NEW_TASK, not-installed dialog
+  if missing; tapping elsewhere in the cell still edits. Edit rule:
+  saving the same name preserves the link, changing/clearing the text
+  drops it (dialog says so when linked); writes always send `recipeId`
+  (empty = clear) on action=dinner, retrying once as dinnerSet on
+  "Unknown action". Pure logic DinnerLink.java; desktop tests 206/206
+  (24 new: parse with/without/numeric/null/alias/positional ids, escapes,
+  preserve/clear). Requires the updated Code.gs (recipeId column)
+  redeployed as a new version for links to flow; on the old script the
+  tab behaves exactly as v2.4.4. On-device tap test pending.
 - v2.4.4 shift default location full address (Dec 20, 2026, Matthew
   photo: first saved shift OK but LEAVE BY couldn't find bare
   "Walmart Pittsburgh Mills" -- suite fix v2.4.3 doesn't cover a bare
@@ -211,8 +227,10 @@ Sideload the APK; no root/unlock needed.
 - **FUTSAL** — same events filtered by keywords (default
   `futsal, dragons, lochy, soccer`, editable), next-up countdown card,
   upcoming list with location/court.
-- **DINNER** — Mon–Sun grid, tap a day to edit. Local storage; syncs to the
-  shared Sheet's "Dinner" tab via the Apps Script when connected.
+- **DINNER** — Mon–Sun grid, tap a day to edit; a dinner planned from
+  Recipe Box shows 📖 + underline and tapping its name opens that recipe.
+  Local storage; syncs to the shared Sheet's "Dinner" tab (incl. recipeId
+  column C) via the Apps Script when connected.
 - **SHOPPING** — shared Sheet's "Shopping" tab via the Apps Script: tap to
   check off (writes back, script verifies the row still holds that item),
   add item (append, added-by "Fridge"), clear checked (script deletes
