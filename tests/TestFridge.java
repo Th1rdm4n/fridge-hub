@@ -922,6 +922,120 @@ public class TestFridge {
                 noteOnly[5].entries.isEmpty()
                 && noteOnly[5].notes.equals("Kelly cooking"));
 
+
+        // ---- SetupCode QR sharing (v2.8.0) ----
+        // Cross-app fixture: independently produced (Python
+        // base64.urlsafe_b64encode of compact JSON, padding stripped)
+        // — Recipe Box must emit/accept this exact string.
+        String demoUrl =
+            "https://script.google.com/macros/s/EXAMPLE-DEPLOYMENT-ID/exec";
+        String fixture = "fridgehub-setup-v1:eyJ2IjoxLCJ1cmwiOiJodHRwczovL3Nj"
+            + "cmlwdC5nb29nbGUuY29tL21hY3Jvcy9zL0VYQU1QTEUtREVQTE9ZTUVOVC1JRC9l"
+            + "eGVjIiwidG9rZW4iOiJkZW1vLXRva2VuLTQyIn0";
+        check("setup encode matches cross-app fixture",
+                SetupCode.encode(demoUrl, "demo-token-42").equals(fixture));
+        SetupCode.Payload sp = SetupCode.decode(fixture);
+        check("setup decode fixture url", sp.url.equals(demoUrl));
+        check("setup decode fixture token", sp.token.equals("demo-token-42"));
+        // Round-trip with characters needing JSON escapes + unicode.
+        String trickyTok = "p\"a\\ss\nw\u00f6rd-\u2603";
+        SetupCode.Payload rt2 = SetupCode.decode(
+                SetupCode.encode(demoUrl, trickyTok));
+        check("setup round-trip escapes/unicode",
+                rt2.url.equals(demoUrl) && rt2.token.equals(trickyTok));
+        // Optional fields (incl. nested) are ignored on import.
+        String withExtra = "fridgehub-setup-v1:eyJ2IjoxLCJ1cmwiOiJodHRwczov"
+            + "L3NjcmlwdC5nb29nbGUuY29tL21hY3Jvcy9zL0VYQU1QTEUvZXhlYyIsInRva2Vu"
+            + "IjoiZGVtby10b2tlbi00MiIsIm5hbWUiOiJLaXRjaGVuIiwibmVzdGVkIjp7ImEi"
+            + "OlsxLDJdfX0";
+        SetupCode.Payload ex = SetupCode.decode(withExtra);
+        check("setup optional fields ignored",
+                ex.token.equals("demo-token-42")
+                && ex.url.endsWith("/EXAMPLE/exec"));
+        // Paste tolerance: surrounding message text + line wraps.
+        SetupCode.Payload wrapped = SetupCode.decode(
+                "here you go:\n" + fixture.substring(0, 40) + "\n"
+                + fixture.substring(40) + "  (family only!)");
+        check("setup paste wrap/surrounding text",
+                wrapped.token.equals("demo-token-42"));
+        // Padded Base64URL also accepted.
+        check("setup padded b64 accepted",
+                SetupCode.decode(fixture + "==").token
+                        .equals("demo-token-42"));
+        // Bad payloads all throw, and never echo the token.
+        String[] badCodes = {
+            "", "hello", "fridgehub-setup-v1:", "fridgehub-setup-v1:!!!",
+            "fridgehub-setup-v1:aGVsbG8=", // base64 "hello", not JSON
+            // {"v":2,...}
+            "fridgehub-setup-v1:eyJ2IjoyLCJ1cmwiOiJodHRwczovL3NjcmlwdC5nb29nbGUuY29tL21hY3Jvcy9zL0VYQU1QTEUvZXhlYyIsInRva2VuIjoiZGVtby10b2tlbi00MiJ9",
+            // {"v":1,"url":"https://x/exec"}  (no token)
+            "fridgehub-setup-v1:eyJ2IjoxLCJ1cmwiOiJodHRwczovL3gvZXhlYyJ9",
+            // {"v":1,"token":"demo-token-42"}  (no url)
+            "fridgehub-setup-v1:eyJ2IjoxLCJ0b2tlbiI6ImRlbW8tdG9rZW4tNDIifQ",
+            // {"v":1,"url":"http://x/exec","token":"t"}  (not https)
+            "fridgehub-setup-v1:eyJ2IjoxLCJ1cmwiOiJodHRwOi8veC9leGVjIiwidG9rZW4iOiJ0In0",
+            // {"v":1,"url":"https://x/dev","token":"t"}  (dev URL)
+            "fridgehub-setup-v1:eyJ2IjoxLCJ1cmwiOiJodHRwczovL3gvZGV2IiwidG9rZW4iOiJ0In0",
+        };
+        for (int i = 0; i < badCodes.length; i++) {
+            boolean threw2 = false, leaks = false;
+            try { SetupCode.decode(badCodes[i]); }
+            catch (Exception e) {
+                threw2 = true;
+                leaks = e.getMessage() != null
+                        && e.getMessage().contains("demo-token-42");
+            }
+            check("setup bad payload " + i + " rejected, no leak",
+                    threw2 && !leaks);
+        }
+        boolean encThrew = false;
+        try { SetupCode.encode("", "x"); } catch (Exception e) { encThrew = true; }
+        check("setup encode empty url rejected", encThrew);
+        encThrew = false;
+        try { SetupCode.encode(demoUrl, "  "); }
+        catch (Exception e) { encThrew = true; }
+        check("setup encode empty token rejected", encThrew);
+
+        // QR bitmap round-trip on desktop: ZXing encode the setup
+        // code to a matrix, render to luminance bytes, decode back
+        // through the same reader path the camera scanner uses.
+        java.util.Map<com.google.zxing.EncodeHintType, Object> qh =
+                new java.util.EnumMap<com.google.zxing.EncodeHintType,
+                        Object>(com.google.zxing.EncodeHintType.class);
+        qh.put(com.google.zxing.EncodeHintType.CHARACTER_SET, "UTF-8");
+        qh.put(com.google.zxing.EncodeHintType.ERROR_CORRECTION,
+                com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M);
+        qh.put(com.google.zxing.EncodeHintType.MARGIN, 2);
+        com.google.zxing.common.BitMatrix matrix =
+                new com.google.zxing.qrcode.QRCodeWriter().encode(
+                        fixture, com.google.zxing.BarcodeFormat.QR_CODE,
+                        512, 512, qh);
+        byte[] lum = new byte[512 * 512];
+        for (int y = 0; y < 512; y++)
+            for (int x = 0; x < 512; x++)
+                lum[y * 512 + x] = (byte) (matrix.get(x, y) ? 0 : 255);
+        com.google.zxing.PlanarYUVLuminanceSource src =
+                new com.google.zxing.PlanarYUVLuminanceSource(
+                        lum, 512, 512, 0, 0, 512, 512, false);
+        java.util.Map<com.google.zxing.DecodeHintType, Object> dh =
+                new java.util.EnumMap<com.google.zxing.DecodeHintType,
+                        Object>(com.google.zxing.DecodeHintType.class);
+        dh.put(com.google.zxing.DecodeHintType.POSSIBLE_FORMATS,
+                java.util.Collections.singletonList(
+                        com.google.zxing.BarcodeFormat.QR_CODE));
+        dh.put(com.google.zxing.DecodeHintType.TRY_HARDER, Boolean.TRUE);
+        com.google.zxing.MultiFormatReader reader2 =
+                new com.google.zxing.MultiFormatReader();
+        reader2.setHints(dh);
+        String scanned = reader2.decodeWithState(
+                new com.google.zxing.BinaryBitmap(
+                        new com.google.zxing.common.HybridBinarizer(src)))
+                .getText();
+        check("QR bitmap round-trip equals setup code",
+                scanned.equals(fixture));
+        check("QR scanned code imports",
+                SetupCode.decode(scanned).token.equals("demo-token-42"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

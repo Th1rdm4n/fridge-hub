@@ -41,7 +41,8 @@ STEP 3 - DEPLOY IT AS A WEB APP
     change the shopping list and dinner menu (nothing else).
 
 STEP 4 - CONNECT THE TABLET
-  - Install Fridge-Hub.apk on the Fire HD 8 and open Fridge Hub.
+  - Install Fridge-Hub.apk on the Chromebook Duet (or Android
+    phone/tablet) and open Fridge Hub.
   - Go to the gear (Settings) tab, "SHARED GOOGLE SHEET" section.
   - Paste the /exec URL, type the same token from step 2,
     and tap CONNECT.
@@ -186,3 +187,58 @@ dishes never erases its note; clearing a note never touches dishes.
 If you skip this redeploy, notes still work on the tablet but don't
 sync, and CLEAR WEEK clears the Sheet menu the old way (notes
 already in the Sheet may remain until you redeploy).
+
+
+UPDATE v2.8.0 - QR SETUP SHARING (no Code.gs change, no redeploy)
+========================================================================
+Fridge Hub v2.8.0 adds SHARE SETUP / IMPORT SETUP to Settings ->
+SHARED GOOGLE SHEET, so a connected device can set up Recipe Box or
+another Fridge Hub without anyone retyping the /exec URL + token.
+The Apps Script is unchanged - do NOT redeploy Code.gs for this.
+
+SHARE (on a device that is already connected):
+  1. Gear Settings -> SHARED GOOGLE SHEET -> SHARE SETUP.
+     (Greyed out until you CONNECT - it shares the saved, tested
+     URL + token. If you edited the fields, CONNECT first.)
+  2. It shows a QR code plus a copyable setup code
+     (starts with "fridgehub-setup-v1:"). COPY CODE puts it on
+     the clipboard.
+  3. WARNING: the QR/code is password-equivalent - it contains the
+     /exec URL + token, the only key to the lists. Family only.
+     Never post it, screenshot it for sharing, or send it outside
+     the household. Clear your clipboard after pasting.
+
+IMPORT (on the new device - Fridge Hub or Recipe Box):
+  1. Gear Settings -> IMPORT SETUP.
+  2. Paste the setup code, OR tap SCAN QR and aim the camera at
+     the SHARE SETUP QR on the other device (allow camera
+     permission when asked; if you deny it, paste instead - same
+     result). On the Duet the camera faces you and is awkward to
+     aim at another screen, so paste is the easy path there;
+     scanning works best from a phone.
+  3. IMPORT & TEST CONNECTION fills the URL + token, tests the
+     connection, and saves. "Connected" = done; shopping, dinner,
+     and recipes now sync with the family Sheet.
+
+NEW FAMILY / FRESH SETUP (template - start to finish)
+========================================================================
+For a household starting from scratch (generic version of the
+steps at the top of this file):
+  1. One person creates a Google Sheet (any name) and Shares it
+     with the other household members as Editor.
+  2. In the Sheet: Extensions > Apps Script, paste the entire
+     Code.gs, set TOKEN to your own secret word, save.
+  3. Deploy > New deployment > Web app: Execute as Me, Who has
+     access Anyone. Authorize (Advanced > Go to ... (unsafe) >
+     Allow - normal for your own script). Copy the /exec URL.
+  4. On the FIRST device (fridge tablet or a phone): install
+     Fridge Hub (or Recipe Box), gear Settings -> SHARED GOOGLE
+     SHEET, paste the /exec URL + token, tap CONNECT, confirm
+     "Connected".
+  5. Every other family device: on the connected device tap
+     SHARE SETUP; on the new device tap IMPORT SETUP and scan the
+     QR or paste the code. No retyping, no second Sheet, no
+     redeploy. Repeat per device.
+  6. Keep the QR/code inside the family. If it ever leaks, change
+     TOKEN in Code.gs, redeploy as a new version (same /exec URL),
+     reconnect one device with the new token, and re-share.

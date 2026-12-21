@@ -5,7 +5,39 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.7.0 (versionCode 17), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.8.0 (versionCode 18), minSdk 26, targetSdk 34.
+- v2.8.0 QR setup sharing (Dec 20, 2026, Matthew approved):
+  Settings -> SHARED GOOGLE SHEET gains SHARE SETUP / IMPORT SETUP
+  so a connected device can set up Recipe Box or another Fridge
+  Hub without retyping the /exec URL + token. SHARED PAYLOAD SPEC
+  (must match Recipe Box exactly, SetupCode.java): setup code =
+  "fridgehub-setup-v1:" + Base64URL(no padding) of UTF-8 JSON
+  {"v":1,"url":"<sheet /exec URL>","token":"<token>"}; QR encodes
+  the full code; optional extra fields ignored on import, this app
+  emits only v/url/token. SHARE: landscape dialog, QR bitmap
+  (ZXing, EC-M, margin 2) left, warning + selectable monospace
+  code + COPY CODE right; disabled with explanation until saved
+  URL+token exist; refuses when fields were edited but not
+  CONNECTed (shared code must match saved/tested creds).
+  IMPORT: paste field (tolerates surrounding message text + line
+  wraps, padded/standard base64) + SCAN QR (Camera2 TextureView
+  preview + ImageReader YUV -> ZXing decode on bg thread, back
+  camera preferred, front fallback for Duet, CAMERA runtime
+  permission, denial/error -> paste fallback, wrong-QR keeps
+  scanning); success fills fields then connectSheet() saves +
+  tests. Code is password-equivalent: family-only warnings in UI
+  + SETUP.txt, never logged (errors generic, no payload echo).
+  ZXing core 3.5.3 jar bundled in libs/ (curl Maven Central,
+  SHA-1 verified ca134921...; build.sh javac cp + d8 input),
+  Apache 2.0 notice in THIRD_PARTY_NOTICES.md + Settings footer.
+  Manifest: CAMERA permission + uses-feature camera required=false.
+  Code.gs UNCHANGED (no redeploy). Desktop tests 268/268 (21 new:
+  cross-app fixture exact-match both directions, escapes/unicode
+  round-trip, optional/nested fields ignored, paste wrap, padded
+  b64, 10 bad payloads rejected without token leak, QR bitmap
+  encode->luminance->ZXing decode round-trip). On-device tap test
+  pending: SHARE dialog fit on Duet, phone scan of Duet QR,
+  permission deny -> paste, Duet scan awkwardness (paste primary).
 - v2.7.0 commercial-grade UI consistency polish (Dec 20, 2026,
   Matthew: "Looks for any flaws in the UI and really polish it up
   overall. I want this looking like an expensive paid commercial

@@ -82,6 +82,15 @@ calendar (nothing else in your account).
    (Execute as Me, access Anyone), then paste the `/exec` URL + token
    into the app's Settings and tap CONNECT. Shopping/Dinner tabs are
    created automatically.
+4. **Every other family device (QR setup, v2.8.0):** on the connected
+   device, Settings → SHARED GOOGLE SHEET → **SHARE SETUP** shows a QR
+   + copyable setup code; on the new device (Fridge Hub or Recipe Box)
+   **IMPORT SETUP** scans or pastes it, then fills, tests, and saves —
+   no retyping the URL/token. ⚠ The QR/code is password-equivalent
+   (it contains the URL + token): family only, never post it. On a
+   Chromebook Duet the camera is awkward to aim, so paste is the easy
+   path there; scanning works best from a phone. Full new-family
+   template in `SETUP.txt`.
 
 ## Screenshots
 
@@ -89,8 +98,10 @@ _Coming soon — photos of the hub on the fridge._
 
 ## Building
 
-Framework-only Java, programmatic views, no AndroidX, no external
-libraries (hand-rolled HTTP, JSON, and iCal parsing). Manual build-tools
+Framework-only Java, programmatic views, no AndroidX (hand-rolled
+HTTP, JSON, and iCal parsing), plus one bundled library: ZXing core
+3.5.3 (`libs/zxing-core-3.5.3.jar`, Apache 2.0 — see
+`THIRD_PARTY_NOTICES.md`) for QR setup codes. Manual build-tools
 pipeline, no Gradle:
 
 ```sh
@@ -104,10 +115,11 @@ always-plugged battery swelling warning).
 
 ## Status
 
-v2.6.1. Built and signed (manual pipeline, apksigner + badging verified);
+v2.8.0. Built and signed (manual pipeline, apksigner + badging verified);
 on-device confirmation of each revision happens on the fridge tablet.
-Desktop tests: 247 Java checks + 70 Apps Script checks (mocked Sheets).
+Desktop tests: 268 Java checks + 70 Apps Script checks (mocked Sheets).
 
 ## License
 
-MIT — see `LICENSE`.
+MIT — see `LICENSE`. Bundled ZXing core is Apache License 2.0 — see
+`THIRD_PARTY_NOTICES.md`.

@@ -2,10 +2,16 @@ package com.muse.fridgehub;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -26,10 +32,12 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.view.TextureView;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -44,7 +52,8 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.7.0 commercial UI polish:
+ * (1920x1200 landscape, minSdk 26). v2.8.0 QR setup sharing
+ * (SHARE/IMPORT SETUP in Settings, ZXing); v2.7.0 commercial UI polish:
  * one design system (Retro tokens + helpers below) on every surface.
  * Tabs: CALENDAR / KEEGAN'S WORK / FUTSAL / DINNER / SHOPPING /
  * WEATHER+SPORTS / SETTINGS.
@@ -78,6 +87,11 @@ public class MainActivity extends Activity {
     private boolean shopLoaded = false, shopStale = false;
     private long lastSheetPoll = 0;
     private String syncStatus = "";
+    // v2.8.0 QR setup sharing state
+    private static final int REQ_CAMERA = 2801;
+    private EditText setupUrlField, setupTokField;
+    private AlertDialog importDialog, scanDialog;
+    private QrScanner activeScanner;
     // v2.0 month view state
     private int calYear, calMonth; // month 0-11
     private long selectedDayMs = 0;
@@ -137,6 +151,13 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
+    }
+
+    @Override protected void onPause() {
+        // Never leave the camera running behind another app/dialog.
+        if (scanDialog != null && scanDialog.isShowing())
+            scanDialog.dismiss();
+        super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -3855,6 +3876,45 @@ public class MainActivity extends Activity {
             gtBtns.addView(disc, dlp);
         }
         gt.addView(gtBtns);
+        setupUrlField = scriptUrlF;
+        setupTokField = tokF;
+        // v2.8.0: QR / paste setup sharing with Recipe Box + family
+        // devices (shared payload spec in SetupCode).
+        gt.addView(divider());
+        gt.addView(sectionTitle("SET UP ANOTHER DEVICE (QR)"));
+        final boolean canShare =
+                prefs.getString("script_url", "").trim().length() > 0
+                && prefs.getString("script_token", "").trim().length() > 0;
+        gt.addView(text(canShare
+                ? "SHARE SETUP shows a QR + copyable code so Recipe Box "
+                  + "or another Fridge Hub can connect without retyping. "
+                  + "IMPORT SETUP pastes/scans a code from another family "
+                  + "device, then fills, tests, and saves it here. The "
+                  + "code is password-equivalent — family only."
+                : "SHARE SETUP unlocks after you CONNECT above — it "
+                  + "shares the saved /exec URL + token as a QR / code "
+                  + "for Recipe Box or another Fridge Hub. IMPORT SETUP "
+                  + "works now: paste/scan a code from another family "
+                  + "device and it fills, tests, and saves here.",
+                14, Retro.FADED, false));
+        LinearLayout qrBtns = new LinearLayout(this);
+        qrBtns.setOrientation(LinearLayout.HORIZONTAL);
+        Button shareBtn = secondaryButton("SHARE SETUP");
+        shareBtn.setEnabled(canShare);
+        shareBtn.setAlpha(canShare ? 1f : 0.45f);
+        shareBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showShareSetup(); }
+        });
+        qrBtns.addView(shareBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button importBtn = secondaryButton("IMPORT SETUP");
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showImportSetup(); }
+        });
+        LinearLayout.LayoutParams ilp =
+                new LinearLayout.LayoutParams(0, -2, 1f);
+        ilp.setMargins(dp(8), 0, 0, 0);
+        qrBtns.addView(importBtn, ilp);
+        gt.addView(qrBtns);
         page.addView(gt);
 
         Button export = secondaryButton("EXPORT LOG (for debugging)");
@@ -3882,11 +3942,16 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.7.0 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.8.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, 0);
         page.addView(footer);
+        TextView qrNote = text("QR codes by ZXing (Apache License 2.0) "
+                + "— see THIRD_PARTY_NOTICES.md in the repo.",
+                13, Retro.FADED, false);
+        qrNote.setGravity(Gravity.CENTER);
+        page.addView(qrNote);
     }
 
     /** Save Web App URL + token, then test with a real read before
@@ -3934,5 +3999,329 @@ public class MainActivity extends Activity {
                 } });
             }
         } });
+    }
+
+    // ---------- QR setup sharing (v2.8.0) ----------
+    // Payload spec in SetupCode (shared with Recipe Box). A setup
+    // code is password-equivalent: never log it, the URL, or token.
+
+    private void showShareSetup() {
+        try {
+            String url = prefs.getString("script_url", "").trim();
+            String token = prefs.getString("script_token", "").trim();
+            if (url.length() == 0 || token.length() == 0) {
+                toast("Connect the Sheet first — then SHARE SETUP "
+                        + "can share it");
+                return;
+            }
+            if (setupUrlField != null
+                    && (!setupUrlField.getText().toString().trim().equals(url)
+                        || !setupTokField.getText().toString().trim()
+                                .equals(token))) {
+                toast("Fields were edited — tap CONNECT first so the "
+                        + "shared code matches what's saved and tested");
+                return;
+            }
+            final String code = SetupCode.encode(url, token);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(dp(20), dp(10), dp(20), dp(4));
+            ImageView qr = new ImageView(this);
+            qr.setImageBitmap(qrBitmap(code, 1024));
+            qr.setBackgroundColor(Color.WHITE);
+            qr.setPadding(dp(10), dp(10), dp(10), dp(10));
+            qr.setContentDescription("Setup QR code");
+            row.addView(qr, new LinearLayout.LayoutParams(dp(330), dp(330)));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(18), 0, 0, 0);
+            col.addView(text("⚠ Treat this like a password — family "
+                    + "only. Anyone with this QR/code can read and "
+                    + "change the shared shopping list, dinner menu, "
+                    + "and recipes. Don't post or screenshot it.",
+                    16, Retro.RED_DEEP, true));
+            col.addView(text("On the other device: Recipe Box or "
+                    + "Fridge Hub → ⚙ Settings → IMPORT SETUP → scan "
+                    + "this QR, or paste the code below. It fills, "
+                    + "tests, and saves the connection there.",
+                    15, Retro.FADED, false));
+            if (!GoogleSheets.connected(this))
+                col.addView(text("Note: this connection hasn't passed "
+                        + "its test yet — CONNECT first if the other "
+                        + "device fails to connect.",
+                        15, Retro.RED_DEEP, true));
+            TextView codeView = text(code, 14, Retro.INK, false);
+            codeView.setTypeface(Retro.MONO);
+            codeView.setTextIsSelectable(true);
+            codeView.setPadding(dp(12), dp(10), dp(12), dp(10));
+            GradientDrawable codeBg = rounded(Retro.SURFACE, 12);
+            codeBg.setStroke(dp(1), Retro.LINE_GREY);
+            codeView.setBackground(codeBg);
+            ScrollView codeScroll = new ScrollView(this);
+            codeScroll.addView(codeView);
+            LinearLayout.LayoutParams cslp =
+                    new LinearLayout.LayoutParams(-1, dp(120));
+            cslp.setMargins(0, dp(10), 0, dp(10));
+            col.addView(codeScroll, cslp);
+            Button copy = primaryButton("COPY CODE");
+            copy.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        ClipboardManager cm = (ClipboardManager)
+                                getSystemService(Context.CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(ClipData.newPlainText(
+                                "Fridge Hub setup code", code));
+                        toast("Setup code copied — paste it only into "
+                                + "family devices, then clear your "
+                                + "clipboard");
+                    } catch (Exception e) {
+                        toast("Copy failed — long-press the code to "
+                                + "select it instead");
+                    }
+                }
+            });
+            col.addView(copy);
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle("SHARE SETUP — family only")
+                    .setView(row)
+                    .setNegativeButton("CLOSE", null)
+                    .create();
+            dlg.show();
+            styleDialog(dlg);
+            if (dlg.getWindow() != null)
+                dlg.getWindow().setLayout(
+                        (int) (getResources().getDisplayMetrics()
+                                .widthPixels * 0.94),
+                        WindowManager.LayoutParams.WRAP_CONTENT);
+        } catch (Exception e) {
+            Logg.log("share setup failed: "
+                    + e.getClass().getSimpleName());
+            toast("Couldn't build the setup QR — check the Sheet "
+                    + "connection in Settings");
+        }
+    }
+
+    /** ZXing QR bitmap: black on white, quiet zone included. */
+    private Bitmap qrBitmap(String contents, int size) throws Exception {
+        java.util.Map<com.google.zxing.EncodeHintType, Object> hints =
+                new java.util.EnumMap<com.google.zxing.EncodeHintType,
+                        Object>(com.google.zxing.EncodeHintType.class);
+        hints.put(com.google.zxing.EncodeHintType.CHARACTER_SET, "UTF-8");
+        hints.put(com.google.zxing.EncodeHintType.ERROR_CORRECTION,
+                com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M);
+        hints.put(com.google.zxing.EncodeHintType.MARGIN, 2);
+        com.google.zxing.common.BitMatrix m =
+                new com.google.zxing.qrcode.QRCodeWriter().encode(
+                        contents, com.google.zxing.BarcodeFormat.QR_CODE,
+                        size, size, hints);
+        int[] px = new int[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                px[y * size + x] = m.get(x, y) ? Color.BLACK : Color.WHITE;
+        Bitmap bmp = Bitmap.createBitmap(size, size,
+                Bitmap.Config.ARGB_8888);
+        bmp.setPixels(px, 0, size, 0, 0, size, size);
+        return bmp;
+    }
+
+    private void showImportSetup() {
+        try {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(20), dp(10), dp(20), dp(4));
+            col.addView(text("Paste a setup code from Fridge Hub or "
+                    + "Recipe Box (⚙ Settings → SHARE SETUP on a "
+                    + "connected family device), or scan its QR. "
+                    + "Import fills the URL + token, tests the "
+                    + "connection, and saves. On the Duet the camera "
+                    + "is awkward to aim — paste is the easy path here.",
+                    15, Retro.FADED, false));
+            final EditText paste = new EditText(this);
+            paste.setHint(SetupCode.PREFIX + "…");
+            paste.setTextSize(15);
+            paste.setTypeface(Retro.MONO);
+            paste.setMinLines(3);
+            paste.setGravity(Gravity.TOP);
+            styleField(paste);
+            LinearLayout.LayoutParams plp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            plp.setMargins(0, dp(10), 0, dp(6));
+            col.addView(paste, plp);
+            final TextView err = text("", 15, Retro.RED_DEEP, true);
+            err.setVisibility(View.GONE);
+            col.addView(err);
+            LinearLayout btns = new LinearLayout(this);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            Button scan = secondaryButton("SCAN QR");
+            scan.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { startScanFlow(); }
+            });
+            btns.addView(scan, new LinearLayout.LayoutParams(0, -2, 1f));
+            Button imp = primaryButton("IMPORT & TEST CONNECTION");
+            imp.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        SetupCode.Payload p = SetupCode.decode(
+                                paste.getText().toString());
+                        if (importDialog != null) importDialog.dismiss();
+                        applySetupPayload(p);
+                    } catch (Exception e) {
+                        err.setText(e.getMessage());
+                        err.setVisibility(View.VISIBLE);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams blp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            blp.setMargins(dp(8), 0, 0, 0);
+            btns.addView(imp, blp);
+            col.addView(btns);
+
+            importDialog = new AlertDialog.Builder(this)
+                    .setTitle("IMPORT SETUP")
+                    .setView(col)
+                    .setNegativeButton("CANCEL", null)
+                    .create();
+            importDialog.show();
+            styleDialog(importDialog);
+            if (importDialog.getWindow() != null)
+                importDialog.getWindow().setLayout(
+                        (int) (getResources().getDisplayMetrics()
+                                .widthPixels * 0.8),
+                        WindowManager.LayoutParams.WRAP_CONTENT);
+        } catch (Exception e) {
+            Logg.log("import setup failed: "
+                    + e.getClass().getSimpleName());
+            toast("Couldn't open IMPORT SETUP");
+        }
+    }
+
+    private void startScanFlow() {
+        if (checkSelfPermission(Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            if (importDialog != null && importDialog.isShowing())
+                importDialog.dismiss();
+            showScanDialog();
+        } else {
+            // Denial lands back on the paste dialog (fallback).
+            requestPermissions(
+                    new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,
+            String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions,
+                grantResults);
+        if (requestCode != REQ_CAMERA) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            if (importDialog != null && importDialog.isShowing())
+                importDialog.dismiss();
+            showScanDialog();
+        } else {
+            toast("Camera permission denied — paste the setup code "
+                    + "instead");
+            if (importDialog == null || !importDialog.isShowing())
+                showImportSetup();
+        }
+    }
+
+    private void showScanDialog() {
+        try {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(20), dp(10), dp(20), dp(4));
+            final TextView status = text("Aim the camera at the setup "
+                    + "QR on the other device…", 16, Retro.INK, true);
+            col.addView(status);
+            final TextureView preview = new TextureView(this);
+            preview.setBackgroundColor(Color.BLACK);
+            LinearLayout.LayoutParams tvlp =
+                    new LinearLayout.LayoutParams(-1, dp(400));
+            tvlp.setMargins(0, dp(10), 0, dp(6));
+            col.addView(preview, tvlp);
+            col.addView(text("No luck aiming (Duet camera)? CANCEL "
+                    + "and paste the setup code instead — same result.",
+                    14, Retro.FADED, false));
+
+            scanDialog = new AlertDialog.Builder(this)
+                    .setTitle("SCAN SETUP QR")
+                    .setView(col)
+                    .setNegativeButton("CANCEL — PASTE INSTEAD",
+                            new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            showImportSetup();
+                        }
+                    })
+                    .create();
+            scanDialog.setOnDismissListener(
+                    new DialogInterface.OnDismissListener() {
+                public void onDismiss(DialogInterface d) {
+                    if (activeScanner != null) {
+                        activeScanner.stop();
+                        activeScanner = null;
+                    }
+                    scanDialog = null;
+                }
+            });
+            scanDialog.show();
+            styleDialog(scanDialog);
+            if (scanDialog.getWindow() != null)
+                scanDialog.getWindow().setLayout(
+                        (int) (getResources().getDisplayMetrics()
+                                .widthPixels * 0.8),
+                        WindowManager.LayoutParams.WRAP_CONTENT);
+            startScanner(preview, status);
+        } catch (Exception e) {
+            Logg.log("scan dialog failed: "
+                    + e.getClass().getSimpleName());
+            toast("Couldn't open the camera — paste the setup code "
+                    + "instead");
+            showImportSetup();
+        }
+    }
+
+    private void startScanner(final TextureView preview,
+                              final TextView status) {
+        activeScanner = new QrScanner(this, preview,
+                new QrScanner.Callback() {
+            public void onCode(String scanned) {
+                try {
+                    SetupCode.Payload p = SetupCode.decode(scanned);
+                    if (scanDialog != null) scanDialog.dismiss();
+                    applySetupPayload(p);
+                } catch (Exception e) {
+                    // Wrong QR: say so, keep scanning with a fresh
+                    // scanner (the old one delivered its one result).
+                    status.setText("That QR isn't a Fridge Hub setup "
+                            + "code — keep aiming at the SHARE SETUP "
+                            + "QR, or CANCEL and paste.");
+                    if (activeScanner != null) activeScanner.stop();
+                    startScanner(preview, status);
+                }
+            }
+            public void onError(String message) {
+                status.setText(message);
+                if (activeScanner != null) {
+                    activeScanner.stop();
+                    activeScanner = null;
+                }
+            }
+        });
+        activeScanner.start();
+    }
+
+    /** Fill the Settings fields, then save + test via CONNECT flow. */
+    private void applySetupPayload(SetupCode.Payload p) {
+        if (setupUrlField != null) setupUrlField.setText(p.url);
+        if (setupTokField != null) setupTokField.setText(p.token);
+        toast("Setup imported — testing connection…");
+        connectSheet(p.url, p.token);
     }
 }

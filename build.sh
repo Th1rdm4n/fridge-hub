@@ -12,6 +12,12 @@ AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
 SRC=app/src/main
 BUILD=build
 OUT=Fridge-Hub.apk
+# ZXing core (QR setup sharing v2.8.0, Apache 2.0 — see
+# THIRD_PARTY_NOTICES.md). Fetched with curl from Maven Central:
+#   curl -o libs/zxing-core-3.5.3.jar \
+#     https://repo1.maven.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
+ZXING=libs/zxing-core-3.5.3.jar
+[ -f "$ZXING" ] || { echo "missing $ZXING (see curl line above)"; exit 1; }
 
 rm -rf "$BUILD/classes" "$BUILD/dex" "$BUILD/gen"
 mkdir -p "$BUILD/classes" "$BUILD/dex" "$BUILD/gen"
@@ -25,12 +31,12 @@ echo "== aapt: package resources + generate R.java =="
     -F "$BUILD/unsigned.apk"
 
 echo "== javac =="
-javac -encoding UTF-8 --release 8 -cp "$AJAR" -d "$BUILD/classes" \
+javac -encoding UTF-8 --release 8 -cp "$AJAR:$ZXING" -d "$BUILD/classes" \
     $(find "$SRC/java" "$BUILD/gen" -name '*.java')
 
 echo "== d8 (min-api 26) =="
 "$BT/d8" --min-api 26 --lib "$AJAR" --output "$BUILD/dex" \
-    $(find "$BUILD/classes" -name '*.class')
+    $(find "$BUILD/classes" -name '*.class') "$ZXING"
 
 echo "== add classes.dex =="
 cp "$BUILD/unsigned.apk" "$BUILD/staged.apk"

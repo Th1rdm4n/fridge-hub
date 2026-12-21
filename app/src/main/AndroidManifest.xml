@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.muse.fridgehub"
-    android:versionCode="17"
-    android:versionName="2.7.0">
+    android:versionCode="18"
+    android:versionName="2.8.0">
 
     <!-- Modern devices only (Duet/ChromeOS, phones). Fire HD 8 dropped
          Dec 20, 2026; v2.0.0 was the last build for it. -->
@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- QR setup scan (v2.8.0); paste import works without it -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera"
+        android:required="false" />
 
     <!-- Dinner tab OPEN RECIPE BOX + linked-dinner recipe links (package visibility, API 30+) -->
     <queries>
