@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.muse.fridgehub"
-    android:versionCode="27"
-    android:versionName="2.10.4">
+    android:versionCode="28"
+    android:versionName="2.10.5">
 
     <!-- Modern devices only (Duet/ChromeOS, phones). Fire HD 8 dropped
          Dec 20, 2026; v2.0.0 was the last build for it. -->

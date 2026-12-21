@@ -1,12 +1,11 @@
 package com.muse.fridgehub;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -15,6 +14,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -54,7 +54,10 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.10.0: Duet two-row bottom
+ * (1920x1200 landscape, minSdk 26). v2.10.5: custom FridgeDialog
+ * (transparent window, own card, TextView buttons) replaces
+ * AlertDialog everywhere -- square-top dialog buttons persisted
+ * through v2.10.4. v2.10.0: Duet two-row bottom
  * ticker (NFL/MLB/NBA scores + WORLD/US/PGH headlines, tap pause,
  * night-dim pause, Settings toggle). v2.9.0: Duet B one-screen profile (bottom tabs, today rail,
  * dinner+shopping combined, Steelers/Penguins/Pirates by season);
@@ -106,7 +109,7 @@ public class MainActivity extends Activity {
     // first, same as Recipe Box)
     private static final int REQ_CAMERA = 2801, REQ_SCAN = 2802;
     private EditText setupUrlField, setupTokField;
-    private AlertDialog importDialog;
+    private FridgeDialog importDialog;
     // v2.0 month view state
     private int calYear, calMonth; // month 0-11
     private long selectedDayMs = 0;
@@ -789,162 +792,222 @@ public class MainActivity extends Activity {
                 new int[]{Retro.ORANGE_DARK, Retro.MUTED}));
     }
 
-    /**
-     * One dialog style everywhere: rounded paper window, ink title,
-     * primary filled positive / text negative / red-text neutral.
-     * Call after show(). destructive flags flip that button to red
-     * so DELETE never looks like SAVE.
-     */
-    private void styleDialog(AlertDialog dlg) {
-        styleDialog(dlg, false, false);
-    }
+    // ---------- custom dialogs (v2.10.5) ----------
+    // AlertDialog is gone entirely. Matthew's Dec 21 photos showed
+    // filled dialog buttons (Save / +ADD / SAVE SHIFT) with square
+    // top corners through v2.10.2 (inset+ripple), v2.10.3 and
+    // v2.10.4 (plain drawable, no elevation/animator/tint) -- both
+    // the AlertDialog button bar AND in-content Buttons (+ADD)
+    // clipped, while identical non-dialog primaries (TODAY,
+    // + ADD SHIFT) render fully rounded. Common factor left: the
+    // AlertDialog window/decor/button machinery itself. So every
+    // dialog is now a plain Dialog with a transparent window, our
+    // own rounded card root with generous padding, title fixed at
+    // top, body in the middle, and a custom button row INSIDE the
+    // content. Every dialog button (row + in-content) is a
+    // TextView with the exact pressable(primaryBg/secondary)
+    // backgrounds the working non-dialog buttons use -- no Button
+    // theme insets, no elevation, no animator, no tint.
+    // clipChildren/clipToPadding are off up the whole chain
+    // (ScrollViews keep clipping so forms can't paint over the
+    // title/button row while scrolling).
 
-    private void styleDialog(AlertDialog dlg, boolean posDestructive,
-                             boolean negDestructive) {
-        try {
-            if (dlg.getWindow() != null) {
-                dlg.getWindow().setBackgroundDrawable(
-                        rounded(Retro.PAPER, 20));
-                dlg.getWindow().setDimAmount(0.45f);
-            }
-            int titleId = getResources().getIdentifier(
-                    "alertTitle", "id", "android");
-            View title = titleId > 0 ? dlg.findViewById(titleId) : null;
-            if (title instanceof TextView) {
-                TextView t = (TextView) title;
-                t.setTextColor(Retro.INK);
-                t.setTextSize(22);
-                t.setTypeface(Retro.HEAD);
-            }
-            View msg = dlg.findViewById(android.R.id.message);
-            if (msg instanceof TextView) {
-                TextView m = (TextView) msg;
-                m.setTextColor(Retro.INK);
-                m.setTextSize(17);
-                m.setLineSpacing(0, 1.15f);
-            }
-            styleDialogButton(dlg.getButton(AlertDialog.BUTTON_POSITIVE),
-                    true, posDestructive);
-            styleDialogButton(dlg.getButton(AlertDialog.BUTTON_NEGATIVE),
-                    false, negDestructive);
-            styleDialogButton(dlg.getButton(AlertDialog.BUTTON_NEUTRAL),
-                    false, true);
-            // v2.10.2: Matthew's Dec 21 photos showed filled dialog
-            // buttons (Save / +ADD / SAVE SHIFT) with square top
-            // corners and rounded bottoms. Root cause: the custom
-            // rounded background sat exactly on the view bounds of a
-            // Material Button carrying elevation + the default
-            // stateListAnimator, inside dialog containers that clip
-            // children to their top edge (button panel / content
-            // rows) -- the raised top of the background was clipped
-            // flat. Outlined buttons hid it (white fill on paper).
-            // Fix every button in every dialog the same way: no
-            // elevation/animator lift, background inset inside the
-            // bounds, parents stop clipping, top margin so the
-            // corners have room. Audited dialogs: day detail, shift
-            // add/edit + delete/confirm, dinner edit, dinner notes,
-            // clear week, shopping, setup import, confirmations --
-            // all funnel through styleDialog.
-            if (dlg.getWindow() != null)
-                fixDialogButtonClipping(dlg.getWindow().getDecorView());
-        } catch (Exception e) {
-            Logg.log("dialog style error: " + e);
-        }
-    }
+    private static final int BTN_PRIMARY = 0;      // filled orange
+    private static final int BTN_TEXT = 1;         // orange text
+    private static final int BTN_TEXT_RED = 2;     // red text
+    private static final int BTN_DESTRUCTIVE = 3;  // filled red
+    private static final int BTN_SECONDARY = 4;    // outline
+    private static final int BTN_DESTRUCTIVE_OUTLINE = 5;
 
-    private void styleDialogButton(Button b, boolean filled,
-                                   boolean destructive) {
-        if (b == null) return;
-        b.setAllCaps(false);
-        b.setTypeface(Retro.HEAD);
+    /** Dialog button as a TextView: same look as primaryButton /
+     *  secondaryButton / destructiveButton, none of the Button
+     *  theme machinery that clipped inside AlertDialog. */
+    private TextView dialogButton(String label, int kind) {
+        TextView b = new TextView(this);
+        b.setText(label);
         b.setTextSize(16);
+        b.setTypeface(Retro.HEAD);
+        b.setAllCaps(false);
         b.setLetterSpacing(0.02f);
+        b.setGravity(Gravity.CENTER);
+        b.setClickable(true);
+        b.setFocusable(true);
         b.setMinHeight(dp(52));
         b.setMinimumHeight(dp(52));
         b.setMinWidth(dp(120));
         b.setMinimumWidth(dp(120));
-        b.setPadding(dp(18), dp(6), dp(18), dp(6));
-        // v2.10.4: plain GradientDrawable only in dialogs. The
-        // v2.10.2 RippleDrawable+InsetDrawable stack still rendered
-        // square top corners on the Duet (Matthew Dec 21 photos);
-        // non-dialog primaries with the same pressable() bg render
-        // fine, so the dialog window + ripple/inset/outline stack
-        // is the common factor. Remove every layer that can clip
-        // or reshape the background: no ripple, no inset, no
-        // theme backgroundTint, no foreground, no elevation or
-        // animator, no outline clipping, software raster.
-        b.setStateListAnimator(null);
-        b.setElevation(0);
-        b.setTranslationZ(0);
-        b.setBackgroundTintList(null);
-        b.setForeground(null);
-        b.setClipToOutline(false);
-        b.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        if (filled) {
+        b.setPadding(dp(18), dp(10), dp(18), dp(10));
+        if (kind == BTN_PRIMARY) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(destructive
-                    ? rounded(Retro.RED_DEEP, 16) : primaryBg(16));
+            b.setBackground(pressable(primaryBg(12), 12,
+                    Color.argb(70, 255, 255, 255)));
+        } else if (kind == BTN_DESTRUCTIVE) {
+            b.setTextColor(Color.WHITE);
+            b.setBackground(pressable(rounded(Retro.RED_DEEP, 12), 12,
+                    Color.argb(70, 255, 255, 255)));
+        } else if (kind == BTN_SECONDARY) {
+            b.setTextColor(Retro.ORANGE_DARK);
+            GradientDrawable bg = rounded(Retro.SURFACE, 12);
+            bg.setStroke(dp(2), Retro.ORANGE_DARK);
+            b.setBackground(pressable(bg, 12,
+                    Color.argb(36, 249, 115, 22)));
+        } else if (kind == BTN_DESTRUCTIVE_OUTLINE) {
+            b.setTextColor(Retro.RED_DEEP);
+            GradientDrawable bg = rounded(Retro.SURFACE, 12);
+            bg.setStroke(dp(2), Retro.RED_DEEP);
+            b.setBackground(pressable(bg, 12,
+                    Color.argb(36, 185, 28, 28)));
         } else {
-            b.setTextColor(destructive ? Retro.RED_DEEP : Retro.ORANGE_DARK);
-            b.setBackground(rounded(Color.TRANSPARENT, 16));
+            b.setTextColor(kind == BTN_TEXT_RED
+                    ? Retro.RED_DEEP : Retro.ORANGE_DARK);
+            b.setBackground(pressable(rounded(Color.TRANSPARENT, 12),
+                    12, Color.argb(36, 249, 115, 22)));
         }
-        if (b.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams lp =
-                    (LinearLayout.LayoutParams) b.getLayoutParams();
-            lp.setMargins(dp(6), dp(8), dp(6), dp(8));
-            b.setLayoutParams(lp);
-        }
+        return b;
     }
 
-    /**
-     * v2.10.2: walk a shown dialog and un-clip every button in it
-     * (button bar + in-content primaries like dinner +ADD).
-     * ScrollViews keep their clipping -- content must not paint
-     * over the title/button bar while scrolling.
-     */
-    private void fixDialogButtonClipping(View v) {
-        if (v instanceof Button) {
-            Button b = (Button) v;
-            b.setStateListAnimator(null);
-            b.setElevation(0);
-            b.setTranslationZ(0);
-            b.setBackgroundTintList(null);
-            b.setForeground(null);
-            b.setClipToOutline(false);
-            b.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-            // v2.10.4: in-content dialog buttons (+ADD, CLEAR DAY)
-            // get the same plain drawable as the button bar.
-            Object tag = b.getTag();
-            if ("primary".equals(tag)) {
-                b.setBackground(primaryBg(16));
-            } else if ("secondary".equals(tag)) {
-                GradientDrawable bg = rounded(Retro.SURFACE, 16);
-                bg.setStroke(dp(2), Retro.ORANGE_DARK);
-                b.setBackground(bg);
-            } else if ("destructive".equals(tag)) {
-                GradientDrawable bg = rounded(Retro.SURFACE, 16);
-                bg.setStroke(dp(2), Retro.RED_DEEP);
-                b.setBackground(bg);
+    private class FridgeDialog {
+        final Dialog dialog;
+        final LinearLayout card, body, buttonRow;
+        TextView primaryBtn;
+        boolean tall;
+        double widthFraction = -1;
+
+        FridgeDialog(String title) {
+            dialog = new Dialog(MainActivity.this,
+                    android.R.style.Theme_Translucent_NoTitleBar);
+            card = new LinearLayout(MainActivity.this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(rounded(Retro.PAPER, 20));
+            card.setPadding(dp(24), dp(20), dp(24), dp(16));
+            card.setClipChildren(false);
+            card.setClipToPadding(false);
+            if (title != null && title.length() > 0) {
+                TextView t = text(title, 22, Retro.INK, true);
+                t.setPadding(0, 0, 0, dp(8));
+                card.addView(t);
             }
-            ViewGroup.LayoutParams raw = b.getLayoutParams();
-            if (raw instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams lp =
-                        (ViewGroup.MarginLayoutParams) raw;
-                if (lp.topMargin < dp(6)) lp.topMargin = dp(6);
-                if (lp.bottomMargin < dp(6)) lp.bottomMargin = dp(6);
-                b.setLayoutParams(lp);
+            body = new LinearLayout(MainActivity.this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setClipChildren(false);
+            body.setClipToPadding(false);
+            card.addView(body, new LinearLayout.LayoutParams(-1, -2));
+            buttonRow = new LinearLayout(MainActivity.this);
+            buttonRow.setOrientation(LinearLayout.HORIZONTAL);
+            buttonRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            buttonRow.setPadding(0, dp(12), 0, 0);
+            buttonRow.setClipChildren(false);
+            buttonRow.setClipToPadding(false);
+            card.addView(buttonRow,
+                    new LinearLayout.LayoutParams(-1, -2));
+            dialog.setContentView(card);
+            dialog.setCanceledOnTouchOutside(true);
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(
+                        new ColorDrawable(Color.TRANSPARENT));
+                dialog.getWindow().setDimAmount(0.45f);
+                dialog.getWindow().setSoftInputMode(
+                        WindowManager.LayoutParams
+                                .SOFT_INPUT_ADJUST_RESIZE);
             }
         }
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            if (!(g instanceof ScrollView)
-                    && !(g instanceof HorizontalScrollView)) {
-                g.setClipChildren(false);
-                g.setClipToPadding(false);
-            }
-            for (int i = 0; i < g.getChildCount(); i++)
-                fixDialogButtonClipping(g.getChildAt(i));
+
+        FridgeDialog message(String msg) {
+            TextView m = text(msg, 17, Retro.INK, false);
+            m.setLineSpacing(0, 1.15f);
+            body.addView(m);
+            return this;
         }
+
+        FridgeDialog view(View v) {
+            body.addView(v, new LinearLayout.LayoutParams(-1, -2));
+            return this;
+        }
+
+        /** Form dialogs: near-full height, body scrolls between the
+         *  fixed title and the fixed button row (IME resizes). */
+        FridgeDialog tall() { tall = true; return this; }
+
+        FridgeDialog widthFraction(double f) {
+            widthFraction = f;
+            return this;
+        }
+
+        /** Buttons added left-to-right. dismissAfter=false keeps
+         *  the dialog open (validation / async save). */
+        FridgeDialog button(String label, int kind,
+                            final Runnable action,
+                            final boolean dismissAfter) {
+            final TextView b = dialogButton(label, kind);
+            if (kind == BTN_PRIMARY || kind == BTN_DESTRUCTIVE)
+                primaryBtn = b;
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (dismissAfter) dialog.dismiss();
+                    if (action != null) action.run();
+                }
+            });
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+            buttonRow.addView(b, lp);
+            return this;
+        }
+
+        FridgeDialog button(String label, int kind, Runnable action) {
+            return button(label, kind, action, true);
+        }
+
+        void show() {
+            // Narrow screens: 3+ buttons stack full-width instead
+            // of squeezing/wrapping labels mid-word.
+            if (narrow() && buttonRow.getChildCount() >= 3) {
+                buttonRow.setOrientation(LinearLayout.VERTICAL);
+                buttonRow.setGravity(Gravity.CENTER);
+                for (int i = 0; i < buttonRow.getChildCount(); i++) {
+                    LinearLayout.LayoutParams lp =
+                            new LinearLayout.LayoutParams(-1, -2);
+                    lp.setMargins(dp(6), dp(4), dp(6), dp(4));
+                    buttonRow.getChildAt(i).setLayoutParams(lp);
+                }
+            }
+            if (tall) {
+                LinearLayout.LayoutParams blp =
+                        new LinearLayout.LayoutParams(-1, 0, 1f);
+                body.setLayoutParams(blp);
+                if (body.getChildCount() == 1
+                        && body.getChildAt(0) instanceof ScrollView) {
+                    body.getChildAt(0).setLayoutParams(
+                            new LinearLayout.LayoutParams(-1, -1));
+                }
+            }
+            dialog.show();
+            if (dialog.getWindow() != null) {
+                android.util.DisplayMetrics dm =
+                        getResources().getDisplayMetrics();
+                double frac = widthFraction > 0 ? widthFraction
+                        : (narrow() ? 0.94 : 0.80);
+                int w = (int) (dm.widthPixels * frac);
+                if (!narrow()) w = Math.min(w, dp(820));
+                int h = tall ? (int) (dm.heightPixels * 0.92)
+                        : WindowManager.LayoutParams.WRAP_CONTENT;
+                dialog.getWindow().setLayout(w, h);
+                View decor = dialog.getWindow().getDecorView();
+                if (decor instanceof ViewGroup) {
+                    ((ViewGroup) decor).setClipChildren(false);
+                    ((ViewGroup) decor).setClipToPadding(false);
+                }
+            }
+        }
+
+        void dismiss() { dialog.dismiss(); }
+        boolean isShowing() { return dialog.isShowing(); }
+    }
+
+    /** One-button info dialog (OK / Close). */
+    private void infoDialog(String title, String msg, String okLabel) {
+        new FridgeDialog(title).message(msg)
+                .button(okLabel, BTN_PRIMARY, null).show();
     }
 
     private void toast(String s) {
@@ -1733,7 +1796,7 @@ public class MainActivity extends Activity {
         try {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(dp(24), dp(12), dp(24), dp(8));
+            box.setPadding(0, dp(4), 0, dp(4));
             boolean firstRow = true;
             for (final ICal.Event e : dayShifts) {
                 if (!firstRow) box.addView(divider());
@@ -1756,18 +1819,15 @@ public class MainActivity extends Activity {
             }
             String title = new SimpleDateFormat("EEEE, MMMM d", Locale.US)
                     .format(new Date(dayMs));
-            AlertDialog dayDlg = new AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setView(box)
-                    .setPositiveButton("+ ADD ANOTHER SHIFT",
-                            new DialogInterface.OnClickListener() {
-                                public void onClick(DialogInterface d, int w) {
+            new FridgeDialog(title).view(box)
+                    .button("Close", BTN_TEXT, null)
+                    .button("+ ADD ANOTHER SHIFT", BTN_PRIMARY,
+                            new Runnable() {
+                                public void run() {
                                     showAddShift(dayMs);
                                 }
                             })
-                    .setNegativeButton("Close", null)
                     .show();
-            styleDialog(dayDlg);
         } catch (Exception e) {
             Logg.log("keegan day dialog error: " + e);
             toast("Couldn't open that day: " + e.getMessage());
@@ -1804,7 +1864,7 @@ public class MainActivity extends Activity {
         try {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(dp(24), dp(12), dp(24), dp(12));
+            box.setPadding(0, dp(4), 0, dp(4));
 
             final EditText titleF = new EditText(this);
             titleF.setText(ShiftEntry.DEFAULT_TITLE);
@@ -1923,18 +1983,12 @@ public class MainActivity extends Activity {
             sv.addView(box);
             String title = "Add shift — " + new SimpleDateFormat(
                     "EEEE, MMMM d", Locale.US).format(new Date(dayMs));
-            final AlertDialog dlg = new AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setView(sv)
-                    .setPositiveButton("SAVE SHIFT", null)
-                    .setNegativeButton("Cancel", null)
-                    .create();
-            dlg.setOnShowListener(new DialogInterface.OnShowListener() {
-                public void onShow(DialogInterface d) {
-                    styleDialog(dlg);
-                    final Button save = dlg.getButton(
-                            AlertDialog.BUTTON_POSITIVE);
-                    save.setOnClickListener(new View.OnClickListener() {
+            final FridgeDialog dlg = new FridgeDialog(title)
+                    .view(sv).tall()
+                    .button("Cancel", BTN_TEXT, null)
+                    .button("SAVE SHIFT", BTN_PRIMARY, null, false);
+            final TextView save = dlg.primaryBtn;
+            save.setOnClickListener(new View.OnClickListener() {
                         public void onClick(View v) {
                             ShiftEntry.Times t = ShiftEntry.buildTimes(dayMs,
                                     sHour.getValue(), sMin.getValue() * 15,
@@ -1972,8 +2026,6 @@ public class MainActivity extends Activity {
                                     invite.isChecked());
                         }
                     });
-                }
-            });
             dlg.show();
         } catch (Exception e) {
             Logg.log("add shift dialog error: " + e);
@@ -1981,7 +2033,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void saveShift(final AlertDialog dlg, final Button save,
+    private void saveShift(final FridgeDialog dlg, final TextView save,
                            final TextView status, final String title,
                            final String location, final ShiftEntry.Times t,
                            final String inviteEmail,
@@ -2024,11 +2076,8 @@ public class MainActivity extends Activity {
                     if (ShiftEntry.isUnknownAction(e.getMessage())) {
                         status.setText("Apps Script needs the new Code.gs "
                                 + "— see the popup.");
-                        styleDialog(new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("One-time Apps Script update")
-                                .setMessage(ShiftEntry.REDEPLOY_HELP)
-                                .setPositiveButton("OK", null)
-                                .show());
+                        infoDialog("One-time Apps Script update",
+                                ShiftEntry.REDEPLOY_HELP, "OK");
                     } else {
                         status.setText("Couldn't add shift: "
                                 + e.getMessage());
@@ -2049,17 +2098,15 @@ public class MainActivity extends Activity {
             if (e.pending) msg += "\n(just added — calendar feed catching up)";
             // Close = primary; DELETE SHIFT = red text (was the
             // same orange as every safe action).
-            styleDialog(new AlertDialog.Builder(this)
-                    .setTitle(e.title)
-                    .setMessage(msg)
-                    .setPositiveButton("Close", null)
-                    .setNegativeButton("DELETE SHIFT",
-                            new DialogInterface.OnClickListener() {
-                                public void onClick(DialogInterface dlg, int w) {
+            new FridgeDialog(e.title).message(msg)
+                    .button("DELETE SHIFT", BTN_TEXT_RED,
+                            new Runnable() {
+                                public void run() {
                                     confirmDeleteShift(e);
                                 }
                             })
-                    .show(), false, true);
+                    .button("Close", BTN_PRIMARY, null)
+                    .show();
         } catch (Exception ex) {
             Logg.log("shift options error: " + ex);
             toast("Couldn't open that shift: " + ex.getMessage());
@@ -2067,22 +2114,18 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteShift(final ICal.Event e) {
-        styleDialog(new AlertDialog.Builder(this)
-                .setTitle("Delete this shift?")
-                .setMessage(e.title + "\n"
+        new FridgeDialog("Delete this shift?")
+                .message(e.title + "\n"
                         + new SimpleDateFormat("EEEE, MMMM d, h:mm a",
                                 Locale.US).format(new Date(e.startMs))
                         + "\n\nRemoves it from Google Calendar (and from "
                         + "Kelly's calendar if she was invited; Google "
                         + "may not send a cancellation email).")
-                .setPositiveButton("DELETE",
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) {
-                                deleteShift(e);
-                            }
-                        })
-                .setNegativeButton("Keep it", null)
-                .show(), true, false);
+                .button("Keep it", BTN_TEXT, null)
+                .button("DELETE", BTN_DESTRUCTIVE, new Runnable() {
+                    public void run() { deleteShift(e); }
+                })
+                .show();
     }
 
     private void deleteShift(final ICal.Event e) {
@@ -2106,27 +2149,23 @@ public class MainActivity extends Activity {
                 Logg.log("delete shift failed: " + ex.getMessage());
                 ui(new Runnable() { public void run() {
                     if (ShiftEntry.isUnknownAction(ex.getMessage())) {
-                        styleDialog(new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("One-time Apps Script update")
-                                .setMessage(ShiftEntry.REDEPLOY_HELP)
-                                .setPositiveButton("OK", null)
-                                .show());
+                        infoDialog("One-time Apps Script update",
+                                ShiftEntry.REDEPLOY_HELP, "OK");
                     } else if (e.pending) {
-                        styleDialog(new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("Couldn't delete on Google Calendar")
-                                .setMessage(ex.getMessage()
+                        new FridgeDialog(
+                                "Couldn't delete on Google Calendar")
+                                .message(ex.getMessage()
                                         + "\n\nRemove it from this tablet "
                                         + "only? (It would stay on Google "
                                         + "Calendar if it's really there.)")
-                                .setPositiveButton("Remove from tablet",
-                                        new DialogInterface.OnClickListener() {
-                                            public void onClick(
-                                                    DialogInterface d, int w) {
+                                .button("Keep it", BTN_TEXT, null)
+                                .button("Remove from tablet",
+                                        BTN_DESTRUCTIVE, new Runnable() {
+                                            public void run() {
                                                 afterShiftDeleted(e);
                                             }
                                         })
-                                .setNegativeButton("Keep it", null)
-                                .show(), true, false);
+                                .show();
                     } else {
                         toast("Couldn't delete shift: " + ex.getMessage());
                     }
@@ -2179,17 +2218,15 @@ public class MainActivity extends Activity {
                     .getLaunchIntentForPackage("com.muse.recipebox");
             if (i == null) {
                 Logg.log("recipe box not installed");
-                styleDialog(new AlertDialog.Builder(this)
-                        .setTitle("Recipe Box")
-                        .setMessage("Recipe Box isn't installed on this device.\n\n"
+                infoDialog("Recipe Box",
+                        "Recipe Box isn't installed on this device.\n\n"
                                 + "Install Recipe-Box.apk on the Duet, then "
                                 + (id.length() > 0
                                         ? "tapping a 📖 dinner opens its recipe "
                                                 + "right from the dinner menu."
                                         : "this button opens it right from the "
-                                                + "dinner menu."))
-                        .setPositiveButton("OK", null)
-                        .show());
+                                                + "dinner menu."),
+                        "OK");
                 return;
             }
             if (id.length() > 0) {
@@ -2316,7 +2353,7 @@ public class MainActivity extends Activity {
         try {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(dp(24), dp(14), dp(24), dp(8));
+            box.setPadding(0, dp(4), 0, dp(4));
             box.addView(text(e.title, 24, Retro.CHOC, true));
             String when = e.allDay
                     ? new SimpleDateFormat("EEEE, MMMM d", Locale.US)
@@ -2335,26 +2372,22 @@ public class MainActivity extends Activity {
                     15, Retro.FADED, false));
 
             final String home = prefs.getString("home_address", "").trim();
-            AlertDialog.Builder b = new AlertDialog.Builder(this)
-                    .setTitle("🚗 LEAVE BY")
-                    .setView(box)
-                    .setPositiveButton("Close", null);
+            FridgeDialog b = new FridgeDialog("🚗 LEAVE BY").view(box);
             if (home.length() == 0) {
                 status.setText("Set your home address first: ⚙ Settings → "
                         + "DRIVE TIME / LEAVE BY → Home address → SAVE. "
                         + "Then tap the location again.");
-                b.setNegativeButton("Open Settings",
-                        new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) {
-                                showTab(TAB_SET);
-                            }
-                        });
-                styleDialog(b.show());
+                b.button("Open Settings", BTN_TEXT, new Runnable() {
+                            public void run() { showTab(TAB_SET); }
+                        })
+                        .button("Close", BTN_PRIMARY, null)
+                        .show();
                 return;
             }
             status.setText("Checking drive time from home…");
-            final AlertDialog dlg = b.show();
-            styleDialog(dlg);
+            final FridgeDialog dlg = b
+                    .button("Close", BTN_PRIMARY, null);
+            dlg.show();
             bg(new Runnable() { public void run() {
                 try {
                     final DriveResult r = lookupDrive(home, e.location);
@@ -2917,7 +2950,7 @@ public class MainActivity extends Activity {
                     DinnerLink.copyEntries(dinnerEntriesLocal(idx));
             LinearLayout form = new LinearLayout(this);
             form.setOrientation(LinearLayout.VERTICAL);
-            form.setPadding(dp(24), dp(12), dp(24), dp(8));
+            form.setPadding(0, dp(4), 0, dp(4));
             form.addView(text("Dishes on " + DAYS_FULL[idx]
                     + " — changes apply when you tap Save. "
                     + "📖 dishes stay linked unless you delete them here; "
@@ -2933,7 +2966,7 @@ public class MainActivity extends Activity {
             input.setTextSize(19);
             input.setSingleLine(true);
             styleField(input);
-            Button add = primaryButton("+ ADD");
+            TextView add = dialogButton("+ ADD", BTN_PRIMARY);
             add.setTextSize(16);
             add.setMinHeight(dp(52));
             LinearLayout addRow = new LinearLayout(this);
@@ -2946,7 +2979,7 @@ public class MainActivity extends Activity {
             addRow.addView(add, alp);
             form.addView(addRow);
 
-            Button clear = destructiveButton("CLEAR DAY");
+            TextView clear = dialogButton("CLEAR DAY", BTN_DESTRUCTIVE_OUTLINE);
             clear.setTextSize(15);
             clear.setMinHeight(dp(46));
             LinearLayout.LayoutParams clp =
@@ -2984,7 +3017,7 @@ public class MainActivity extends Activity {
                                     true);
                             row.addView(name, new LinearLayout.LayoutParams(
                                     0, -2, 1f));
-                            Button del = destructiveButton("✕ DELETE");
+                            TextView del = dialogButton("✕ DELETE", BTN_DESTRUCTIVE_OUTLINE);
                             del.setTextSize(14);
                             del.setMinHeight(dp(48));
                             del.setMinimumHeight(dp(48));
@@ -3058,12 +3091,11 @@ public class MainActivity extends Activity {
 
             ScrollView scroll = new ScrollView(this);
             scroll.addView(form, new ScrollView.LayoutParams(-1, -2));
-            styleDialog(new AlertDialog.Builder(this)
-                    .setTitle(DAYS_FULL[idx] + " dinner")
-                    .setView(scroll)
-                    .setPositiveButton("Save",
-                            new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
+            new FridgeDialog(DAYS_FULL[idx] + " dinner")
+                    .view(scroll).tall()
+                    .button("Cancel", BTN_TEXT, null)
+                    .button("Save", BTN_PRIMARY, new Runnable() {
+                        public void run() {
                             try {
                                 // Text typed but not ADDed still counts.
                                 String pending = input.getText()
@@ -3088,8 +3120,7 @@ public class MainActivity extends Activity {
                             }
                         }
                     })
-                    .setNegativeButton("Cancel", null)
-                    .show());
+                    .show();
         } catch (Exception e) {
             Logg.log("dinner edit open error: " + e);
             toast("Couldn't open dinner editor: " + e.getMessage());
@@ -3108,7 +3139,7 @@ public class MainActivity extends Activity {
         try {
             LinearLayout form = new LinearLayout(this);
             form.setOrientation(LinearLayout.VERTICAL);
-            form.setPadding(dp(24), dp(12), dp(24), dp(8));
+            form.setPadding(0, dp(4), 0, dp(4));
             form.addView(text("Cooking instructions for "
                     + DAYS_FULL[idx] + " — shown under the dishes on "
                     + "the fridge" + (GoogleSheets.connected(this)
@@ -3135,12 +3166,25 @@ public class MainActivity extends Activity {
             form.addView(input, ilp);
             ScrollView scroll = new ScrollView(this);
             scroll.addView(form, new ScrollView.LayoutParams(-1, -2));
-            styleDialog(new AlertDialog.Builder(this)
-                    .setTitle(DAYS_FULL[idx] + " notes")
-                    .setView(scroll)
-                    .setPositiveButton("Save",
-                            new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
+            new FridgeDialog(DAYS_FULL[idx] + " notes")
+                    .view(scroll)
+                    .button("Clear note", BTN_TEXT_RED, new Runnable() {
+                        public void run() {
+                            try {
+                                saveDinnerNotesLocal(idx, "");
+                                render();
+                                toast(DAYS_FULL[idx] + " note cleared");
+                                pushDinnerNotes(idx, "");
+                            } catch (Exception e) {
+                                Logg.log("dinner notes clear error: " + e);
+                                toast("Couldn't clear note: "
+                                        + e.getMessage());
+                            }
+                        }
+                    })
+                    .button("Cancel", BTN_TEXT, null)
+                    .button("Save", BTN_PRIMARY, new Runnable() {
+                        public void run() {
                             try {
                                 String notes = DinnerLink.cleanNotes(
                                         input.getText().toString());
@@ -3157,23 +3201,7 @@ public class MainActivity extends Activity {
                             }
                         }
                     })
-                    .setNeutralButton("Clear note",
-                            new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
-                            try {
-                                saveDinnerNotesLocal(idx, "");
-                                render();
-                                toast(DAYS_FULL[idx] + " note cleared");
-                                pushDinnerNotes(idx, "");
-                            } catch (Exception e) {
-                                Logg.log("dinner notes clear error: " + e);
-                                toast("Couldn't clear note: "
-                                        + e.getMessage());
-                            }
-                        }
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show());
+                    .show();
         } catch (Exception e) {
             Logg.log("dinner notes open error: " + e);
             toast("Couldn't open notes editor: " + e.getMessage());
@@ -3220,9 +3248,8 @@ public class MainActivity extends Activity {
      */
     private void confirmClearWeek() {
         try {
-            styleDialog(new AlertDialog.Builder(this)
-                    .setTitle("Clear the whole week?")
-                    .setMessage("This clears every day's dishes and "
+            new FridgeDialog("Clear the whole week?")
+                    .message("This clears every day's dishes and "
                             + "notes (Mon–Sun)"
                             + (GoogleSheets.connected(this)
                                     ? ", here and in the shared Sheet"
@@ -3230,9 +3257,10 @@ public class MainActivity extends Activity {
                             + ". There's no undo.\n\n"
                             + "The menu never clears itself on Monday — "
                             + "this button is the fresh start.")
-                    .setPositiveButton("Clear week",
-                            new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) {
+                    .button("Cancel", BTN_TEXT, null)
+                    .button("Clear week", BTN_DESTRUCTIVE,
+                            new Runnable() {
+                        public void run() {
                             try {
                                 clearDinnerWeek();
                             } catch (Exception e) {
@@ -3242,8 +3270,7 @@ public class MainActivity extends Activity {
                             }
                         }
                     })
-                    .setNegativeButton("Cancel", null)
-                    .show(), true, false);
+                    .show();
         } catch (Exception e) {
             Logg.log("clear week open error: " + e);
             toast("Couldn't open clear-week confirm: " + e.getMessage());
@@ -5777,7 +5804,7 @@ public class MainActivity extends Activity {
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(dp(20), dp(10), dp(20), dp(4));
+            row.setPadding(0, dp(4), 0, dp(4));
             ImageView qr = new ImageView(this);
             qr.setImageBitmap(qrBitmap(code, 1024));
             qr.setBackgroundColor(Color.WHITE);
@@ -5816,7 +5843,7 @@ public class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(-1, dp(120));
             cslp.setMargins(0, dp(10), 0, dp(10));
             col.addView(codeScroll, cslp);
-            Button copy = primaryButton("COPY CODE");
+            TextView copy = dialogButton("COPY CODE", BTN_PRIMARY);
             copy.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     try {
@@ -5836,18 +5863,10 @@ public class MainActivity extends Activity {
             col.addView(copy);
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            AlertDialog dlg = new AlertDialog.Builder(this)
-                    .setTitle("SHARE SETUP — family only")
-                    .setView(row)
-                    .setNegativeButton("CLOSE", null)
-                    .create();
-            dlg.show();
-            styleDialog(dlg);
-            if (dlg.getWindow() != null)
-                dlg.getWindow().setLayout(
-                        (int) (getResources().getDisplayMetrics()
-                                .widthPixels * 0.94),
-                        WindowManager.LayoutParams.WRAP_CONTENT);
+            new FridgeDialog("SHARE SETUP — family only")
+                    .view(row).widthFraction(0.94)
+                    .button("CLOSE", BTN_PRIMARY, null)
+                    .show();
         } catch (Exception e) {
             Logg.log("share setup failed: "
                     + QrScanActivity.detail(e));
@@ -5883,7 +5902,7 @@ public class MainActivity extends Activity {
         try {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(dp(20), dp(10), dp(20), dp(4));
+            col.setPadding(0, dp(4), 0, dp(4));
             col.addView(text("Paste a setup code from Fridge Hub or "
                     + "Recipe Box (⚙ Settings → SHARE SETUP on a "
                     + "connected family device), or scan its QR. "
@@ -5913,7 +5932,7 @@ public class MainActivity extends Activity {
             LinearLayout btns = new LinearLayout(this);
             btns.setOrientation(stacked
                     ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            Button scan = secondaryButton("SCAN QR");
+            TextView scan = dialogButton("SCAN QR", BTN_SECONDARY);
             scan.setSingleLine(true);
             scan.setMinWidth(0);
             scan.setMinimumWidth(0);
@@ -5923,7 +5942,7 @@ public class MainActivity extends Activity {
             btns.addView(scan, stacked
                     ? new LinearLayout.LayoutParams(-1, -2)
                     : new LinearLayout.LayoutParams(0, -2, 1f));
-            Button imp = primaryButton("IMPORT & TEST CONNECTION");
+            TextView imp = dialogButton("IMPORT & TEST CONNECTION", BTN_PRIMARY);
             imp.setSingleLine(true);
             imp.setMinWidth(0);
             imp.setMinimumWidth(0);
@@ -5951,18 +5970,11 @@ public class MainActivity extends Activity {
             btns.addView(imp, blp);
             col.addView(btns);
 
-            importDialog = new AlertDialog.Builder(this)
-                    .setTitle("IMPORT SETUP")
-                    .setView(col)
-                    .setNegativeButton("CANCEL", null)
-                    .create();
+            importDialog = new FridgeDialog("IMPORT SETUP")
+                    .view(col)
+                    .widthFraction(narrow() ? 0.92 : 0.8)
+                    .button("CANCEL", BTN_TEXT, null);
             importDialog.show();
-            styleDialog(importDialog);
-            if (importDialog.getWindow() != null)
-                importDialog.getWindow().setLayout(
-                        (int) (getResources().getDisplayMetrics()
-                                .widthPixels * (narrow() ? 0.92 : 0.8)),
-                        WindowManager.LayoutParams.WRAP_CONTENT);
         } catch (Exception e) {
             Logg.log("import setup failed: "
                     + QrScanActivity.detail(e));

@@ -6,6 +6,24 @@ Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
 - Package `com.muse.fridgehub`, v2.8.2 (versionCode 20), minSdk 26, targetSdk 34.
+- v2.10.5 custom dialogs (Dec 21, 2026): AlertDialog removed
+  entirely -- square-top filled dialog buttons (Save/+ADD/SAVE
+  SHIFT) persisted through v2.10.2 inset+ripple and v2.10.4 plain
+  drawable, in both the button bar and in-content Buttons, while
+  identical non-dialog primaries render rounded. Every dialog is
+  now FridgeDialog: plain Dialog, transparent window, own rounded
+  card root (24dp padding, clipChildren/clipToPadding off up the
+  chain), fixed title, body, custom button row inside content.
+  All dialog buttons incl. in-content +ADD/CLEAR DAY/DELETE/
+  COPY CODE/SCAN QR/IMPORT are TextViews with the exact
+  pressable(primaryBg/secondary/destructive) backgrounds of the
+  working non-dialog buttons; no Button theme machinery, elevation
+  or animator. Form dialogs (add shift, dinner edit) tall 92% with
+  scrolling body between fixed title/button row, IME adjustResize;
+  narrow screens stack 3+ buttons. Functionality unchanged.
+  Desktop tests 384/384 + Code.gs 70/70 unchanged, no redeploy.
+  NOT on-device confirmed: Matthew photo of Save/+ADD/SAVE SHIFT
+  corners is the proof.
 - v2.10.3 Keegan pay week Sat-Fri (Dec 21, 2026, Matthew: "His
   work calendar goes Saturday to Friday, that's how he is paid"):
   KeeganWork.weekStartMs now returns Saturday 00:00 (was Monday),
