@@ -1482,8 +1482,9 @@ public class TestFridge {
                 && frame.timeSec > 1700000000L);
         double[] txy = Screensaver.tileXY(40.56, -79.76, 7);
         check("tile xy nk z7", (int) txy[0] == 35 && (int) txy[1] == 48);
-        check("rain tile url", Screensaver.rainTileUrl(frame, 8, 71, 96)
-                .equals(frame.host + frame.path + "/512/8/71/96/2/1_1.png"));
+        check("rain tile url", Screensaver.rainTileUrl(frame,
+                Screensaver.RAIN_ZOOM, 35, 48)
+                .equals(frame.host + frame.path + "/512/7/35/48/2/1_1.png"));
         check("rainviewer empty", Screensaver.parseRainViewer(
                 "{\"host\":\"h\",\"radar\":{\"past\":[]}}") == null);
         // Constellation: Polaris altitude ~= latitude, any time
@@ -1564,6 +1565,95 @@ public class TestFridge {
         check("ticker fits static", !Duet.tickerScrolls(false, true, 900, 1000));
         check("ticker hidden no scroll", !Duet.tickerScrolls(false, false, 2000, 1000));
         check("ticker zero width", !Duet.tickerScrolls(false, true, 2000, 0));
+
+        // v2.11.2: style->renderer mapping (Constellation bug:
+        // view compared BRIGHT_STARS array to style string)
+        for (String[] row : Screensaver.STYLES) {
+            if (row[0].equals(Screensaver.ROTATE))
+                check("renderer rotate unresolved",
+                        Screensaver.rendererFor(row[0]).equals("unknown"));
+            else
+                check("renderer maps " + row[0],
+                        Screensaver.rendererFor(row[0]).equals(row[0]));
+        }
+        check("renderer stars is stars",
+                Screensaver.rendererFor("stars").equals("stars"));
+        check("renderer game", Screensaver.rendererFor("game").equals("game"));
+        check("renderer junk unknown",
+                Screensaver.rendererFor("junk").equals("unknown")
+                && Screensaver.rendererFor(null).equals("unknown"));
+        for (String rs : Screensaver.ROTATE_STYLES)
+            check("renderer rotate member " + rs,
+                    Screensaver.rendererFor(rs).equals(rs));
+
+        // v2.11.2 weather radar zoom (z8+ = placeholder tiles,
+        // verified live Dec 22, 2026; z7 = real precip)
+        check("rain zoom is 7", Screensaver.RAIN_ZOOM == 7);
+        check("wx composite miles sane",
+                Screensaver.wxCompositeMiles(40.56) > 400
+                && Screensaver.wxCompositeMiles(40.56) < 480);
+        check("wx view span regional",
+                Screensaver.wxCompositeMiles(40.56)
+                        / Screensaver.WX_VIEW_SCALE > 150
+                && Screensaver.wxCompositeMiles(40.56)
+                        / Screensaver.WX_VIEW_SCALE < 260);
+
+        // v2.11.2 split-flap columns: no overlap, fits at
+        // 1920x1124 (Duet px) and 1080x675 (logical dp)
+        float[][] cols = Screensaver.FLAP_COLS;
+        boolean colsOk = cols[0][0] > 0;
+        for (int i = 0; i < cols.length; i++) {
+            if (cols[i][0] + cols[i][1] > 0.97f) colsOk = false;
+            if (i > 0 && cols[i][0]
+                    < cols[i - 1][0] + cols[i - 1][1] + 0.01f)
+                colsOk = false;
+        }
+        check("flap columns disjoint in bounds", colsOk);
+        String[][] flapPhoto = {
+            {"00:51", "TUESDAY DEC 22", "26\u00b0 BACKYARD", ""},
+            {"TUE 16:30", "KEEGAN \u2014 WALMART",
+             "WALMART PITTSBURGH MILLS", "NEXT"},
+            {"TUE 19:30", "DRAGONS FUTSAL PRACTICE",
+             "HUSTON MIDDLE SCHOOL", ""},
+            {"WED 16:30", "KEEGAN \u2014 WALMART",
+             "WALMART PITTSBURGH MILLS", ""},
+            {"SAT 14:00", "KEEGAN \u2014 WALMART",
+             "WALMART PITTSBURGH MILLS", ""}};
+        float[] flapU = {Screensaver.FLAP_TIME_U,
+                Screensaver.FLAP_TITLE_U, Screensaver.FLAP_LOC_U,
+                Screensaver.FLAP_STATUS_U};
+        for (int[] dim : new int[][]{{1920, 1124}, {1080, 675}}) {
+            float u = Math.min(dim[0], dim[1]) / 100f;
+            for (String[] row : flapPhoto)
+                for (int col = 0; col < 4; col++) {
+                    float colW = cols[col][1] * dim[0];
+                    String fitted = Screensaver.flapFit(row[col],
+                            colW, u * flapU[col]);
+                    check("flap fits " + dim[0] + " col" + col
+                            + " " + row[col],
+                            fitted.length() * 0.62f * u * flapU[col]
+                                    <= colW + 0.01f);
+                }
+            float total = dim[1] * 0.15f
+                    + 5 * Screensaver.flapRowH(dim[1], 5)
+                    + 4 * dim[1] * 0.015f;
+            check("flap rows fit height " + dim[0],
+                    total <= dim[1] * 0.98f);
+        }
+        check("flap title full at duet px",
+                Screensaver.flapFit("DRAGONS FUTSAL PRACTICE",
+                        cols[1][1] * 1920,
+                        11.24f * Screensaver.FLAP_TITLE_U)
+                        .equals("DRAGONS FUTSAL PRACTICE"));
+        check("flap truncates with ellipsis",
+                Screensaver.flapFit("WALMART PITTSBURGH MILLS",
+                        cols[2][1] * 1080,
+                        6.75f * Screensaver.FLAP_LOC_U)
+                        .endsWith("\u2026"));
+        check("flap fit empty/null",
+                Screensaver.flapFit("", 100, 20).equals("")
+                && Screensaver.flapFit(null, 100, 20).equals(""));
+
 
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
