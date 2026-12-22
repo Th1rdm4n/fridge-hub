@@ -1405,6 +1405,153 @@ public class TestFridge {
         check("row grows ticker off", Duet.calendarRowDp(675, false)
                 > Duet.calendarRowDp(675, true));
 
+
+        // ---- v2.11.0 screensaver pure logic + real fixtures ----
+        check("saver clean style", Screensaver.cleanStyle("radar").equals("radar")
+                && Screensaver.cleanStyle("junk").equals("minimal")
+                && Screensaver.cleanStyle(null).equals("minimal"));
+        check("saver timeout clean", Screensaver.cleanTimeoutMin(2) == 2
+                && Screensaver.cleanTimeoutMin(3) == 2
+                && Screensaver.cleanTimeoutMin(10) == 10);
+        check("saver radar miles clean", Screensaver.cleanRadarMiles(100) == 100
+                && Screensaver.cleanRadarMiles(60) == 100);
+        check("saver rotate", Screensaver.rotateStyleAt(0).equals("minimal")
+                && Screensaver.rotateStyleAt(60000).equals("splitflap")
+                && Screensaver.rotateStyleAt(60000L * 8).equals("minimal"));
+        check("word 12:07", Screensaver.wordClockPhrase(0, 7)
+                .equals("IT IS FIVE MINUTES PAST TWELVE"));
+        check("word 12:00", Screensaver.wordClockPhrase(12, 0)
+                .equals("IT IS TWELVE O'CLOCK"));
+        check("word 3:15", Screensaver.wordClockPhrase(15, 15)
+                .equals("IT IS QUARTER PAST THREE"));
+        check("word 3:30", Screensaver.wordClockPhrase(3, 30)
+                .equals("IT IS HALF PAST THREE"));
+        check("word 3:45", Screensaver.wordClockPhrase(3, 45)
+                .equals("IT IS QUARTER TO FOUR"));
+        check("word 11:55", Screensaver.wordClockPhrase(23, 55)
+                .equals("IT IS FIVE MINUTES TO TWELVE"));
+        check("word 10:10", Screensaver.wordClockPhrase(10, 10)
+                .equals("IT IS TEN MINUTES PAST TEN"));
+        check("word 5:25", Screensaver.wordClockPhrase(5, 25)
+                .equals("IT IS TWENTY FIVE MINUTES PAST FIVE"));
+        check("miles nm", Math.abs(Screensaver.milesToNm(100) - 86.9) < 0.2);
+        double[] xy = Screensaver.radarXY(43.45, 0, 86.9);
+        check("radar xy north", Math.abs(xy[0]) < 0.01 && Math.abs(xy[1] + 0.5) < 0.01);
+        xy = Screensaver.radarXY(86.9, 90, 86.9);
+        check("radar xy east edge", Math.abs(xy[0] - 1) < 0.01 && Math.abs(xy[1]) < 0.01);
+        check("adsb url", Screensaver.adsbUrl(40.56, -79.76, 100)
+                .equals("https://api.adsb.lol/v2/point/40.5600/-79.7600/87"));
+        // Real adsb.lol payload (Dec 22, 2026): alt_baro number + "ground"
+        String adsb = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/adsb.json")), "UTF-8");
+        java.util.List<Screensaver.Aircraft> ac = Screensaver.parseAdsb(adsb);
+        check("adsb real count", ac.size() > 5);
+        check("adsb sorted by dst", ac.get(0).dstNm <= ac.get(ac.size() - 1).dstNm);
+        boolean sawGround = false, sawAlt = false;
+        for (Screensaver.Aircraft a : ac) {
+            if (a.ground) sawGround = true;
+            if (!Double.isNaN(a.altFt) && a.altFt > 1000) sawAlt = true;
+            check("adsb label sane", !a.label().contains("NaN")
+                    && !a.label().contains("{"));
+        }
+        check("adsb ground string handled", sawGround);
+        check("adsb numeric alt handled", sawAlt);
+        check("adsb empty", Screensaver.parseAdsb("{\"ac\":[]}").isEmpty());
+        // Real ISS payload
+        String issBody = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/iss.json")), "UTF-8");
+        Screensaver.Iss iss = Screensaver.parseIss(issBody);
+        check("iss real lat/lon", iss.lat >= -52 && iss.lat <= 52
+                && iss.lon >= -180 && iss.lon <= 180);
+        check("iss real alt/vel", iss.altMiles() > 200 && iss.altMiles() < 320
+                && iss.velMph() > 15000 && iss.velMph() < 19000);
+        check("haversine pgh-nk", Screensaver.haversineMiles(
+                40.56, -79.76, 40.44, -79.99) > 12
+                && Screensaver.haversineMiles(40.56, -79.76, 40.44, -79.99) < 18);
+        check("bearing west", Screensaver.compass(Screensaver.bearingDeg(
+                40.56, -79.76, 40.44, -79.99)).equals("SW")
+                || Screensaver.compass(Screensaver.bearingDeg(
+                40.56, -79.76, 40.44, -79.99)).equals("W"));
+        // Real RainViewer payload + tile math
+        String rv = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/rainviewer.json")), "UTF-8");
+        Screensaver.RainFrame frame = Screensaver.parseRainViewer(rv);
+        check("rainviewer real frame", frame != null
+                && frame.host.startsWith("https://")
+                && frame.path.startsWith("/v2/radar/")
+                && frame.timeSec > 1700000000L);
+        double[] txy = Screensaver.tileXY(40.56, -79.76, 7);
+        check("tile xy nk z7", (int) txy[0] == 35 && (int) txy[1] == 48);
+        check("rain tile url", Screensaver.rainTileUrl(frame, 8, 71, 96)
+                .equals(frame.host + frame.path + "/512/8/71/96/2/1_1.png"));
+        check("rainviewer empty", Screensaver.parseRainViewer(
+                "{\"host\":\"h\",\"radar\":{\"past\":[]}}") == null);
+        // Constellation: Polaris altitude ~= latitude, any time
+        long noon = 1797901200000L;
+        double[] pol = Screensaver.altAz(2.530, 89.26, 40.56, -79.76, noon);
+        check("polaris alt ~ lat", Math.abs(pol[0] - 40.56) < 1.5);
+        check("gmst range", Screensaver.gmstHours(noon) >= 0
+                && Screensaver.gmstHours(noon) < 24);
+        // Sun-ish sanity: Sirius transits south in winter evening;
+        // just verify altAz stays in range for all bright stars.
+        boolean rangeOk = true;
+        for (Screensaver.Star star : Screensaver.BRIGHT_STARS) {
+            double[] aa = Screensaver.altAz(star.raH, star.decDeg,
+                    40.56, -79.76, noon);
+            if (aa[0] < -90 || aa[0] > 90 || aa[1] < 0 || aa[1] >= 360)
+                rangeOk = false;
+        }
+        check("altaz ranges", rangeOk);
+        // Game Mode vs real ESPN payloads (Dec 22, 2026):
+        // NFL PIT post (not live), NHL live game is not PIT,
+        // MLB PIT pre -> all must return null (no fake live).
+        String nfl = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/espn-nfl.json")), "UTF-8");
+        check("game nfl pit not live", Screensaver.parsePitLive(0, nfl) == null);
+        String nhl = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/espn-nhl.json")), "UTF-8");
+        check("game nhl live non-pit ignored",
+                Screensaver.parsePitLive(1, nhl) == null);
+        String mlbBody = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/espn-mlb.json")), "UTF-8");
+        check("game mlb pit pre not live", Screensaver.parsePitLive(2, mlbBody) == null);
+        // Synthetic live PIT NFL (score as object form, situation)
+        String liveNfl = "{\"events\":[{\"id\":\"999\",\"competitions\":[{"
+            + "\"status\":{\"period\":4,\"displayClock\":\"2:14\",\"type\":"
+            + "{\"state\":\"in\",\"shortDetail\":\"Q4 2:14\"}},"
+            + "\"situation\":{\"downDistanceText\":\"2nd & 7\","
+            + "\"possessionText\":\"PIT ball at HOU 38\"},"
+            + "\"competitors\":["
+            + "{\"homeAway\":\"home\",\"score\":{\"value\":17,\"displayValue\":\"17\"},"
+            + "\"team\":{\"abbreviation\":\"HOU\"}},"
+            + "{\"homeAway\":\"away\",\"score\":\"24\","
+            + "\"team\":{\"abbreviation\":\"PIT\"}}]}]}]}";
+        Screensaver.LiveGame g = Screensaver.parsePitLive(0, liveNfl);
+        check("game live pit parsed", g != null && g.pitScore().equals("24")
+                && g.oppAbbr().equals("HOU") && g.oppScore().equals("17")
+                && !g.pitHome && g.periodLabel().equals("Q4")
+                && g.clock.equals("2:14"));
+        check("game situation nfl", g != null
+                && g.situation.contains("2nd & 7")
+                && g.situation.contains("HOU 38"));
+        // Real NFL summary: drives plays + winprobability
+        String nflSum = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/espn-nfl-summary.json")), "UTF-8");
+        Screensaver.applySummary(g, nflSum);
+        check("game summary plays last3", g.plays.size() == 3
+                && !g.plays.get(0).contains("END GAME"));
+        check("game winprob pit away", g.pitWinPct >= 0 && g.pitWinPct <= 100);
+        // Real NHL summary plays shape on a synthetic PIT game
+        Screensaver.LiveGame hg = new Screensaver.LiveGame();
+        hg.league = "NHL"; hg.pitHome = true; hg.period = 3;
+        check("game nhl period label", hg.periodLabel().equals("3RD"));
+        String nhlSum = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("tests/fixtures/espn-nhl-summary.json")), "UTF-8");
+        Screensaver.applySummary(hg, nhlSum);
+        check("game nhl summary plays", hg.plays.size() == 3
+                && hg.plays.get(0).length() > 5);
+        check("game nhl no winprob honest", hg.pitWinPct == -1);
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
