@@ -122,30 +122,59 @@ public class ScreensaverView extends View {
         if (w == 0 || h == 0) return;
         long now = System.currentTimeMillis();
         try {
-            if (Screensaver.GAME.equals(style) && game != null)
+            // v2.11.2: dispatch through the tested mapping.
+            // (Was: BRIGHT_STARS.equals(style) -- array vs
+            // String, always false, Constellation silently
+            // fell through to Minimal.)
+            String r = Screensaver.rendererFor(style);
+            if (Screensaver.GAME.equals(r) && game != null)
                 drawGame(c, w, h);
-            else if (Screensaver.SPLITFLAP.equals(style))
+            else if (Screensaver.GAME.equals(r)) {
+                drawMinimal(c, w, h);
+                text(c, "Game Mode: no live Pittsburgh game",
+                        w / 2f, h * 0.90f, u() * 4,
+                        Color.rgb(255, 190, 110), false,
+                        Paint.Align.CENTER);
+            }
+            else if (Screensaver.SPLITFLAP.equals(r))
                 drawSplitFlap(c, w, h, now);
-            else if (Screensaver.WORD.equals(style))
+            else if (Screensaver.WORD.equals(r))
                 drawWord(c, w, h);
-            else if (Screensaver.LAVA.equals(style))
+            else if (Screensaver.LAVA.equals(r))
                 drawLava(c, w, h, now);
-            else if (Screensaver.RADAR.equals(style))
+            else if (Screensaver.RADAR.equals(r))
                 drawRadar(c, w, h, now);
-            else if (Screensaver.ISS.equals(style))
+            else if (Screensaver.ISS.equals(r))
                 drawIss(c, w, h, now);
-            else if (Screensaver.WXRADAR.equals(style))
+            else if (Screensaver.WXRADAR.equals(r))
                 drawWx(c, w, h);
-            else if (Screensaver.BRIGHT_STARS.equals(style))
+            else if (Screensaver.STARS.equals(r))
                 drawStars(c, w, h, now);
-            else if (Screensaver.OFF.equals(style))
+            else if (Screensaver.OFF.equals(r))
                 drawOff(c, w, h);
-            else drawMinimal(c, w, h);
+            else if (Screensaver.MINIMAL.equals(r))
+                drawMinimal(c, w, h);
+            else {
+                // Surface, never silently substitute a style.
+                Logg.log("screensaver unknown style: " + style);
+                c.drawColor(Color.BLACK);
+                text(c, timeStr(), w / 2f, h * 0.46f, u() * 18,
+                        Color.WHITE, true, Paint.Align.CENTER);
+                text(c, "Unknown screensaver style: " + style,
+                        w / 2f, h * 0.60f, u() * 4.5f,
+                        Color.rgb(255, 120, 90), true,
+                        Paint.Align.CENTER);
+            }
         } catch (Exception e) {
             Logg.log("screensaver draw " + style + ": " + e);
             c.drawColor(Color.BLACK);
-            text(c, timeStr(), w / 2f, h / 2f, u() * 18,
+            text(c, timeStr(), w / 2f, h * 0.46f, u() * 18,
                     Color.WHITE, true, Paint.Align.CENTER);
+            text(c, Screensaver.styleLabel(style)
+                    + " failed: " + e.getMessage(),
+                    w / 2f, h * 0.60f, u() * 4.5f,
+                    Color.rgb(255, 120, 90), true,
+                    Paint.Align.CENTER);
         }
     }
 
@@ -166,12 +195,33 @@ public class ScreensaverView extends View {
                     Retro.ORANGE, true, Paint.Align.CENTER);
     }
 
+    /** Fit text to a column with the real paint metrics,
+     *  ellipsis when truncated (v2.11.2 split-flap columns). */
+    private String fitMono(String s, float colW, float size,
+                           boolean bold) {
+        if (s == null) return "";
+        String out = Screensaver.flapFit(s, colW, size);
+        p.setTextSize(size);
+        p.setTypeface(Typeface.create("monospace",
+                bold ? Typeface.BOLD : Typeface.NORMAL));
+        while (out.length() > 1 && p.measureText(out) > colW)
+            out = out.substring(0, out.length() - 2).trim()
+                    + "\u2026";
+        return out;
+    }
+
     private void drawSplitFlap(Canvas c, int w, int h, long now) {
+        // v2.11.2 (Matthew's Dec 22 photo): fixed columns
+        // time | title | location | status, each measured and
+        // ellipsis-truncated to its column, smaller type,
+        // rows clipped to their band -- no overlap, nothing
+        // runs off the right edge.
         c.drawColor(Color.rgb(12, 12, 12));
-        float pad = w * 0.04f;
-        mono(c, "HIRTZ HOUSE  ·  DEPARTURES", pad, h * 0.11f,
-                u() * 5, Color.rgb(255, 190, 0), true, Paint.Align.LEFT);
-        mono(c, timeAmPm(), w - pad, h * 0.11f, u() * 5,
+        float pad = w * 0.035f;
+        mono(c, "HIRTZ HOUSE  \u00b7  DEPARTURES", pad, h * 0.10f,
+                u() * 4.2f, Color.rgb(255, 190, 0), true,
+                Paint.Align.LEFT);
+        mono(c, timeAmPm(), w - pad, h * 0.10f, u() * 4.2f,
                 Color.rgb(255, 190, 0), true, Paint.Align.RIGHT);
         List<String[]> rows = flapRows;
         if (rows.isEmpty()) {
@@ -179,11 +229,21 @@ public class ScreensaverView extends View {
             rows.add(new String[]{timeStr(), dateStr().toUpperCase(
                     Locale.US), "", ""});
         }
-        float top = h * 0.16f, rowH = Math.min(h * 0.15f,
-                (h * 0.80f) / Math.max(1, rows.size()));
+        float[][] cols = Screensaver.FLAP_COLS;
+        float[] sizes = {u() * Screensaver.FLAP_TIME_U,
+                u() * Screensaver.FLAP_TITLE_U,
+                u() * Screensaver.FLAP_LOC_U,
+                u() * Screensaver.FLAP_STATUS_U};
+        int[] colors = {Color.rgb(255, 190, 0),
+                Color.rgb(235, 235, 235), Color.rgb(165, 165, 165),
+                Color.rgb(90, 220, 120)};
+        boolean[] bolds = {true, true, false, true};
+        float top = h * 0.15f;
+        float rowH = Screensaver.flapRowH(h, rows.size());
+        float gap = h * 0.015f;
         for (int i = 0; i < rows.size(); i++) {
             String[] r = rows.get(i);
-            float y = top + i * (rowH + h * 0.018f);
+            float y = top + i * (rowH + gap);
             // Simple flip shimmer: rows settle one after another.
             float phase = ((now - startedMs) / 350f) - i;
             float squash = phase < 0 ? 0.25f
@@ -195,22 +255,27 @@ public class ScreensaverView extends View {
             c.drawRect(pad, y + rowH / 2 - 2, w - pad,
                     y + rowH / 2 + 2, p);
             c.save();
+            c.clipRect(pad, y, w - pad, y + rowH);
             c.translate(0, y + rowH / 2);
             c.scale(1, squash);
             c.translate(0, -(y + rowH / 2));
-            float base = y + rowH * 0.68f;
-            mono(c, r.length > 0 ? r[0] : "", pad + u() * 3, base,
-                    u() * 6.5f, Color.rgb(255, 190, 0), true,
-                    Paint.Align.LEFT);
-            mono(c, r.length > 1 ? r[1] : "", w * 0.27f, base,
-                    u() * 6.5f, Color.rgb(235, 235, 235), true,
-                    Paint.Align.LEFT);
-            mono(c, r.length > 2 ? r[2] : "", w * 0.66f, base,
-                    u() * 5, Color.rgb(160, 160, 160), false,
-                    Paint.Align.LEFT);
-            if (r.length > 3 && r[3].length() > 0)
-                mono(c, r[3], w - pad - u() * 2, base, u() * 5,
-                        Color.rgb(90, 220, 120), true, Paint.Align.RIGHT);
+            float base = y + rowH / 2 + sizes[1] * 0.35f;
+            for (int col = 0; col < 4; col++) {
+                String cell = r.length > col ? r[col] : "";
+                if (cell.length() == 0) continue;
+                float colX = cols[col][0] * w;
+                float colW = cols[col][1] * w;
+                String fitted = fitMono(cell, colW, sizes[col],
+                        bolds[col]);
+                if (col == 3)
+                    mono(c, fitted, colX + colW, base, sizes[col],
+                            colors[col], bolds[col],
+                            Paint.Align.RIGHT);
+                else
+                    mono(c, fitted, colX, base, sizes[col],
+                            colors[col], bolds[col],
+                            Paint.Align.LEFT);
+            }
             c.restore();
         }
     }
@@ -487,8 +552,12 @@ public class ScreensaverView extends View {
     private void drawWx(Canvas c, int w, int h) {
         c.drawColor(Color.rgb(10, 14, 18));
         if (wxBitmap != null && !wxBitmap.isRecycled()) {
+            // v2.11.2: tiles are z7 (RainViewer free max; z8+
+            // is a "Zoom Level Not Supported" placeholder), so
+            // view the 3x3 composite cropped to a regional span.
             float scale = Math.max(w / (float) wxBitmap.getWidth(),
-                    h / (float) wxBitmap.getHeight());
+                    h / (float) wxBitmap.getHeight())
+                    * Screensaver.WX_VIEW_SCALE;
             float dw = wxBitmap.getWidth() * scale;
             float dh = wxBitmap.getHeight() * scale;
             float dx = w / 2f - wxCenterX * dw;
@@ -504,13 +573,30 @@ public class ScreensaverView extends View {
                 if (x < 0 || x > w || y < 0 || y > h) continue;
                 p.setColor(Color.WHITE);
                 c.drawCircle(x, y, u() * 0.7f, p);
+                text(c, city[0], x + u() * 1.6f + 2, y + u() * 1.2f + 2,
+                        u() * 3.6f, Color.argb(200, 0, 0, 0), true,
+                        Paint.Align.LEFT);
                 text(c, city[0], x + u() * 1.6f, y + u() * 1.2f,
                         u() * 3.6f, Color.rgb(220, 228, 238), true,
                         Paint.Align.LEFT);
             }
-            // Home marker.
+            // Home marker + range rings (precip tiles carry
+            // no basemap, so rings/cities give the geography).
             float hx = w / 2f, hy = h / 2f;
+            float pxPerMile = (float) (dw
+                    / Screensaver.wxCompositeMiles(homeLat));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2);
+            for (int mi : new int[]{25, 50, 75}) {
+                p.setColor(Color.argb(90, 160, 185, 210));
+                c.drawCircle(hx, hy, mi * pxPerMile, p);
+                text(c, mi + " mi", hx + mi * pxPerMile * 0.71f,
+                        hy - mi * pxPerMile * 0.71f, u() * 3.2f,
+                        Color.rgb(150, 175, 200), false,
+                        Paint.Align.LEFT);
+            }
             p.setColor(Retro.ORANGE);
+            p.setStyle(Paint.Style.FILL);
             c.drawCircle(hx, hy, u() * 1.2f, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(3);
