@@ -5,7 +5,27 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.11.0 (versionCode 32), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.11.1 (versionCode 33), minSdk 26, targetSdk 34.
+- v2.11.1 ticker freeze + radar polish (Dec 22, 2026, Matthew
+  12:32 AM "ticker stopped ticking" + 12:34 AM radar photo:
+  21 live aircraft, ticker band frozen): root cause -- night
+  dim paused the ticker and v2.11.0 lifted that pause only
+  while the screensaver showed, so waking/preview-exit at
+  night re-froze the crawl; plus TickerView's frame runnable
+  died permanently if shouldScroll() went false mid-scroll
+  (window hidden for camera-permission dialog; no
+  onWindowVisibilityChanged restart). Fix: night dim +
+  screensaver dim brightness ONLY, ticker crawls in hub and
+  under saver, tap-pause only; frame self-heals (500ms
+  recheck), onWindowVisibilityChanged + onResume/applyDim
+  kick both rows. Radar: true circle from min dimension,
+  dark disc rgb(3,20,13), smooth layered-arc wedge sweep
+  (fan lines gone), labels nearest 8 only, smaller,
+  collision-checked offsets + leader lines + dark offset
+  copy, brighter blips. Presence camera LED: Matthew said
+  leave it (no burst mode). Desktop tests 463/463 (10 new
+  Duet nightDim/tickerScrolls; run TZ=America/New_York) +
+  Code.gs unchanged. NOT on-device confirmed.
 - v2.11.0 presence screensaver + settings regroup (Dec 22, 2026,
   Matthew "Go for it!"; styles A/E/F/J/O/Q/R/V + Game Mode from
   mocks): Duet-only. Wake on approach default OFF; front camera
