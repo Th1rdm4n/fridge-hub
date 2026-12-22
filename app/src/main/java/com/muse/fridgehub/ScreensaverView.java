@@ -267,36 +267,66 @@ public class ScreensaverView extends View {
     }
 
     private void drawRadar(Canvas c, int w, int h, long now) {
-        c.drawColor(Color.rgb(4, 14, 10));
-        float cx = h * 0.52f, cy = h / 2f, rMax = h * 0.46f;
+        // v2.11.1 (Matthew's Dec 22 photo): scope is a true
+        // circle from the min dimension, dark disc (dim-saver
+        // friendly), smooth wedge sweep (no fan lines), labels
+        // decluttered to nearest 8 with collision-checked
+        // offsets + leader lines.
+        c.drawColor(Color.rgb(2, 8, 6));
+        float rMax = Math.min(h * 0.44f, w * 0.30f);
+        float cx = rMax + u() * 5f, cy = h / 2f;
         double rangeNm = Screensaver.milesToNm(radarMiles);
+        // Dark scope disc.
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(null);
+        p.setColor(Color.rgb(3, 20, 13));
+        c.drawCircle(cx, cy, rMax, p);
+        // Sweep wedge: layered pie slices, low alpha, fading
+        // behind the leading edge -- smooth, no fan artifact.
+        double sweep = (now % 8000) / 8000.0 * 360.0;
+        RectF scope = new RectF(cx - rMax, cy - rMax,
+                cx + rMax, cy + rMax);
+        for (int i = 0; i < 24; i++) {
+            int alpha = (int) (64 * (1 - i / 24.0));
+            p.setColor(Color.argb(alpha, 0, 220, 130));
+            // Canvas arc angles: 0 = east, clockwise. Bearing
+            // sweep (0 = north) -> canvas sweep - 90.
+            c.drawArc(scope, (float) (sweep - 90 - (i + 1) * 2.5),
+                    2.5f, true, p);
+        }
+        double lead = Math.toRadians(sweep - 90);
         p.setStyle(Paint.Style.STROKE);
+        p.setColor(Color.argb(200, 90, 255, 170));
+        p.setStrokeWidth(2.5f);
+        c.drawLine(cx, cy, cx + (float) Math.cos(lead) * rMax,
+                cy + (float) Math.sin(lead) * rMax, p);
+        // Rings + cross, dim.
         for (int i = 1; i <= 4; i++) {
-            p.setColor(Color.rgb(0, 140, 80));
-            p.setStrokeWidth(2);
+            p.setColor(Color.argb(i == 4 ? 200 : 110, 0, 150, 90));
+            p.setStrokeWidth(i == 4 ? 2.5f : 1.5f);
             c.drawCircle(cx, cy, rMax * i / 4f, p);
             mono(c, (radarMiles * i / 4) + "mi", cx + 6,
-                    cy - rMax * i / 4f + u() * 3.4f, u() * 3.2f,
-                    Color.rgb(0, 170, 100), false, Paint.Align.LEFT);
+                    cy - rMax * i / 4f + u() * 3.2f, u() * 3.0f,
+                    Color.rgb(0, 160, 95), false, Paint.Align.LEFT);
         }
-        p.setColor(Color.rgb(0, 90, 55));
+        p.setColor(Color.argb(90, 0, 140, 85));
+        p.setStrokeWidth(1.5f);
         c.drawLine(cx - rMax, cy, cx + rMax, cy, p);
         c.drawLine(cx, cy - rMax, cx, cy + rMax, p);
         mono(c, "N", cx, cy - rMax - u() * 1.5f, u() * 4,
                 Color.rgb(120, 255, 180), true, Paint.Align.CENTER);
-        // Sweep: one revolution per 8 seconds, fading trail.
-        double sweep = (now % 8000) / 8000.0 * 360.0;
-        for (int i = 0; i < 40; i++) {
-            double ang = Math.toRadians(sweep - i * 1.5 - 90);
-            int alpha = (int) (170 * (1 - i / 40.0));
-            p.setColor(Color.argb(alpha, 0, 255, 140));
-            p.setStrokeWidth(3);
-            c.drawLine(cx, cy, cx + (float) Math.cos(ang) * rMax,
-                    cy + (float) Math.sin(ang) * rMax, p);
-        }
+        // Home marker.
         p.setStyle(Paint.Style.FILL);
         p.setColor(Color.rgb(255, 200, 90));
         c.drawCircle(cx, cy, u() * 1.1f, p);
+        // Blips for all; labels only nearest 8 (list is
+        // distance-sorted by parseAdsb), collision-checked.
+        java.util.List<RectF> placed =
+                new ArrayList<RectF>();
+        float labelSize = u() * 2.6f;
+        p.setTextSize(labelSize);
+        p.setTypeface(Typeface.create("monospace",
+                Typeface.NORMAL));
         int labeled = 0;
         for (Screensaver.Aircraft a : aircraft) {
             double[] xy = Screensaver.radarXY(a.dstNm, a.dirDeg,
@@ -304,39 +334,72 @@ public class ScreensaverView extends View {
             float x = cx + (float) xy[0] * rMax;
             float y = cy + (float) xy[1] * rMax;
             double diff = ((sweep - a.dirDeg) % 360 + 360) % 360;
-            int alpha = diff < 180 ? 255 - (int) (diff * 0.8) : 110;
-            p.setColor(Color.argb(Math.max(70, alpha), 140, 255, 190));
+            int alpha = diff < 180 ? 255 - (int) (diff * 0.7) : 130;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.argb(Math.max(110, alpha),
+                    170, 255, 205));
             c.drawCircle(x, y, u() * 1.0f, p);
             if (!Double.isNaN(a.track)) {
                 double tr = Math.toRadians(a.track - 90);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(2.5f);
-                c.drawLine(x, y, x + (float) Math.cos(tr) * u() * 3.4f,
-                        y + (float) Math.sin(tr) * u() * 3.4f, p);
+                c.drawLine(x, y, x + (float) Math.cos(tr) * u() * 3.2f,
+                        y + (float) Math.sin(tr) * u() * 3.2f, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            if (labeled < 12) {
-                mono(c, a.label(), x + u() * 1.6f, y - u() * 0.6f,
-                        u() * 3.1f, Color.argb(Math.max(90, alpha),
-                                140, 240, 180), false, Paint.Align.LEFT);
+            if (labeled >= 8) continue;
+            String label = a.label();
+            float lw = p.measureText(label);
+            // Candidate label boxes: right, left, above, below.
+            float[][] cand = {
+                {x + u() * 1.8f, y - labelSize * 0.4f},
+                {x - u() * 1.8f - lw, y - labelSize * 0.4f},
+                {x - lw / 2f, y - u() * 3.6f},
+                {x - lw / 2f, y + u() * 2.2f}};
+            for (float[] xy2 : cand) {
+                RectF box = new RectF(xy2[0], xy2[1],
+                        xy2[0] + lw, xy2[1] + labelSize);
+                boolean hit = false;
+                for (RectF q : placed)
+                    if (RectF.intersects(box, q)) { hit = true; break; }
+                if (hit) continue;
+                placed.add(box);
+                // Leader line blip -> label, then label with a
+                // dark offset copy so it reads over the wedge.
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(Color.argb(140, 120, 230, 170));
+                p.setStrokeWidth(1.5f);
+                c.drawLine(x, y, box.left + lw / 2f,
+                        box.top + labelSize / 2f, p);
+                p.setStyle(Paint.Style.FILL);
+                float base = box.top + labelSize * 0.85f;
+                mono(c, label, box.left + 1.5f, base + 1.5f,
+                        labelSize, Color.argb(200, 0, 0, 0),
+                        false, Paint.Align.LEFT);
+                mono(c, label, box.left, base, labelSize,
+                        Color.argb(Math.max(170, alpha),
+                                210, 255, 225),
+                        false, Paint.Align.LEFT);
                 labeled++;
+                break;
             }
         }
-        float tx = h * 1.08f;
-        mono(c, timeStr(), tx, h * 0.34f, u() * 17,
+        float tx = cx + rMax + u() * 7f;
+        mono(c, timeStr(), tx, h * 0.34f, u() * 15,
                 Color.rgb(120, 255, 180), true, Paint.Align.LEFT);
         mono(c, dateStr().toUpperCase(Locale.US), tx, h * 0.47f,
-                u() * 5.5f, Color.rgb(0, 190, 110), true,
+                u() * 5.2f, Color.rgb(0, 190, 110), true,
                 Paint.Align.LEFT);
-        mono(c, "NEW KENSINGTON · " + radarMiles + " MI", tx,
-                h * 0.57f, u() * 4.4f, Color.rgb(0, 150, 90), false,
+        mono(c, "NEW KENSINGTON \u00b7 " + radarMiles + " MI", tx,
+                h * 0.57f, u() * 4.2f, Color.rgb(0, 150, 90), false,
                 Paint.Align.LEFT);
         String status = radarStatus.length() > 0 ? radarStatus
                 : aircraft.size() + " aircraft in range";
-        mono(c, status, tx, h * 0.66f, u() * 4.4f,
+        mono(c, status, tx, h * 0.66f, u() * 4.2f,
                 Color.rgb(0, 150, 90), false, Paint.Align.LEFT);
-        mono(c, "live ADS-B · adsb.lol", tx, h * 0.75f, u() * 3.6f,
-                Color.rgb(0, 110, 70), false, Paint.Align.LEFT);
+        mono(c, "live ADS-B \u00b7 adsb.lol", tx, h * 0.75f,
+                u() * 3.4f, Color.rgb(0, 110, 70), false,
+                Paint.Align.LEFT);
     }
 
     private void drawIss(Canvas c, int w, int h, long now) {
