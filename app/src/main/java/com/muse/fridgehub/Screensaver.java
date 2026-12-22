@@ -67,6 +67,56 @@ public final class Screensaver {
         long idx = elapsedMs < 0 ? 0 : elapsedMs / 60000L;
         return ROTATE_STYLES[(int) (idx % ROTATE_STYLES.length)];
     }
+
+    /**
+     * Style id -> renderer id (v2.11.2). Every picker style
+     * except ROTATE (resolved to a concrete style by
+     * MainActivity before the view sees it) maps to its own
+     * renderer; GAME is the live override. Anything else is
+     * "unknown" so the view can surface it instead of silently
+     * drawing Minimal -- Matthew's Dec 22 12:52 AM photo:
+     * Constellation selected, Minimal shown, because the view
+     * compared the BRIGHT_STARS array (not the STARS id) to the
+     * style string, which is always false.
+     */
+    public static String rendererFor(String style) {
+        if (style == null) return "unknown";
+        if (GAME.equals(style)) return GAME;
+        for (String[] row : STYLES)
+            if (row[0].equals(style) && !ROTATE.equals(style))
+                return style;
+        return "unknown";
+    }
+
+    // ---- split-flap layout (v2.11.2) ----
+    // Fixed columns as {x, width} fractions of view width:
+    // time | title | location | status. Gaps between columns,
+    // status right-aligned inside its column. Matthew's Dec 22
+    // photo: title/location/status drawn at fixed x with no
+    // width limit collided and ran off the right edge.
+    public static final float[][] FLAP_COLS = {
+        {0.050f, 0.165f}, {0.235f, 0.345f},
+        {0.600f, 0.235f}, {0.855f, 0.095f}};
+    // Font sizes as multiples of u = min(w,h)/100.
+    public static final float FLAP_TIME_U = 4.8f,
+            FLAP_TITLE_U = 4.0f, FLAP_LOC_U = 3.3f,
+            FLAP_STATUS_U = 3.6f;
+    public static float flapRowH(float h, int rows) {
+        int n = Math.max(1, rows);
+        return Math.min(h * 0.12f,
+                (h * 0.80f - (n - 1) * h * 0.015f) / n);
+    }
+    /** Truncate to fit a monospace column (advance ~0.62em,
+     *  conservative), ending with an ellipsis. */
+    public static String flapFit(String s, float colW,
+                                 float textSize) {
+        if (s == null) return "";
+        int max = (int) (colW / (0.62f * textSize));
+        if (max < 1) return "";
+        if (s.length() <= max) return s;
+        if (max == 1) return "\u2026";
+        return s.substring(0, max - 1).trim() + "\u2026";
+    }
     public static double milesToNm(double mi) { return mi * 0.868976; }
     public static double nmToMiles(double nm) { return nm * 1.15078; }
 
@@ -291,11 +341,31 @@ public final class Screensaver {
         return new double[]{x, y};
     }
 
+    /**
+     * RainViewer free tiles: max zoom 7 (v2.11.2). Verified
+     * live Dec 22, 2026 for New Kensington: z7/512 returns
+     * real precip PNGs (empty areas fully transparent), while
+     * z8/z9/z10 return byte-identical "Zoom Level Not
+     * Supported" placeholder PNGs -- Matthew's 12:52 AM photo.
+     * The 3x3 z7 composite is viewed cropped (WX_VIEW_SCALE)
+     * so the visible span is regional, not multi-state.
+     */
+    public static final int RAIN_ZOOM = 7;
+    public static final float WX_VIEW_SCALE = 2.2f;
+
     /** RainViewer tile URL: 512px, color scheme 2, smooth+snow. */
     public static String rainTileUrl(RainFrame f, int zoom,
                                      int x, int y) {
         return f.host + f.path + "/512/" + zoom + "/" + x + "/" + y
                 + "/2/1_1.png";
+    }
+
+    /** Ground width (miles) of the 3-tile-wide composite at
+     *  RAIN_ZOOM for a latitude -- for range rings. */
+    public static double wxCompositeMiles(double lat) {
+        double degPerTile = 360.0 / Math.pow(2, RAIN_ZOOM);
+        return 3 * degPerTile * 69.17
+                * Math.cos(Math.toRadians(lat));
     }
 
     // ---- constellation ----
