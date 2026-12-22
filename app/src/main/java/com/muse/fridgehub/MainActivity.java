@@ -203,6 +203,7 @@ public class MainActivity extends Activity {
         super.onResume();
         hideSystemBars();
         lastTouchMs = System.currentTimeMillis();
+        applyDim(); // also re-kicks the ticker crawl
         syncPresence();
     }
 
@@ -646,20 +647,19 @@ public class MainActivity extends Activity {
 
     private void applyDim() {
         WindowManager.LayoutParams lp = getWindow().getAttributes();
-        boolean dim = false;
-        if (prefs.getBoolean("night_dim", true)) {
-            int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-            dim = h >= 22 || h < 6;
-        }
-        // Screensaver dims the window (never screen-off); the
-        // ticker keeps crawling while it shows (v2.11.0).
+        boolean dim = Duet.nightDimActive(
+                prefs.getBoolean("night_dim", true),
+                Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
+        // Night dim + screensaver dim brightness only (never
+        // screen-off). v2.11.1: neither pauses the ticker --
+        // v2.11.0 lifted the night pause only while the saver
+        // showed, so waking at night froze the crawl (Matthew
+        // Dec 22 12:32 AM). Kick both rows so wake / preview
+        // exit / saver show always resumes scrolling.
         lp.screenBrightness = (dim || saverShowing) ? 0.08f : -1f;
         getWindow().setAttributes(lp);
-        boolean pauseTicker = dim && !saverShowing;
-        if (tickerScoresView != null)
-            tickerScoresView.setNightPaused(pauseTicker);
-        if (tickerNewsView != null)
-            tickerNewsView.setNightPaused(pauseTicker);
+        if (tickerScoresView != null) tickerScoresView.kick();
+        if (tickerNewsView != null) tickerNewsView.kick();
     }
 
     // ---------- small UI helpers ----------
@@ -6660,7 +6660,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.11.0 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.11.1 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min, ticker scores "
                 + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
