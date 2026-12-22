@@ -5,7 +5,50 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.8.2 (versionCode 20), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.11.0 (versionCode 32), minSdk 26, targetSdk 34.
+- v2.11.0 presence screensaver + settings regroup (Dec 22, 2026,
+  Matthew "Go for it!"; styles A/E/F/J/O/Q/R/V + Game Mode from
+  mocks): Duet-only. Wake on approach default OFF; front camera
+  Camera2 analysis-only (no preview surface/record/store),
+  framework FaceDetector on <=320px RGB565 at ~3fps + motion
+  fallback (Presence.java); permission requested on enable,
+  denial/error toasted + status line in Settings. No face/motion/
+  touch for timeout (1/2/5/10 min picker, default 2) -> dim
+  screensaver overlay above content+tabs, BELOW ticker (ticker
+  keeps crawling; night-dim ticker pause lifted while saver
+  shows), window brightness 0.08, never screen-off; face/motion/
+  tap wakes to previous tab (tap consumed). Styles selectable
+  (FridgeDialog list picker): Minimal Clock, Split-Flap
+  Departures (real next events), Word Clock (5-min phrasing),
+  Lava (animated blobs), Flight Radar REAL adsb.lol (center
+  lat/lon fields default town-level 40.56/-79.76, range
+  25/50/100 mi default 100, poll 20s while visible, alt_baro
+  number-or-"ground" handled), ISS REAL wheretheiss.at (lat/lon/
+  alt/velocity/distance/bearing, no fake pass prediction),
+  Weather Radar REAL RainViewer (latest frame, 3x3 z8 tiles
+  composited, timestamp labeled), Constellation (RA/Dec->alt/az
+  ~40 bright stars + lines, honest approx), Rotate 60s, Off
+  (dim only). No photo option (Matthew: no pics yet). Game Mode
+  default ON + per-team toggles: ESPN scoreboards NFL/NHL/MLB,
+  live PIT game overrides saver (black/gold scorebug, period/
+  clock, NFL down-distance / NHL shots / MLB count-bases when
+  ESPN provides, win% when summary provides, last 3 plays from
+  summary plays/drives), returns to chosen style at final; polls
+  30s only while saver visible. Settings regrouped DISPLAY /
+  SCREENSAVER & PRESENCE / CALENDAR & FAMILY / WEATHER LOCATION /
+  AMBIENT / DRIVE TIME / SAVE / SYNC-SHEET / ABOUT, every prior
+  row kept; saver controls apply immediately; PREVIEW
+  SCREENSAVER NOW for testing. Phone UI frozen (saver section
+  shows Duet-only note). Code.gs unchanged, no redeploy.
+  Desktop tests 453/453 (69 new incl. real fixtures
+  tests/fixtures: adsb/ISS/RainViewer/ESPN scoreboards+summaries
+  fetched live Dec 22, 2026; live NHL game was non-PIT and PIT
+  NFL post/MLB pre correctly return no-live) + Code.gs 70/70.
+  Manual pipeline, apksigner OK, badging 2.11.0/code32/min26/
+  target34. NOT on-device confirmed: ChromeOS front-camera
+  analysis session, FaceDetector hit rate in kitchen light,
+  each style's fit, Game Mode during a live PIT game are
+  Matthew's tap test.
 - v2.10.5 custom dialogs (Dec 21, 2026): AlertDialog removed
   entirely -- square-top filled dialog buttons (Save/+ADD/SAVE
   SHIFT) persisted through v2.10.2 inset+ripple and v2.10.4 plain
