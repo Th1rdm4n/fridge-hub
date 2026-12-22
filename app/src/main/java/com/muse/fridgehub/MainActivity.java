@@ -26,6 +26,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -54,7 +55,11 @@ import java.util.Locale;
 
 /**
  * Fridge Hub — kitchen kiosk for the Lenovo Chromebook Duet
- * (1920x1200 landscape, minSdk 26). v2.10.8: add-shift form
+ * (1920x1200 landscape, minSdk 26). v2.11.0: presence-sensing
+ * screensaver (Duet only; front-camera face/motion wake,
+ * selectable styles incl. real flight/weather radar, ISS,
+ * constellation, Pittsburgh Game Mode; settings regrouped).
+ * v2.10.8: add-shift form
  * compacted to fit Duet dialog cap unscrolled (dp budget in
  * showAddShift). v2.10.6: FridgeDialog polish (dim scrim actually flagged on,
 stroked/elevated card, size-to-content capped height; add-shift
@@ -127,6 +132,19 @@ public class MainActivity extends Activity {
     private long lastTickerScoresFetch = 0, lastTickerNewsFetch = 0;
     private boolean tickerLive = false, fetchingTickerScores = false,
             fetchingTickerNews = false;
+    // v2.11.0 presence screensaver state (Duet only)
+    private static final int REQ_PRESENCE = 2803;
+    private FrameLayout saverOverlay;
+    private ScreensaverView saverView;
+    private Presence presence;
+    private boolean saverShowing = false, saverPreview = false;
+    private long lastPresenceMs = 0, lastTouchMs = 0, saverSinceMs = 0;
+    private String presenceStatus = "Not started";
+    private long lastRadarFetch = 0, lastIssFetch = 0,
+            lastWxRadarFetch = 0, lastGameFetch = 0;
+    private boolean fetchingRadar = false, fetchingIss = false,
+            fetchingWxRadar = false, fetchingGame = false;
+    private Screensaver.LiveGame liveGame = null;
 
     // ---------- lifecycle / shell ----------
 
@@ -168,17 +186,42 @@ public class MainActivity extends Activity {
         refreshWeatherSports(false);
         refreshAmbient(false);
         refreshTicker(false);
+        lastPresenceMs = lastTouchMs = System.currentTimeMillis();
         handler.postDelayed(tick, 30000);
+        handler.postDelayed(saverTick, 1000);
+        syncPresence();
     }
 
     @Override protected void onDestroy() {
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(saverTick);
+        if (presence != null) presence.stop();
         super.onDestroy();
     }
 
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
+        lastTouchMs = System.currentTimeMillis();
+        syncPresence();
+    }
+
+    @Override protected void onPause() {
+        if (presence != null) presence.stop();
+        super.onPause();
+    }
+
+    /** Any touch counts as presence; a tap on the screensaver
+     *  wakes it and is consumed (never clicks through). */
+    @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+            lastTouchMs = System.currentTimeMillis();
+            if (saverShowing) {
+                hideSaver();
+                return true;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
@@ -400,6 +443,9 @@ public class MainActivity extends Activity {
 
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        saverOverlay = null; // screensaver is Duet-only
+        saverView = null;
+        saverShowing = false;
         setContentView(root, new android.view.ViewGroup.LayoutParams(
                 -1, -1));
         hideSystemBars();
@@ -458,7 +504,25 @@ public class MainActivity extends Activity {
         clockView = text("", 1, Retro.INK, false);
         dateView = text("", 1, Retro.INK, false);
         statusView = text("", 1, Retro.INK, false);
-        setContentView(root, new android.view.ViewGroup.LayoutParams(
+        // v2.11.0: screensaver overlay above content+tabs but
+        // BELOW the ticker band (76dp) so the ticker keeps
+        // crawling in every style. Rebuilt with the shell;
+        // a showing saver is dismissed by the rebuild.
+        saverShowing = false;
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        saverView = new ScreensaverView(this);
+        saverOverlay = new FrameLayout(this);
+        saverOverlay.setBackgroundColor(Color.BLACK);
+        saverOverlay.addView(saverView,
+                new FrameLayout.LayoutParams(-1, -1));
+        saverOverlay.setVisibility(View.GONE);
+        FrameLayout.LayoutParams olp =
+                new FrameLayout.LayoutParams(-1, -1);
+        olp.bottomMargin = prefs.getBoolean("ticker_on", true)
+                ? dp(76) : 0;
+        wrap.addView(saverOverlay, olp);
+        setContentView(wrap, new android.view.ViewGroup.LayoutParams(
                 -1, -1));
         hideSystemBars();
     }
@@ -587,10 +651,15 @@ public class MainActivity extends Activity {
             int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
             dim = h >= 22 || h < 6;
         }
-        lp.screenBrightness = dim ? 0.08f : -1f; // -1 = system default
+        // Screensaver dims the window (never screen-off); the
+        // ticker keeps crawling while it shows (v2.11.0).
+        lp.screenBrightness = (dim || saverShowing) ? 0.08f : -1f;
         getWindow().setAttributes(lp);
-        if (tickerScoresView != null) tickerScoresView.setNightPaused(dim);
-        if (tickerNewsView != null) tickerNewsView.setNightPaused(dim);
+        boolean pauseTicker = dim && !saverShowing;
+        if (tickerScoresView != null)
+            tickerScoresView.setNightPaused(pauseTicker);
+        if (tickerNewsView != null)
+            tickerNewsView.setNightPaused(pauseTicker);
     }
 
     // ---------- small UI helpers ----------
@@ -4104,6 +4173,481 @@ public class MainActivity extends Activity {
     }
 
 
+
+    // ---------- presence screensaver (v2.11.0, Duet only) ----------
+
+    private boolean wakeOnApproach() {
+        return prefs.getBoolean("saver_wake_on", false);
+    }
+    private String saverStylePref() {
+        return Screensaver.cleanStyle(
+                prefs.getString("saver_style", Screensaver.MINIMAL));
+    }
+    private double saverLat() {
+        try { return Double.parseDouble(prefs.getString(
+                "saver_lat", prefs.getString("lat", "40.56"))); }
+        catch (Exception e) { return 40.56; }
+    }
+    private double saverLon() {
+        try { return Double.parseDouble(prefs.getString(
+                "saver_lon", prefs.getString("lon", "-79.76"))); }
+        catch (Exception e) { return -79.76; }
+    }
+
+    /** Start/stop the camera to match toggle + permission +
+     *  profile. Presence never runs when the toggle is off. */
+    private void syncPresence() {
+        try {
+            boolean want = duet() && wakeOnApproach()
+                    && checkSelfPermission(Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED;
+            if (want) {
+                if (presence == null) {
+                    presence = new Presence(this,
+                            new Presence.Listener() {
+                        public void onPresence(boolean face,
+                                               boolean motionOnly) {
+                            lastPresenceMs =
+                                    System.currentTimeMillis();
+                            presenceStatus = (face ? "Face seen "
+                                    : "Motion seen ")
+                                    + new SimpleDateFormat("h:mm:ss a",
+                                            Locale.US).format(new Date())
+                                    + " via " + presence.cameraLabel();
+                            if (saverShowing && !saverPreview)
+                                ui(new Runnable() {
+                                    public void run() { hideSaver(); }
+                                });
+                        }
+                        public void onError(final String message) {
+                            presenceStatus = "⚠ " + message;
+                            Logg.log("presence: " + message);
+                            ui(new Runnable() { public void run() {
+                                toast(message
+                                        + " — tap still wakes the hub");
+                                if (tab == TAB_SET) render();
+                            } });
+                        }
+                        public void onStatus(String status) {
+                            presenceStatus = status
+                                    + " (on-device only, "
+                                    + "nothing recorded)";
+                        }
+                    });
+                }
+                presence.start();
+            } else if (presence != null) {
+                presence.stop();
+                if (!wakeOnApproach())
+                    presenceStatus = "Off — enable Wake on approach";
+            }
+        } catch (Exception e) {
+            Logg.log("syncPresence: " + e);
+            presenceStatus = "⚠ Presence unavailable: " + e.getMessage();
+        }
+    }
+
+    private final Runnable saverTick = new Runnable() {
+        public void run() {
+            try { saverTickOnce(); }
+            catch (Exception e) { Logg.log("saverTick: " + e); }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void saverTickOnce() {
+        if (!duet() || saverOverlay == null) return;
+        long now = System.currentTimeMillis();
+        if (!saverShowing) {
+            if (!wakeOnApproach()) return;
+            long timeoutMs = Screensaver.cleanTimeoutMin(
+                    prefs.getInt("saver_timeout_min", 2)) * 60000L;
+            if (now - lastPresenceMs > timeoutMs
+                    && now - lastTouchMs > timeoutMs)
+                showSaver(false);
+            return;
+        }
+        // Showing: rotate styles, refresh live data on cadence.
+        String pref = saverStylePref();
+        if (liveGame != null && gameModeEnabledFor(liveGame.teamKey)) {
+            if (!Screensaver.GAME.equals(saverView.getStyle()))
+                saverView.setStyle(Screensaver.GAME);
+        } else if (Screensaver.ROTATE.equals(pref)) {
+            String cur = Screensaver.rotateStyleAt(now - saverSinceMs);
+            if (!cur.equals(saverView.getStyle())) {
+                saverView.setStyle(cur);
+                refreshSaverData(true);
+            }
+        }
+        refreshSaverData(false);
+        if (now - lastGameFetch > 30000L) refreshGameMode();
+    }
+
+    private boolean gameModeEnabledFor(String teamKey) {
+        return prefs.getBoolean("saver_game_on", true)
+                && prefs.getBoolean("saver_game_" + teamKey, true);
+    }
+
+    private void showSaver(boolean preview) {
+        try {
+            if (!duet() || saverOverlay == null) {
+                toast("Screensaver is Duet-only");
+                return;
+            }
+            saverPreview = preview;
+            saverShowing = true;
+            saverSinceMs = System.currentTimeMillis();
+            String pref = saverStylePref();
+            String style = Screensaver.ROTATE.equals(pref)
+                    ? Screensaver.rotateStyleAt(0) : pref;
+            if (liveGame != null
+                    && gameModeEnabledFor(liveGame.teamKey))
+                style = Screensaver.GAME;
+            saverView.game = liveGame;
+            saverView.setStyle(style);
+            updateSaverStaticData();
+            saverOverlay.setVisibility(View.VISIBLE);
+            saverView.startAnim();
+            applyDim();
+            refreshSaverData(true);
+            refreshGameMode();
+            Logg.log("screensaver on (" + style
+                    + (preview ? ", preview" : "") + ")");
+        } catch (Exception e) {
+            Logg.log("showSaver: " + e);
+            toast("Couldn't start screensaver: " + e.getMessage());
+            saverShowing = false;
+        }
+    }
+
+    private void hideSaver() {
+        if (!saverShowing) return;
+        saverShowing = false;
+        saverPreview = false;
+        lastTouchMs = System.currentTimeMillis();
+        lastPresenceMs = lastTouchMs;
+        if (saverOverlay != null)
+            saverOverlay.setVisibility(View.GONE);
+        if (saverView != null) saverView.stopAnim();
+        applyDim();
+    }
+
+    /** Next-event + temp lines from data already in the app.
+     *  Unavailable = omitted, never invented. */
+    private void updateSaverStaticData() {
+        long now = System.currentTimeMillis();
+        List<ICal.Event> upcoming = new ArrayList<ICal.Event>();
+        for (ICal.Event e : events)
+            if (e.endMs > now && !e.allDay) upcoming.add(e);
+        Collections.sort(upcoming, new Comparator<ICal.Event>() {
+            public int compare(ICal.Event a, ICal.Event b) {
+                return a.startMs < b.startMs ? -1
+                        : a.startMs > b.startMs ? 1 : 0;
+            }
+        });
+        String temp = "";
+        if (station != null && station.hasData()
+                && !Double.isNaN(station.tempF))
+            temp = Math.round(station.tempF) + "° backyard";
+        else if (weather != null) {
+            try {
+                double t = weather.getJSONObject("current")
+                        .getDouble("temperature_2m");
+                temp = Math.round(t) + "°";
+            } catch (Exception ignored) {}
+        }
+        String next = "";
+        if (!upcoming.isEmpty()) {
+            ICal.Event e = upcoming.get(0);
+            next = "Next: " + e.title + " "
+                    + new SimpleDateFormat("EEE h:mm a", Locale.US)
+                            .format(new Date(e.startMs));
+        }
+        saverView.nextLine = next.length() > 0 && temp.length() > 0
+                ? next + "  •  " + temp
+                : next.length() > 0 ? next : temp;
+        // Split-flap rows: NOW + next events (real calendar).
+        List<String[]> rows = new ArrayList<String[]>();
+        rows.add(new String[]{
+                new SimpleDateFormat("HH:mm", Locale.US)
+                        .format(new Date(now)),
+                new SimpleDateFormat("EEEE MMM d", Locale.US)
+                        .format(new Date(now)).toUpperCase(Locale.US),
+                temp, ""});
+        for (int i = 0; i < Math.min(4, upcoming.size()); i++) {
+            ICal.Event e = upcoming.get(i);
+            String title = e.title.toUpperCase(Locale.US);
+            if (title.length() > 26) title = title.substring(0, 26);
+            rows.add(new String[]{
+                    new SimpleDateFormat("EEE HH:mm", Locale.US)
+                            .format(new Date(e.startMs))
+                            .toUpperCase(Locale.US),
+                    title,
+                    shortPlace(e.location).toUpperCase(Locale.US),
+                    i == 0 ? "NEXT" : ""});
+        }
+        saverView.flapRows = rows;
+        saverView.homeLat = saverLat();
+        saverView.homeLon = saverLon();
+        saverView.radarMiles = Screensaver.cleanRadarMiles(
+                prefs.getInt("saver_radar_miles", 100));
+    }
+
+    /** Poll only what the visible style needs, on its cadence. */
+    private void refreshSaverData(boolean force) {
+        if (!saverShowing || saverView == null) return;
+        String style = saverView.getStyle();
+        long now = System.currentTimeMillis();
+        if (Screensaver.RADAR.equals(style)
+                && (force || now - lastRadarFetch > 20000L))
+            refreshRadar();
+        if (Screensaver.ISS.equals(style)
+                && (force || now - lastIssFetch > 20000L))
+            refreshIss();
+        if (Screensaver.WXRADAR.equals(style)
+                && (force || now - lastWxRadarFetch > 5 * 60000L))
+            refreshWxRadar();
+        if (Screensaver.MINIMAL.equals(style)
+                || Screensaver.SPLITFLAP.equals(style)
+                || Screensaver.LAVA.equals(style))
+            updateSaverStaticData();
+    }
+
+    private void refreshRadar() {
+        if (fetchingRadar) return;
+        fetchingRadar = true;
+        lastRadarFetch = System.currentTimeMillis();
+        final double lat = saverLat(), lon = saverLon();
+        final int miles = Screensaver.cleanRadarMiles(
+                prefs.getInt("saver_radar_miles", 100));
+        bg(new Runnable() { public void run() {
+            try {
+                Http.Resp r = Http.get(
+                        Screensaver.adsbUrl(lat, lon, miles), null);
+                if (r.code != 200) throw new Exception(
+                        "adsb.lol HTTP " + r.code);
+                final List<Screensaver.Aircraft> ac =
+                        Screensaver.parseAdsb(r.body);
+                ui(new Runnable() { public void run() {
+                    if (saverView == null) return;
+                    saverView.aircraft = ac;
+                    saverView.radarStatus = ac.isEmpty()
+                            ? "No aircraft in range right now"
+                            : ac.size() + " aircraft · updated "
+                                    + new SimpleDateFormat("h:mm:ss a",
+                                            Locale.US).format(new Date());
+                    saverView.invalidate();
+                } });
+            } catch (final Exception e) {
+                Logg.log("radar fetch: " + e);
+                ui(new Runnable() { public void run() {
+                    if (saverView == null) return;
+                    saverView.radarStatus =
+                            "Flight data unavailable ("
+                            + e.getMessage() + ")";
+                    saverView.invalidate();
+                } });
+            } finally { fetchingRadar = false; }
+        } });
+    }
+
+    private void refreshIss() {
+        if (fetchingIss) return;
+        fetchingIss = true;
+        lastIssFetch = System.currentTimeMillis();
+        bg(new Runnable() { public void run() {
+            try {
+                Http.Resp r = Http.get(Screensaver.ISS_URL, null);
+                if (r.code != 200) throw new Exception(
+                        "ISS API HTTP " + r.code);
+                final Screensaver.Iss iss =
+                        Screensaver.parseIss(r.body);
+                ui(new Runnable() { public void run() {
+                    if (saverView == null) return;
+                    saverView.iss = iss;
+                    saverView.issStatus = "Live position · updated "
+                            + new SimpleDateFormat("h:mm:ss a",
+                                    Locale.US).format(new Date());
+                    saverView.invalidate();
+                } });
+            } catch (final Exception e) {
+                Logg.log("iss fetch: " + e);
+                ui(new Runnable() { public void run() {
+                    if (saverView == null) return;
+                    saverView.issStatus = "ISS position unavailable ("
+                            + e.getMessage() + ")";
+                    saverView.invalidate();
+                } });
+            } finally { fetchingIss = false; }
+        } });
+    }
+
+    /** RainViewer: latest frame, 3x3 tiles at z8 composited
+     *  around home; timestamp labeled honestly in the view. */
+    private void refreshWxRadar() {
+        if (fetchingWxRadar) return;
+        fetchingWxRadar = true;
+        lastWxRadarFetch = System.currentTimeMillis();
+        final double lat = saverLat(), lon = saverLon();
+        bg(new Runnable() { public void run() {
+            try {
+                Http.Resp r = Http.get(
+                        Screensaver.RAINVIEWER_URL, null);
+                if (r.code != 200) throw new Exception(
+                        "RainViewer HTTP " + r.code);
+                Screensaver.RainFrame frame =
+                        Screensaver.parseRainViewer(r.body);
+                if (frame == null)
+                    throw new Exception("no radar frame published");
+                final int zoom = 8, tile = 512;
+                double[] xy = Screensaver.tileXY(lat, lon, zoom);
+                int cx = (int) Math.floor(xy[0]);
+                int cy = (int) Math.floor(xy[1]);
+                Bitmap composite = Bitmap.createBitmap(
+                        tile * 3, tile * 3, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv =
+                        new android.graphics.Canvas(composite);
+                cv.drawColor(Color.rgb(16, 22, 28));
+                android.graphics.Paint tp =
+                        new android.graphics.Paint();
+                int got = 0;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        byte[] png = Http.getBytes(
+                                Screensaver.rainTileUrl(frame, zoom,
+                                        cx + dx, cy + dy));
+                        if (png == null) continue;
+                        Bitmap b = android.graphics.BitmapFactory
+                                .decodeByteArray(png, 0, png.length);
+                        if (b == null) continue;
+                        cv.drawBitmap(b, (dx + 1) * tile,
+                                (dy + 1) * tile, tp);
+                        b.recycle();
+                        got++;
+                    }
+                }
+                if (got == 0) throw new Exception("radar tiles failed");
+                final float centerX = (float) ((xy[0] - (cx - 1)) / 3.0);
+                final float centerY = (float) ((xy[1] - (cy - 1)) / 3.0);
+                final List<String[]> cities =
+                        new ArrayList<String[]>();
+                String[][] known = {
+                    {"PITTSBURGH", "40.44", "-79.99"},
+                    {"NEW KENSINGTON", "40.56", "-79.76"},
+                    {"GREENSBURG", "40.30", "-79.54"},
+                    {"BUTLER", "40.86", "-79.90"},
+                    {"MONROEVILLE", "40.43", "-79.79"},
+                };
+                for (String[] city : known) {
+                    double[] cxy = Screensaver.tileXY(
+                            Double.parseDouble(city[1]),
+                            Double.parseDouble(city[2]), zoom);
+                    cities.add(new String[]{city[0],
+                            String.valueOf((cxy[0] - (cx - 1)) / 3.0),
+                            String.valueOf((cxy[1] - (cy - 1)) / 3.0)});
+                }
+                final String label = "Precip radar "
+                        + new SimpleDateFormat("h:mm a", Locale.US)
+                                .format(new Date(frame.timeSec * 1000L))
+                        + " · RainViewer";
+                final Bitmap bmp = composite;
+                ui(new Runnable() { public void run() {
+                    if (saverView == null) return;
+                    saverView.wxBitmap = bmp;
+                    saverView.wxCenterX = centerX;
+                    saverView.wxCenterY = centerY;
+                    saverView.wxCities = cities;
+                    saverView.wxLabel = label;
+                    saverView.invalidate();
+                } });
+            } catch (final Exception e) {
+                Logg.log("wx radar fetch: " + e);
+                ui(new Runnable() { public void run() {
+                    if (saverView == null) return;
+                    if (saverView.wxBitmap == null)
+                        saverView.wxLabel =
+                                "Weather radar unavailable ("
+                                + e.getMessage() + ")";
+                    saverView.invalidate();
+                } });
+            } finally { fetchingWxRadar = false; }
+        } });
+    }
+
+    /** Game Mode: check the three Pittsburgh scoreboards for a
+     *  live PIT game; if live, pull summary plays/win%. Only
+     *  called while the screensaver shows (30s cadence). */
+    private void refreshGameMode() {
+        if (fetchingGame || !saverShowing) return;
+        if (!prefs.getBoolean("saver_game_on", true)) {
+            if (liveGame != null) {
+                liveGame = null;
+                if (saverView != null) saverView.game = null;
+            }
+            return;
+        }
+        fetchingGame = true;
+        lastGameFetch = System.currentTimeMillis();
+        bg(new Runnable() { public void run() {
+            Screensaver.LiveGame found = null;
+            try {
+                for (int i = 0; i < Screensaver.GAME_TEAMS.length
+                        && found == null; i++) {
+                    String key = Screensaver.GAME_TEAMS[i][0];
+                    if (!prefs.getBoolean("saver_game_" + key, true))
+                        continue;
+                    try {
+                        Http.Resp r = Http.get(
+                                Screensaver.GAME_TEAMS[i][3], null);
+                        if (r.code != 200) continue;
+                        found = Screensaver.parsePitLive(i, r.body);
+                    } catch (Exception e) {
+                        Logg.log("game scoreboard " + key + ": " + e);
+                    }
+                }
+                if (found != null && found.eventId.length() > 0) {
+                    try {
+                        int idx = 0;
+                        for (int i = 0;
+                                i < Screensaver.GAME_TEAMS.length; i++)
+                            if (Screensaver.GAME_TEAMS[i][0]
+                                    .equals(found.teamKey)) idx = i;
+                        Http.Resp r = Http.get(
+                                Screensaver.GAME_TEAMS[idx][4]
+                                        + found.eventId, null);
+                        if (r.code == 200)
+                            Screensaver.applySummary(found, r.body);
+                    } catch (Exception e) {
+                        Logg.log("game summary: " + e);
+                    }
+                }
+            } finally {
+                fetchingGame = false;
+                final Screensaver.LiveGame result = found;
+                ui(new Runnable() { public void run() {
+                    liveGame = result;
+                    if (saverView == null || !saverShowing) return;
+                    saverView.game = result;
+                    if (result != null) {
+                        saverView.setStyle(Screensaver.GAME);
+                    } else if (Screensaver.GAME.equals(
+                            saverView.getStyle())) {
+                        // Game ended: back to the chosen style.
+                        String pref = saverStylePref();
+                        saverView.setStyle(
+                                Screensaver.ROTATE.equals(pref)
+                                        ? Screensaver.rotateStyleAt(
+                                                System.currentTimeMillis()
+                                                        - saverSinceMs)
+                                        : pref);
+                        refreshSaverData(true);
+                    }
+                    saverView.invalidate();
+                } });
+            }
+        } });
+    }
+
     // ---------- Duet ticker (v2.10.0, variant B two-row) ----------
 
     private LinearLayout buildTickerBand() {
@@ -5473,11 +6017,300 @@ public class MainActivity extends Activity {
         return e;
     }
 
+
+    // ---------- screensaver settings (v2.11.0) ----------
+
+    private interface PickerCallback { void picked(int index); }
+
+    /** FridgeDialog list picker (style/timeout/range). */
+    private void showListPicker(String title, String[] labels,
+                                int selected,
+                                final PickerCallback cb) {
+        try {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            ScrollView sv = new ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.addView(col);
+            final FridgeDialog dlg = new FridgeDialog(title)
+                    .view(sv).tall()
+                    .button("CANCEL", BTN_TEXT, null);
+            for (int i = 0; i < labels.length; i++) {
+                final int idx = i;
+                TextView row = dialogButton(
+                        (i == selected ? "●  " : "○  ") + labels[i],
+                        i == selected ? BTN_PRIMARY : BTN_SECONDARY);
+                row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                row.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        dlg.dismiss();
+                        try { cb.picked(idx); }
+                        catch (Exception e) {
+                            Logg.log("picker: " + e);
+                            toast("Couldn't apply that choice");
+                        }
+                    }
+                });
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(-1, -2);
+                lp.setMargins(0, dp(4), 0, dp(4));
+                col.addView(row, lp);
+            }
+            dlg.show();
+        } catch (Exception e) {
+            Logg.log("showListPicker: " + e);
+            toast("Couldn't open picker: " + e.getMessage());
+        }
+    }
+
+    private Button saverRowButton(String label) {
+        Button b = secondaryButton(label);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** SCREENSAVER & PRESENCE card. Controls apply immediately
+     *  (no SAVE needed); Duet-only controls gated on phones. */
+    private LinearLayout buildSaverSettingsCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("SCREENSAVER & PRESENCE"));
+        if (!duet()) {
+            card.addView(text("Presence screensaver runs on the "
+                    + "fridge Duet profile only — open Settings "
+                    + "there to set it up.", 15, Retro.FADED, false));
+            return card;
+        }
+        card.addView(text("When nobody's in the kitchen, the hub "
+                + "dims to a screensaver (ticker keeps crawling); "
+                + "a face, movement, or tap wakes it instantly. "
+                + "Camera analysis is on-device only — nothing is "
+                + "recorded or sent anywhere.", 14, Retro.FADED,
+                false));
+
+        final CheckBox wake = new CheckBox(this);
+        wake.setText("Wake on approach (front camera)");
+        styleCheck(wake);
+        wake.setChecked(wakeOnApproach());
+        wake.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    if (wake.isChecked()) {
+                        if (checkSelfPermission(
+                                Manifest.permission.CAMERA)
+                                == PackageManager.PERMISSION_GRANTED) {
+                            prefs.edit().putBoolean("saver_wake_on",
+                                    true).apply();
+                            lastPresenceMs = lastTouchMs =
+                                    System.currentTimeMillis();
+                            syncPresence();
+                            toast("Wake on approach on");
+                        } else {
+                            wake.setChecked(false);
+                            requestPermissions(new String[]{
+                                    Manifest.permission.CAMERA},
+                                    REQ_PRESENCE);
+                        }
+                    } else {
+                        prefs.edit().putBoolean("saver_wake_on",
+                                false).apply();
+                        syncPresence();
+                        toast("Wake on approach off");
+                    }
+                    render();
+                } catch (Exception e) {
+                    Logg.log("wake toggle: " + e);
+                    toast("Couldn't change Wake on approach");
+                }
+            }
+        });
+        card.addView(wake);
+        card.addView(text("Status: " + presenceStatus, 15,
+                presenceStatus.startsWith("⚠")
+                        ? Retro.RED_DEEP : Retro.TEAL_DEEP, true));
+
+        Button styleBtn = saverRowButton("Screensaver style: "
+                + Screensaver.styleLabel(saverStylePref()));
+        styleBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String[] labels =
+                        new String[Screensaver.STYLES.length];
+                int sel = 0;
+                for (int i = 0; i < labels.length; i++) {
+                    labels[i] = Screensaver.STYLES[i][1];
+                    if (Screensaver.STYLES[i][0]
+                            .equals(saverStylePref())) sel = i;
+                }
+                showListPicker("Screensaver style", labels, sel,
+                        new PickerCallback() {
+                    public void picked(int idx) {
+                        prefs.edit().putString("saver_style",
+                                Screensaver.STYLES[idx][0]).apply();
+                        toast("Screensaver: "
+                                + Screensaver.STYLES[idx][1]);
+                        render();
+                    }
+                });
+            }
+        });
+        card.addView(styleBtn);
+
+        Button timeoutBtn = saverRowButton("Start after no one "
+                + "seen for: " + Screensaver.cleanTimeoutMin(
+                        prefs.getInt("saver_timeout_min", 2))
+                + " min");
+        timeoutBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String[] labels =
+                        new String[Screensaver.TIMEOUT_MIN.length];
+                int sel = 1;
+                for (int i = 0; i < labels.length; i++) {
+                    labels[i] = Screensaver.TIMEOUT_MIN[i]
+                            + (Screensaver.TIMEOUT_MIN[i] == 1
+                                    ? " minute" : " minutes");
+                    if (Screensaver.TIMEOUT_MIN[i]
+                            == Screensaver.cleanTimeoutMin(prefs
+                                    .getInt("saver_timeout_min", 2)))
+                        sel = i;
+                }
+                showListPicker("Screensaver timeout", labels, sel,
+                        new PickerCallback() {
+                    public void picked(int idx) {
+                        prefs.edit().putInt("saver_timeout_min",
+                                Screensaver.TIMEOUT_MIN[idx]).apply();
+                        lastPresenceMs = lastTouchMs =
+                                System.currentTimeMillis();
+                        render();
+                    }
+                });
+            }
+        });
+        card.addView(timeoutBtn);
+
+        Button rangeBtn = saverRowButton("Flight radar range: "
+                + Screensaver.cleanRadarMiles(
+                        prefs.getInt("saver_radar_miles", 100))
+                + " miles");
+        rangeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String[] labels =
+                        new String[Screensaver.RADAR_MILES.length];
+                int sel = 2;
+                for (int i = 0; i < labels.length; i++) {
+                    labels[i] = Screensaver.RADAR_MILES[i] + " miles";
+                    if (Screensaver.RADAR_MILES[i]
+                            == Screensaver.cleanRadarMiles(prefs
+                                    .getInt("saver_radar_miles", 100)))
+                        sel = i;
+                }
+                showListPicker("Flight radar range", labels, sel,
+                        new PickerCallback() {
+                    public void picked(int idx) {
+                        prefs.edit().putInt("saver_radar_miles",
+                                Screensaver.RADAR_MILES[idx]).apply();
+                        lastRadarFetch = 0;
+                        render();
+                    }
+                });
+            }
+        });
+        card.addView(rangeBtn);
+
+        final EditText saverLatF = field(card,
+                "Radar / sky center latitude",
+                prefs.getString("saver_lat",
+                        prefs.getString("lat", "40.56")),
+                "40.56", false);
+        final EditText saverLonF = field(card,
+                "Radar / sky center longitude",
+                prefs.getString("saver_lon",
+                        prefs.getString("lon", "-79.76")),
+                "-79.76", false);
+        Button centerBtn = saverRowButton("Save radar center");
+        centerBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    double la = Double.parseDouble(
+                            saverLatF.getText().toString().trim());
+                    double lo = Double.parseDouble(
+                            saverLonF.getText().toString().trim());
+                    if (la < -90 || la > 90 || lo < -180 || lo > 180)
+                        throw new Exception("out of range");
+                    prefs.edit()
+                            .putString("saver_lat", String.valueOf(la))
+                            .putString("saver_lon", String.valueOf(lo))
+                            .apply();
+                    lastRadarFetch = lastWxRadarFetch = 0;
+                    toast("Radar center saved");
+                } catch (Exception e) {
+                    toast("Enter a valid latitude/longitude");
+                }
+            }
+        });
+        card.addView(centerBtn);
+
+        card.addView(divider());
+        card.addView(text("GAME MODE — when a Pittsburgh team is "
+                + "live, the screensaver becomes a live game board "
+                + "(score, clock, win %, latest plays), then "
+                + "returns to your style at the final.",
+                14, Retro.FADED, false));
+        final CheckBox gameOn = new CheckBox(this);
+        gameOn.setText("Game Mode override");
+        styleCheck(gameOn);
+        gameOn.setChecked(prefs.getBoolean("saver_game_on", true));
+        gameOn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                prefs.edit().putBoolean("saver_game_on",
+                        gameOn.isChecked()).apply();
+                render();
+            }
+        });
+        card.addView(gameOn);
+        for (int i = 0; i < Screensaver.GAME_TEAMS.length; i++) {
+            final String key = Screensaver.GAME_TEAMS[i][0];
+            final CheckBox team = new CheckBox(this);
+            team.setText("  " + Screensaver.GAME_TEAMS[i][1]
+                    + " (" + Screensaver.GAME_TEAMS[i][2] + ")");
+            styleCheck(team);
+            team.setChecked(prefs.getBoolean(
+                    "saver_game_" + key, true));
+            team.setEnabled(gameOn.isChecked());
+            team.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    prefs.edit().putBoolean("saver_game_" + key,
+                            team.isChecked()).apply();
+                }
+            });
+            card.addView(team);
+        }
+
+        Button preview = primaryButton("PREVIEW SCREENSAVER NOW");
+        LinearLayout.LayoutParams plp =
+                new LinearLayout.LayoutParams(-1, -2);
+        plp.setMargins(0, dp(10), 0, dp(4));
+        preview.setLayoutParams(plp);
+        preview.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                toast("Tap anywhere to wake");
+                showSaver(true);
+            }
+        });
+        card.addView(preview);
+        card.addView(text("Preview ignores presence — tap to "
+                + "return. With Wake on approach on, walking away "
+                + "for the timeout starts it for real.",
+                14, Retro.FADED, false));
+        return card;
+    }
+
     private void renderSettings(LinearLayout page) {
         page.addView(pageTitle("SETTINGS"));
 
         LinearLayout cal = card();
-        cal.addView(sectionTitle("CALENDARS (secret iCal URLs)"));
+        cal.addView(sectionTitle("CALENDAR & FAMILY"));
         cal.addView(text("Google Calendar on a computer → ⚙ Settings → your calendar → "
                 + "“Integrate calendar” → copy “Secret address in iCal format”. "
                 + "Treat it like a password. Up to 3 calendars.", 15, Retro.FADED, false));
@@ -5525,7 +6358,6 @@ public class MainActivity extends Activity {
                 + "with - to exclude it, e.g. \"Walmart, -dentist, "
                 + "-ortho\". Shifts added on the fridge always show.",
                 14, Retro.FADED, false));
-        page.addView(cal);
 
         LinearLayout loc = card();
         loc.addView(sectionTitle("WEATHER LOCATION"));
@@ -5533,7 +6365,6 @@ public class MainActivity extends Activity {
                 "40.56", false);
         final EditText lonF = field(loc, "Longitude", prefs.getString("lon", "-79.76"),
                 "-79.76", false);
-        page.addView(loc);
 
         LinearLayout drv = card();
         drv.addView(sectionTitle("DRIVE TIME / LEAVE BY"));
@@ -5573,7 +6404,6 @@ public class MainActivity extends Activity {
                 + "a same-name place far away). Cached lookups are also "
                 + "versioned, so app updates drop stale ones automatically.",
                 14, Retro.FADED, false));
-        page.addView(drv);
 
         LinearLayout amb = card();
         amb.addView(sectionTitle("AMBIENT WEATHER STATION (backyard conditions)"));
@@ -5593,7 +6423,6 @@ public class MainActivity extends Activity {
                                 + (stationError.length() > 0 ? " (" + stationError + ")" : ""))
                 : "Status: not connected", 17,
                 ambientConfigured() ? Retro.TEAL_DEEP : Retro.FADED, true));
-        page.addView(amb);
 
         LinearLayout disp = card();
         disp.addView(sectionTitle("DISPLAY"));
@@ -5658,7 +6487,16 @@ public class MainActivity extends Activity {
         styleCheck(dim);
         dim.setChecked(prefs.getBoolean("night_dim", true));
         disp.addView(dim);
+        // v2.11.0 settings regroup: DISPLAY, SCREENSAVER &
+        // PRESENCE, CALENDAR & FAMILY, WEATHER (location +
+        // station), DRIVE TIME, then SAVE, SYNC, ABOUT below.
+        // Every pre-existing row is kept, only reordered.
         page.addView(disp);
+        page.addView(buildSaverSettingsCard());
+        page.addView(cal);
+        page.addView(loc);
+        page.addView(amb);
+        page.addView(drv);
 
         Button save = primaryButton("SAVE SETTINGS");
         save.setTextSize(18);
@@ -5707,7 +6545,7 @@ public class MainActivity extends Activity {
 
         // Shared Sheet via Apps Script web app (Shopping + Dinner)
         LinearLayout gt = card();
-        gt.addView(sectionTitle("SHARED GOOGLE SHEET (Shopping + Dinner sync)"));
+        gt.addView(sectionTitle("SYNC — SHARED GOOGLE SHEET (Shopping + Dinner)"));
         gt.addView(text("One-time setup (full steps in SETUP.txt): 1) Create a Google "
                 + "Sheet and Share it with Kelly as Editor. 2) In the sheet: Extensions → "
                 + "Apps Script, paste Code.gs, set TOKEN to your secret word. 3) Deploy → "
@@ -5794,6 +6632,9 @@ public class MainActivity extends Activity {
         gt.addView(qrBtns);
         page.addView(gt);
 
+        LinearLayout about = card();
+        about.addView(sectionTitle("ABOUT"));
+        page.addView(about);
         Button export = secondaryButton("EXPORT LOG (for debugging)");
         export.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -5819,7 +6660,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.10.0 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.11.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min, ticker scores "
                 + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
@@ -6113,9 +6954,26 @@ public class MainActivity extends Activity {
             String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions,
                 grantResults);
-        if (requestCode != REQ_CAMERA) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == REQ_PRESENCE) {
+            if (granted) {
+                prefs.edit().putBoolean("saver_wake_on", true).apply();
+                lastPresenceMs = lastTouchMs =
+                        System.currentTimeMillis();
+                syncPresence();
+                toast("Wake on approach on — walk away and back "
+                        + "to test");
+            } else {
+                prefs.edit().putBoolean("saver_wake_on", false).apply();
+                presenceStatus = "Camera permission denied";
+                toast("Camera permission denied — Wake on approach "
+                        + "stays off; tap still wakes");
+            }
+            if (tab == TAB_SET) render();
+            return;
+        }
+        if (requestCode != REQ_CAMERA) return;
         if (granted) {
             launchScanner();
         } else {
