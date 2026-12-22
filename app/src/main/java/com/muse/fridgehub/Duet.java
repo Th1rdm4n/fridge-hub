@@ -139,6 +139,24 @@ public final class Duet {
                 <= calendarRowDp(windowHeightDp, tickerOn) - 4;
     }
 
+    // ---- v2.11.1 ticker freeze fix ----
+    /** Night dim window 10 PM - 6 AM (brightness only since
+     *  v2.11.1; it must never pause the ticker -- Matthew's
+     *  Dec 22 12:32 AM "ticker stopped ticking": v2.11.0 lifted
+     *  the night pause only while the screensaver showed, so
+     *  waking the hub at night re-froze the crawl). */
+    public static boolean nightDimActive(boolean enabled, int hour) {
+        return enabled && (hour >= 22 || hour < 6);
+    }
+    /** Ticker scrolls whenever content overflows and the user
+     *  hasn't tap-paused -- in the hub, under the screensaver,
+     *  day or night. */
+    public static boolean tickerScrolls(boolean userPaused,
+            boolean shown, float totalWidth, float viewWidth) {
+        return !userPaused && shown && viewWidth > 0
+                && totalWidth > viewWidth;
+    }
+
     /** Calendar cell cap: 2 chips + "+N more" (one-screen rule). */
     public static int cellChips(int eventCount) {
         return Math.min(2, Math.max(0, eventCount));
