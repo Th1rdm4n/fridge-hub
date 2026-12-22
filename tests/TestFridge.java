@@ -1552,6 +1552,19 @@ public class TestFridge {
                 && hg.plays.get(0).length() > 5);
         check("game nhl no winprob honest", hg.pitWinPct == -1);
 
+        // v2.11.1 ticker freeze: night dim is brightness-only,
+        // ticker scrolls hub+saver unless tap-paused/fits
+        check("nightdim 12am", Duet.nightDimActive(true, 0));
+        check("nightdim 10pm", Duet.nightDimActive(true, 22));
+        check("nightdim 6am off", !Duet.nightDimActive(true, 6));
+        check("nightdim noon off", !Duet.nightDimActive(true, 12));
+        check("nightdim disabled", !Duet.nightDimActive(false, 0));
+        check("ticker scrolls overflow", Duet.tickerScrolls(false, true, 2000, 1000));
+        check("ticker tap paused", !Duet.tickerScrolls(true, true, 2000, 1000));
+        check("ticker fits static", !Duet.tickerScrolls(false, true, 900, 1000));
+        check("ticker hidden no scroll", !Duet.tickerScrolls(false, false, 2000, 1000));
+        check("ticker zero width", !Duet.tickerScrolls(false, true, 2000, 0));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
