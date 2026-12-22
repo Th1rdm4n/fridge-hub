@@ -4376,8 +4376,9 @@ public class MainActivity extends Activity {
                 temp, ""});
         for (int i = 0; i < Math.min(4, upcoming.size()); i++) {
             ICal.Event e = upcoming.get(i);
+            // Full title; the view ellipsis-fits it to its
+            // column (v2.11.2 split-flap columns).
             String title = e.title.toUpperCase(Locale.US);
-            if (title.length() > 26) title = title.substring(0, 26);
             rows.add(new String[]{
                     new SimpleDateFormat("EEE HH:mm", Locale.US)
                             .format(new Date(e.startMs))
@@ -4482,7 +4483,9 @@ public class MainActivity extends Activity {
         } });
     }
 
-    /** RainViewer: latest frame, 3x3 tiles at z8 composited
+    /** RainViewer: latest frame, 3x3 tiles at z7 (free-tier
+     *  max zoom; z8+ returns "Zoom Level Not Supported"
+     *  placeholders, verified live Dec 22, 2026) composited
      *  around home; timestamp labeled honestly in the view. */
     private void refreshWxRadar() {
         if (fetchingWxRadar) return;
@@ -4499,7 +4502,7 @@ public class MainActivity extends Activity {
                         Screensaver.parseRainViewer(r.body);
                 if (frame == null)
                     throw new Exception("no radar frame published");
-                final int zoom = 8, tile = 512;
+                final int zoom = Screensaver.RAIN_ZOOM, tile = 512;
                 double[] xy = Screensaver.tileXY(lat, lon, zoom);
                 int cx = (int) Math.floor(xy[0]);
                 int cy = (int) Math.floor(xy[1]);
@@ -4546,10 +4549,18 @@ public class MainActivity extends Activity {
                             String.valueOf((cxy[0] - (cx - 1)) / 3.0),
                             String.valueOf((cxy[1] - (cy - 1)) / 3.0)});
                 }
+                boolean anyPrecip = false;
+                for (int py = 0; py < composite.getHeight()
+                        && !anyPrecip; py += 16)
+                    for (int px = 0; px < composite.getWidth();
+                            px += 16)
+                        if (Color.alpha(composite.getPixel(px, py))
+                                > 0) { anyPrecip = true; break; }
                 final String label = "Precip radar "
                         + new SimpleDateFormat("h:mm a", Locale.US)
                                 .format(new Date(frame.timeSec * 1000L))
-                        + " · RainViewer";
+                        + " · RainViewer"
+                        + (anyPrecip ? "" : " · no precip in view");
                 final Bitmap bmp = composite;
                 ui(new Runnable() { public void run() {
                     if (saverView == null) return;
@@ -6660,7 +6671,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.11.1 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.11.2 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min, ticker scores "
                 + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
