@@ -5,7 +5,30 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.11.1 (versionCode 33), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.11.2 (versionCode 34), minSdk 26, targetSdk 34.
+- v2.11.2 weather-radar zoom + split-flap columns +
+  constellation dispatch (Dec 22, 2026, Matthew 12:52 AM
+  photos): (1) RainViewer free tiles max zoom 7 -- verified
+  live: z7/512 real precip PNGs (empty = transparent), z8/9/10
+  byte-identical "Zoom Level Not Supported" placeholders
+  (v2.11.0 used z8). Now RAIN_ZOOM=7, 3x3 composite viewed
+  cropped WX_VIEW_SCALE 2.2 (regional span), 25/50/75mi range
+  rings + city label shadows, "no precip in view" when the
+  composite is fully transparent. (2) Split-flap: fixed
+  columns time|title|location|status (FLAP_COLS), smaller
+  type, measure+ellipsis fit per column (flapFit + real paint
+  metrics), rows clipped to band, rowH capped so 5 rows fit.
+  (3) Constellation showed Minimal: view compared
+  BRIGHT_STARS (Star[]) to the style string -- always false,
+  silent fallthrough. Dispatch now via tested
+  Screensaver.rendererFor(); unknown style / renderer failure
+  / Game-with-no-live-game surface on screen instead of
+  silently substituting. Desktop tests 533/533 (70 new:
+  renderer mapping every picker style, rain zoom/span,
+  flap columns disjoint + photo rows fit 1920x1124 and
+  1080x675; TZ=America/New_York) + Code.gs 70/70 unchanged.
+  Manual pipeline, apksigner OK, badging 2.11.2/code34.
+  NOT on-device confirmed.
 - v2.11.1 ticker freeze + radar polish (Dec 22, 2026, Matthew
   12:32 AM "ticker stopped ticking" + 12:34 AM radar photo:
   21 live aircraft, ticker band frozen): root cause -- night
