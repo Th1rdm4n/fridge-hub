@@ -12,8 +12,9 @@ import java.util.List;
 /**
  * One scrolling ticker row (v2.10.0). Custom-drawn marquee:
  * segments in white, orange dot separators, slow constant
- * speed, wraps seamlessly. Static when content fits. Pause
- * flags: user tap + night dim; either stops the scroll.
+ * speed, wraps seamlessly. Static when content fits. Only a
+ * user tap pauses it (v2.11.1: night dim dims brightness but
+ * never freezes the crawl, hub or screensaver).
  */
 public class TickerView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -22,13 +23,22 @@ public class TickerView extends View {
     private float offset = 0f;
     private long lastFrameMs = 0;
     private boolean userPaused = false;
-    private boolean nightPaused = false;
     private final float speedPxPerSec;
     private final float sepWidth;
 
     private final Runnable frame = new Runnable() {
         public void run() {
-            if (!shouldScroll()) return;
+            if (!shouldScroll()) {
+                // Self-heal: a transient not-shown / zero-width
+                // moment (window hidden for a permission dialog,
+                // shell rebuild) must not kill the crawl for good
+                // -- the old code returned here and nothing ever
+                // reposted. Keep checking unless tap-paused or
+                // the content genuinely fits.
+                if (!userPaused && totalWidth() > 0)
+                    postDelayed(this, 500);
+                return;
+            }
             long now = System.currentTimeMillis();
             if (lastFrameMs > 0) {
                 float dt = (now - lastFrameMs) / 1000f;
@@ -71,16 +81,17 @@ public class TickerView extends View {
         lastFrameMs = 0;
         restart();
     }
-    public void setNightPaused(boolean p) {
-        nightPaused = p;
+    public boolean isUserPaused() { return userPaused; }
+
+    /** Re-kick the crawl after wake / preview exit / resume. */
+    public void kick() {
         lastFrameMs = 0;
         restart();
     }
-    public boolean isUserPaused() { return userPaused; }
 
     private boolean shouldScroll() {
-        return !userPaused && !nightPaused && isShown()
-                && totalWidth() > getWidth() && getWidth() > 0;
+        return Duet.tickerScrolls(userPaused, isShown(),
+                totalWidth(), getWidth());
     }
 
     private void restart() {
@@ -104,6 +115,13 @@ public class TickerView extends View {
     @Override protected void onVisibilityChanged(View v, int vis) {
         super.onVisibilityChanged(v, vis);
         restart();
+    }
+    @Override protected void onWindowVisibilityChanged(int vis) {
+        super.onWindowVisibilityChanged(vis);
+        // Window hide/show (permission dialog, app switch) does
+        // NOT fire onVisibilityChanged -- without this the frame
+        // runnable died while hidden and never resumed.
+        if (vis == View.VISIBLE) kick();
     }
 
     private float totalWidth() {
