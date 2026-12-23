@@ -148,6 +148,7 @@ public class MainActivity extends Activity {
     // v2.13.0 Home Assistant side overlay
     private Ha.HaView haView;
     private boolean haShowing = false;
+    private boolean haScanPending = false;
 
     // ---------- lifecycle / shell ----------
 
@@ -581,6 +582,10 @@ public class MainActivity extends Activity {
             if (haShowing) { exitHa(); return; }
             haView = new Ha.HaView(this, prefs, new Ha.Host() {
                 public void exitHa() { MainActivity.this.exitHa(); }
+                public void scanHaQr() {
+                    haScanPending = true;
+                    startScanFlow();
+                }
             });
             content.addView(haView, new FrameLayout.LayoutParams(-1, -1));
             haShowing = true;
@@ -6863,7 +6868,9 @@ public class MainActivity extends Activity {
             java.util.Map<String, String> cfg =
                     new java.util.LinkedHashMap<String, String>();
             for (String k : SetupCode.CFG_KEYS) {
-                String v = prefs.getString(k, "");
+                String v = k.equals("ha_poll_sec")
+                        ? String.valueOf(prefs.getInt(k, 15))
+                        : prefs.getString(k, "");
                 if (v != null && v.trim().length() > 0)
                     cfg.put(k, v.trim());
             }
@@ -7110,6 +7117,10 @@ public class MainActivity extends Activity {
         if (requestCode != REQ_CAMERA) return;
         if (granted) {
             launchScanner();
+        } else if (haScanPending) {
+            haScanPending = false;
+            toast("Camera permission denied — paste the HA code "
+                    + "in HA Settings instead");
         } else {
             toast("Camera permission denied — paste the setup code "
                     + "instead");
@@ -7126,6 +7137,29 @@ public class MainActivity extends Activity {
                 : data.getStringExtra(QrScanActivity.EXTRA_CODE);
         String error = data == null ? null
                 : data.getStringExtra(QrScanActivity.EXTRA_ERROR);
+        if (resultCode == RESULT_OK && code != null
+                && SetupCode.looksLikeHaCode(code)) {
+            haScanPending = false;
+            try {
+                SetupCode.HaPayload hp = SetupCode.decodeHa(code);
+                prefs.edit().putString("ha_url", hp.url)
+                        .putString("ha_token", hp.token)
+                        .putInt("ha_poll_sec", hp.pollSec).apply();
+                toast("HA setup imported");
+                if (!haShowing) toggleHa();
+                if (haView != null) haView.openSettings();
+            } catch (Exception e) {
+                toast(e.getMessage());
+            }
+            return;
+        }
+        if (haScanPending) {
+            haScanPending = false;
+            if (error != null) toast(error);
+            if (!haShowing) toggleHa();
+            if (haView != null) haView.openSettings();
+            return;
+        }
         if (resultCode == RESULT_OK && code != null) {
             try {
                 applySetupPayload(SetupCode.decode(code));
@@ -7156,7 +7190,12 @@ public class MainActivity extends Activity {
             SharedPreferences.Editor ed = prefs.edit();
             for (java.util.Map.Entry<String, String> e
                     : p.cfg.entrySet()) {
-                ed.putString(e.getKey(), e.getValue());
+                if (e.getKey().equals("ha_poll_sec")) {
+                    try {
+                        ed.putInt(e.getKey(), Math.max(5, Math.min(300,
+                                Integer.parseInt(e.getValue()))));
+                    } catch (Exception ex) { }
+                } else ed.putString(e.getKey(), e.getValue());
                 n++;
             }
             ed.apply();

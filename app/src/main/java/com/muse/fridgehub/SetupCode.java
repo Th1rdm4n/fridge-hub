@@ -57,7 +57,9 @@ public final class SetupCode {
         "keegan_keywords", "keegan_calendar_target",
         "keegan_default_location", "shift_invite_email",
         "lat", "lon", "home_address",
-        "ambient_api_key", "ambient_app_key"
+        "ambient_api_key", "ambient_app_key",
+        // v2.13.1: HA config rides the same QR (password-equivalent)
+        "ha_url", "ha_token", "ha_poll_sec"
     };
 
     private static boolean cfgKeyAllowed(String k) {
@@ -348,6 +350,104 @@ public final class SetupCode {
         String t = token == null ? "" : token.trim();
         validate(u, t);
         return new Payload(u, t, cfg);
+    }
+
+    // ---------- HA-only config code (v2.13.1) ----------
+    public static final String HA_PREFIX = "fridgehub-ha-v1:";
+    public static final class HaPayload {
+        public final String url; public final String token;
+        public final int pollSec;
+        HaPayload(String u, String t, int p) { url=u; token=t; pollSec=p; }
+    }
+    public static boolean looksLikeHaCode(String s) {
+        return s != null && s.trim().startsWith(HA_PREFIX);
+    }
+    public static String encodeHa(String url, String token, int pollSec)
+            throws Exception {
+        String u = url == null ? "" : url.trim();
+        String t = token == null ? "" : token.trim();
+        validateHa(u, t);
+        int poll = Math.max(5, Math.min(300, pollSec));
+        String json = "{\"v\":1,\"ha_url\":" + quote(u)
+                + ",\"ha_token\":" + quote(t)
+                + ",\"ha_poll_sec\":" + poll + "}";
+        return HA_PREFIX + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(json.getBytes(UTF8));
+    }
+    private static void validateHa(String url, String token)
+            throws Exception {
+        if (url.length() == 0 || url.length() > MAX_URL
+                || !(url.startsWith("http://")
+                        || url.startsWith("https://")))
+            throw new Exception("HA code has no valid HA address");
+        if (token.length() == 0 || token.length() > MAX_TOKEN)
+            throw new Exception("HA code has no token");
+    }
+    /** Strict decode: allowlist keys only, size cap, hostile/unknown
+     *  fields dropped, poll clamped. Never echoes payload. */
+    public static HaPayload decodeHa(String raw) throws Exception {
+        if (raw == null) throw new Exception("No HA code given");
+        int at = raw.indexOf(HA_PREFIX);
+        if (at < 0) throw new Exception(
+                "That isn't an HA setup code (it should start with "
+                + HA_PREFIX + ")");
+        String body = raw.substring(at + HA_PREFIX.length());
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c==' '||c=='\n'||c=='\r'||c=='\t') continue;
+            if (isB64(c)) { b.append(c); continue; }
+            break;
+        }
+        String b64 = b.toString();
+        if (b64.length() == 0 || b64.length() > MAX_CODE)
+            throw new Exception("HA code looks incomplete");
+        byte[] bytes;
+        try {
+            String norm = b64.replace('+','-').replace('/','_');
+            while (norm.endsWith("="))
+                norm = norm.substring(0, norm.length()-1);
+            int rem = norm.length() % 4;
+            if (rem == 1) throw new IllegalArgumentException("length");
+            if (rem > 0) norm += "====".substring(0, 4-rem);
+            bytes = Base64.getUrlDecoder().decode(norm);
+        } catch (IllegalArgumentException e) {
+            throw new Exception("HA code is damaged — scan/copy it again");
+        }
+        String json = new String(bytes, UTF8);
+        P p = new P(json);
+        String url = null, token = null; int poll = 15; double v = -1;
+        p.expect('{');
+        if (p.peek() != '}') {
+            while (true) {
+                String key = p.str(); p.expect(':');
+                if (key.equals("ha_url") && p.peek()=='"') url = p.str();
+                else if (key.equals("ha_token") && p.peek()=='"')
+                    token = p.str();
+                else if (key.equals("ha_poll_sec")) {
+                    int start = p.i; p.skip();
+                    try { poll = Integer.parseInt(
+                            json.substring(start, p.i).trim()); }
+                    catch (Exception e) { poll = 15; }
+                } else if (key.equals("v")) {
+                    int start = p.i; p.skip();
+                    try { v = Double.parseDouble(
+                            json.substring(start, p.i).trim()); }
+                    catch (Exception e) { throw p.bad(); }
+                } else p.skip();
+                char d = p.peek(); p.i++;
+                if (d == '}') break;
+                if (d != ',') throw p.bad();
+            }
+        } else p.i++;
+        p.ws();
+        if (p.i != json.length()) throw p.bad();
+        if (v != 1) throw new Exception(
+                "HA code version isn't supported — update Fridge Hub");
+        String u = url == null ? "" : url.trim();
+        String t = token == null ? "" : token.trim();
+        validateHa(u, t);
+        return new HaPayload(u, t, Math.max(5, Math.min(300, poll)));
     }
 
     private SetupCode() {}

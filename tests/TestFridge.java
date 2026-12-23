@@ -1099,6 +1099,60 @@ public class TestFridge {
                 !SetupCode.looksLikeSetupCode(null)
                 && !SetupCode.looksLikeSetupCode(""));
 
+        // ---- HA QR code (v2.13.1) ----
+        String haCode = SetupCode.encodeHa(
+                "http://10.0.0.156", "demo-ha-token", 20);
+        SetupCode.HaPayload hap = SetupCode.decodeHa(haCode);
+        check("HA code round-trip", hap.url.equals("http://10.0.0.156")
+                && hap.token.equals("demo-ha-token")
+                && hap.pollSec == 20);
+        check("HA code prefix", SetupCode.looksLikeHaCode(haCode)
+                && !SetupCode.looksLikeHaCode(fixture));
+        check("HA poll clamped",
+                SetupCode.decodeHa(SetupCode.encodeHa(
+                        "http://10.0.0.156", "t", 9999)).pollSec == 300);
+        String haHostileJson = "{\"v\":1,\"ha_url\":\"http://10.0.0.156\","
+                + "\"ha_token\":\"demo\",\"ha_poll_sec\":15,"
+                + "\"script_token\":\"pwned\",\"evil\":{\"x\":1}}";
+        String haHostile = "fridgehub-ha-v1:" + java.util.Base64
+                .getUrlEncoder().withoutPadding().encodeToString(
+                haHostileJson.getBytes("UTF-8"));
+        SetupCode.HaPayload hhp = SetupCode.decodeHa(haHostile);
+        check("HA hostile fields dropped",
+                hhp.token.equals("demo") && hhp.pollSec == 15);
+        boolean haThrew = false;
+        try { SetupCode.decodeHa(fixture); }
+        catch (Exception e) { haThrew = true; }
+        check("HA decode rejects setup code", haThrew);
+        haThrew = false;
+        try { SetupCode.encodeHa("ftp://x", "t", 15); }
+        catch (Exception e) { haThrew = true; }
+        check("HA encode rejects bad url", haThrew);
+        // HA config also rides the family setup QR cfg allowlist.
+        java.util.Map<String, String> haCfg =
+                new java.util.LinkedHashMap<String, String>();
+        haCfg.put("ha_url", "http://10.0.0.156");
+        haCfg.put("ha_token", "demo-ha-token");
+        haCfg.put("ha_poll_sec", "20");
+        SetupCode.Payload hacp = SetupCode.decode(
+                SetupCode.encode(demoUrl, "demo-token-42", haCfg));
+        check("cfg carries HA config", hacp.cfg != null
+                && "http://10.0.0.156".equals(hacp.cfg.get("ha_url"))
+                && "demo-ha-token".equals(hacp.cfg.get("ha_token"))
+                && "20".equals(hacp.cfg.get("ha_poll_sec")));
+        // QR bitmap round-trip for the HA code through QrCodes.
+        com.google.zxing.common.BitMatrix haMatrix =
+                new com.google.zxing.qrcode.QRCodeWriter().encode(
+                        haCode, com.google.zxing.BarcodeFormat.QR_CODE,
+                        512, 512, qh);
+        byte[] haLum = new byte[512 * 512];
+        for (int y = 0; y < 512; y++)
+            for (int x = 0; x < 512; x++)
+                haLum[y * 512 + x] =
+                        (byte) (haMatrix.get(x, y) ? 0 : 255);
+        check("HA QR bitmap round-trip",
+                haCode.equals(QrCodes.decodeYuv(haLum, 512, 512)));
+
         // ---- Responsive (v2.8.1 phone layout) ----
         check("resp Duet 1280 wide", !Responsive.narrow(1280));
         check("resp phone landscape 800 narrow", Responsive.narrow(800));

@@ -74,7 +74,7 @@ public class Ha {
     static final int ACCENT = Color.rgb(64, 169, 255);
     static final int WARM = Color.rgb(255, 176, 84);
 
-    public interface Host { void exitHa(); }
+    public interface Host { void exitHa(); void scanHaQr(); }
 
     public static class HaView extends FrameLayout {
         private final Activity act;
@@ -117,7 +117,13 @@ public class Ha {
             return t == null ? "" : t.trim();
         }
         private int pollSec() {
-            int s = prefs.getInt("ha_poll_sec", 15);
+            int s = 15;
+            try { s = prefs.getInt("ha_poll_sec", 15); }
+            catch (ClassCastException e) {
+                try { s = Integer.parseInt(
+                        prefs.getString("ha_poll_sec", "15")); }
+                catch (Exception e2) { s = 15; }
+            }
             return s < 5 ? 5 : (s > 300 ? 300 : s);
         }
         private int dp(int v) {
@@ -674,6 +680,106 @@ public class Ha {
             page = p;
             render();
             if (token().length() > 0) fetchStates();
+        }
+
+        public void openSettings() { go("Settings"); }
+
+        private android.graphics.Bitmap qrBitmap(String contents)
+                throws Exception {
+            java.util.Map<com.google.zxing.EncodeHintType, Object> hints =
+                    new java.util.EnumMap<com.google.zxing.EncodeHintType,
+                            Object>(com.google.zxing.EncodeHintType.class);
+            hints.put(com.google.zxing.EncodeHintType.CHARACTER_SET,
+                    "UTF-8");
+            hints.put(com.google.zxing.EncodeHintType.ERROR_CORRECTION,
+                    com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M);
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 2);
+            int size = 1024;
+            com.google.zxing.common.BitMatrix m =
+                    new com.google.zxing.qrcode.QRCodeWriter().encode(
+                            contents,
+                            com.google.zxing.BarcodeFormat.QR_CODE,
+                            size, size, hints);
+            int[] px = new int[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                    px[y * size + x] = m.get(x, y)
+                            ? Color.BLACK : Color.WHITE;
+            android.graphics.Bitmap bmp = android.graphics.Bitmap
+                    .createBitmap(size, size,
+                            android.graphics.Bitmap.Config.ARGB_8888);
+            bmp.setPixels(px, 0, size, 0, 0, size, size);
+            return bmp;
+        }
+
+        /** Share HA config QR. Password-equivalent: never log it. */
+        private void shareHaQr() {
+            try {
+                if (token().length() == 0) {
+                    toast("Save an HA token first, then share");
+                    return;
+                }
+                final String code = SetupCode.encodeHa(
+                        baseUrl(), token(), pollSec());
+                final Dialog d = new Dialog(act);
+                LinearLayout box = new LinearLayout(act);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setBackground(glassBg());
+                box.setPadding(dp(22), dp(18), dp(22), dp(18));
+                box.addView(tv("Share HA setup — family only", 22,
+                        Color.WHITE, true));
+                box.addView(tv("\u26a0 Treat this QR like a password: "
+                        + "it carries the HA address and token. Anyone "
+                        + "with it can control the house. Don't post or "
+                        + "screenshot it.",
+                        16, Color.rgb(255, 150, 130), true));
+                ImageView qr = new ImageView(act);
+                qr.setImageBitmap(qrBitmap(code));
+                qr.setBackgroundColor(Color.WHITE);
+                qr.setPadding(dp(10), dp(10), dp(10), dp(10));
+                LinearLayout.LayoutParams qlp =
+                        new LinearLayout.LayoutParams(dp(330), dp(330));
+                qlp.gravity = Gravity.CENTER_HORIZONTAL;
+                qlp.setMargins(0, dp(12), 0, dp(12));
+                box.addView(qr, qlp);
+                box.addView(tv("On the other device: Fridge Hub \u2192 "
+                        + "Home Assistant \u2192 Settings \u2192 Import "
+                        + "QR. The full Fridge Hub SHARE SETUP QR also "
+                        + "carries HA config now.",
+                        15, Color.WHITE, false));
+                Button copy = pill("Copy code", false);
+                copy.setOnClickListener(new OnClickListener() {
+                    public void onClick(View v) {
+                        try {
+                            android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager)
+                                act.getSystemService(
+                                    android.content.Context
+                                            .CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData
+                                    .newPlainText("HA setup code", code));
+                            toast("HA code copied — family devices "
+                                    + "only, then clear clipboard");
+                        } catch (Exception e) {
+                            toast("Copy failed");
+                        }
+                    }
+                });
+                box.addView(copy);
+                Button close = pill("Close", true);
+                close.setOnClickListener(new OnClickListener() {
+                    public void onClick(View v) { d.dismiss(); }
+                });
+                box.addView(close);
+                d.setContentView(box);
+                if (d.getWindow() != null)
+                    d.getWindow().setBackgroundDrawable(
+                            new android.graphics.drawable.ColorDrawable(
+                                    Color.TRANSPARENT));
+                d.show();
+            } catch (Exception e) {
+                toast("Couldn't build HA QR: " + e.getMessage());
+            }
         }
 
         private void buildPage(LinearLayout body) {
@@ -1234,6 +1340,72 @@ public class Ha {
             c.addView(btns);
             c.addView(result);
             body.addView(rowOf(c));
+            LinearLayout qrCard = glassCard();
+            qrCard.addView(tv("QR share / import", 20, Color.WHITE, true));
+            qrCard.addView(tv("\u26a0 HA QR codes are password-"
+                    + "equivalent (address + token). Family only.",
+                    15, Color.rgb(255, 150, 130), true));
+            LinearLayout qrBtns = new LinearLayout(act);
+            qrBtns.setOrientation(LinearLayout.HORIZONTAL);
+            Button shareQr = pill("Share QR", true);
+            shareQr.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { shareHaQr(); }
+            });
+            Button importQr = pill("Import QR (scan)", false);
+            importQr.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { host.scanHaQr(); }
+            });
+            qrBtns.addView(shareQr,
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            qrBtns.addView(importQr,
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            qrCard.addView(qrBtns);
+            final EditText pasteF = new EditText(act);
+            pasteF.setHint("…or paste an HA setup code");
+            pasteF.setTextColor(Color.WHITE);
+            pasteF.setHintTextColor(Color.argb(160, 255, 255, 255));
+            pasteF.setSingleLine(true);
+            qrCard.addView(pasteF);
+            Button importPaste = pill("Import pasted code", false);
+            importPaste.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        SetupCode.HaPayload hp = SetupCode.decodeHa(
+                                pasteF.getText().toString());
+                        prefs.edit().putString("ha_url", hp.url)
+                                .putString("ha_token", hp.token)
+                                .putInt("ha_poll_sec", hp.pollSec)
+                                .apply();
+                        pasteF.setText("");
+                        toast("HA setup imported — testing…");
+                        status = "HA setup imported";
+                        lastPoll = 0;
+                        render();
+                        fetchStates();
+                    } catch (Exception e) {
+                        toast(e.getMessage());
+                    }
+                }
+            });
+            qrCard.addView(importPaste);
+            // Address-only QR (no token): safe to show anyone on LAN.
+            try {
+                ImageView addrQr = new ImageView(act);
+                addrQr.setImageBitmap(qrBitmap(baseUrl()));
+                addrQr.setBackgroundColor(Color.WHITE);
+                addrQr.setPadding(dp(8), dp(8), dp(8), dp(8));
+                LinearLayout.LayoutParams alp =
+                        new LinearLayout.LayoutParams(dp(170), dp(170));
+                alp.gravity = Gravity.CENTER_HORIZONTAL;
+                alp.setMargins(0, dp(12), 0, dp(4));
+                qrCard.addView(addrQr, alp);
+                TextView addrCap = tv("HA address only (no token): "
+                        + baseUrl(), 14,
+                        Color.argb(210, 255, 255, 255), false);
+                addrCap.setGravity(Gravity.CENTER);
+                qrCard.addView(addrCap);
+            } catch (Exception e) { }
+            body.addView(rowOf(qrCard));
             LinearLayout map = glassCard();
             map.addView(tv("Entity mapping", 20, Color.WHITE, true));
             map.addView(tv(

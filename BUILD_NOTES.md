@@ -925,3 +925,15 @@ backyard/pub + generated clean weather/climate/ecoflow/lights,
 LAN http. Tests 544/544. Manual pipeline, apksigner OK, badging
 2.13.0/code38. On-device confirmation pending Matthew (enter token
 in HA Settings, check pages/glows/controls).
+
+## v2.13.1 HA QR share/import (Dec 23, 2026)
+Matthew: "Use QRs where applicable." HA Settings: Share QR
+(fridgehub-ha-v1: payload, HA URL+token+poll, password warning,
+copy code), Import QR via existing QrScanActivity (accepts both
+prefixes), paste import, address-only QR (no token). Family setup
+QR cfg allowlist extended with ha_url/ha_token/ha_poll_sec so one
+SHARE SETUP provisions HA too; Recipe Box ignores. Strict decode:
+allowlist, size cap, hostile fields dropped, poll clamped 5-300.
+Never logged. Tests 552/552 (8 new HA QR incl. bitmap round-trip).
+Badging 2.13.1/code39. v2.13.0 was committed but not released;
+v2.13.1 is the release.

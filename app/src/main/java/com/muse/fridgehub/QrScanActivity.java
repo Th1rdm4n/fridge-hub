@@ -366,7 +366,7 @@ public class QrScanActivity extends Activity {
             img.close();
             img = null;
             String text = QrCodes.decodeYuv(y, w, h);
-            if (text != null && SetupCode.looksLikeSetupCode(text)) {
+            if (text != null && (SetupCode.looksLikeSetupCode(text) || SetupCode.looksLikeHaCode(text))) {
                 succeed(text.trim());
             } else if (text != null) {
                 long now = System.currentTimeMillis();
