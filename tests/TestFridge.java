@@ -1266,6 +1266,28 @@ public class TestFridge {
         KeeganWork.Week pww = KeeganWork.thisWeek(pw, dc21.getTimeInMillis());
         check("paywk total shifts Sat-Fri only", pww.shifts == 3);
         check("paywk total hours 16.5", pww.hours == 16.5);
+        // v2.12.1 paid hours: minus 1.0h lunch per timed shift.
+        check("paywk paid hours 13.5", pww.paidHours == 13.5);
+        java.util.List<ICal.Event> shortPw =
+                new java.util.ArrayList<ICal.Event>();
+        java.util.Calendar sc2 = java.util.Calendar.getInstance();
+        sc2.clear(); sc2.set(2026, 11, 22, 16, 30);
+        ICal.Event shortShift = new ICal.Event();
+        shortShift.title = "Keegan \u2014 Walmart";
+        shortShift.startMs = sc2.getTimeInMillis();
+        shortShift.endMs = shortShift.startMs + 1800000L; // 0.5h
+        shortPw.add(shortShift);
+        ICal.Event allDayShift = new ICal.Event();
+        allDayShift.title = "Keegan \u2014 Walmart";
+        allDayShift.allDay = true;
+        allDayShift.startMs = sc2.getTimeInMillis();
+        allDayShift.endMs = allDayShift.startMs + 86400000L;
+        shortPw.add(allDayShift);
+        KeeganWork.Week sw = KeeganWork.thisWeek(shortPw,
+                dc21.getTimeInMillis());
+        check("paid short shift floors at 0", sw.paidHours == 0);
+        check("paid all-day deducts nothing", sw.hours == 0.5
+                && sw.shifts == 2);
         check("clean shop parens", Duet.cleanShopTitle("3 cups flour ((360g))")
                 .equals("3 cups flour (360g)"));
         check("clean shop null", Duet.cleanShopTitle(null).equals(""));

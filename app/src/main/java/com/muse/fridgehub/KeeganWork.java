@@ -119,6 +119,11 @@ public final class KeeganWork {
     public static class Week {
         public int shifts;
         public double hours;
+        /** v2.12.1: paid hours = scheduled minus 1.0h unpaid
+         *  lunch per timed shift (Matthew Dec 22, 2026). A shift
+         *  of 1h or less pays 0, never negative. All-day shifts
+         *  (0 scheduled hours) deduct nothing. */
+        public double paidHours;
     }
 
     /** Shifts starting in the Sat-Fri pay week containing nowMs; hours sum
@@ -134,8 +139,11 @@ public final class KeeganWork {
         if (matched != null) for (ICal.Event e : matched) {
             if (e.startMs < ws || e.startMs >= we) continue;
             w.shifts++;
-            if (!e.allDay && e.endMs > e.startMs)
-                w.hours += (e.endMs - e.startMs) / 3600000.0;
+            if (!e.allDay && e.endMs > e.startMs) {
+                double h = (e.endMs - e.startMs) / 3600000.0;
+                w.hours += h;
+                w.paidHours += Math.max(0, h - 1.0);
+            }
         }
         return w;
     }

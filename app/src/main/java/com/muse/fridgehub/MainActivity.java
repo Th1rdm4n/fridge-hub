@@ -1688,7 +1688,9 @@ public class MainActivity extends Activity {
         headCol.addView(pageTitle("KEEGAN'S WORK — WALMART"));
         headCol.addView(text("This pay week (Sat\u2013Fri): " + week.shifts
                 + (week.shifts == 1 ? " shift" : " shifts") + " · "
-                + KeeganWork.fmtHours(week.hours) + " hrs"
+                + KeeganWork.fmtHours(week.hours) + " hrs · "
+                + KeeganWork.fmtHours(week.paidHours)
+                + " hrs paid (after 1h lunch/shift)"
                 + "   •   Tap a day to add a shift", 16, Retro.MUTED, false));
         head.addView(headCol, narrow()
                 ? new LinearLayout.LayoutParams(-1, -2)
@@ -5382,10 +5384,32 @@ public class MainActivity extends Activity {
         rail.addView(divider());
         KeeganWork.Week week = KeeganWork.thisWeek(all,
                 System.currentTimeMillis());
-        rail.addView(eyebrow("THIS PAY WEEK", Color.rgb(0xFB, 0xBF, 0x24)));
-        rail.addView(dtext(KeeganWork.fmtHours(week.hours) + " hrs  •  "
-                + week.shifts + (week.shifts == 1 ? " shift" : " shifts"),
+        // v2.12.1 (Matthew Dec 22 photo): split the cell evenly —
+        // THIS PAY WEEK | HOURS PAID side by side. Paid = Sat-Fri
+        // scheduled hours minus 1.0h unpaid lunch per shift.
+        LinearLayout payRow = new LinearLayout(this);
+        payRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout payCol = new LinearLayout(this);
+        payCol.setOrientation(LinearLayout.VERTICAL);
+        payCol.addView(eyebrow("THIS PAY WEEK",
+                Color.rgb(0xFB, 0xBF, 0x24)));
+        payCol.addView(dtext(KeeganWork.fmtHours(week.hours) + " hrs",
                 30, Color.WHITE, true));
+        payCol.addView(dtext(week.shifts
+                + (week.shifts == 1 ? " shift" : " shifts"),
+                15, Color.rgb(0xCB, 0xD5, 0xE1), false));
+        payRow.addView(payCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout paidCol = new LinearLayout(this);
+        paidCol.setOrientation(LinearLayout.VERTICAL);
+        paidCol.addView(eyebrow("HOURS PAID",
+                Color.rgb(0xFB, 0xBF, 0x24)));
+        paidCol.addView(dtext(KeeganWork.fmtHours(week.paidHours)
+                + " hrs", 30, Color.WHITE, true));
+        paidCol.addView(dtext("after 1h lunch/shift", 15,
+                Color.rgb(0xCB, 0xD5, 0xE1), false));
+        payRow.addView(paidCol,
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        rail.addView(payRow);
         View spacer = new View(this);
         rail.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
         Button add = primaryButton("+  ADD SHIFT");
@@ -6680,7 +6704,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.12.0 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.12.1 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min, ticker scores "
                 + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
