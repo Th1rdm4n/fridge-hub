@@ -987,3 +987,80 @@ on Home plate, tap/auto 3.5s, exit returns to Settings, no HA calls.
 Fridge Hub side + its Settings untouched. No Live pill. Tests
 551/552 (1 pre-existing date-expired NWS fixture). APK ~20MB with
 72 plates. Not on-device confirmed.
+
+## v2.14.1 HA polish pass (Dec 23, 2026, Matthew Duet photos)
+Matthew: bottom bar rough, cards/pills janky, backyard muddy all
+themes, glows lit when off, Printer card tap -> Dinner/Shopping,
+Fridge tab bar persistent under HA, remove HA button from
+Calendar page only. Root cause tap bugs: HaView/overlay/cards were
+not clickable, so touches fell through to Fridge tabs underneath;
+summary cards also had no click handlers. Fix: HaView+overlay+root+
+cards consume touches, summary cards open Lights/EcoFlow/Printer.
+Pills: killed Android 88dp min-width (giant pale pills truncating
+labels, Sensi Hea/Coo); compact custom switch (track/knob/On-Off)
+on control cards with state subtext; near-opaque gradient cards,
+hairline border, elevation; slim bottom tab bar (solid, hairline,
+accent indicator, no pills); labels shortened (Garden Fence, Pool
+Fence, Overhead Strings), wider backyard cards. Off-state: dark
+shades over windows/neons/enclosure/fence lines + drawn unlit
+strand bulbs; on-state warm glow + lit strand bulbs. Plates
+desaturated 0.84 in-app. Backyard plates: image-gen regeneration
+failed repeatedly (internal error, 11 attempts) so all 10 plates
+(Original+9 themes) got a cleanup grade instead (soften HDR
+crunch, desaturate, suppress baked orange glow) in
+ha-house/themes/polish-backyard/; true regen still wanted when
+image service recovers. HA button removed from Duet Calendar
+header only. Tests 551/552 (pre-existing NWS fixture). Not
+on-device confirmed.
+
+## v2.15.0 new plates + dynamic glow/weather (Dec 23, 2026 evening)
+Matthew blessed redrawn base plates (front/backyard v3/pub shed v2,
+TV dark) + 27 derived theme plates ("look a TON better"), directed
+dynamic glow states + weather routines. Home/Backyard/PubShed plates
+replaced Original+9 themes; all switchable lighting OFF/unlit in
+art, glow overlay-only, darkening masks DELETED (visible rectangles).
+Dynamic engine in BgFrame: animated fade values persist across
+polls, feathered window fill by dimmer, strand bulbs on physical
+runs (garden left fence, pool right fence, overhead shed-pavilion;
+pub top-edge small bulbs only) with per-bulb variance/twinkle/wind
+sway, neon strike-flicker + hum shimmer, RGB flow in HA color/
+brightness, porch dusk/dawn pool, printer scan sweep, EcoFlow/
+furnace/condenser fades. Weather routine: sky tint + sun/moon by
+sun.sun elevation/azimuth + computed moon phase, rain/snow particles
+by station rate + wind slant, fog by humidity/dewpoint spread,
+rare lightning on storm condition; station wins, weather.home
+condition only. Weather page cardless text/imagery, forecast via
+weather.get_forecasts return_response (weather.home has no forecast
+attribute; verified live Dec 23), omitted if absent, no error text.
+TEST expanded 11 states incl backyard strands + pub neon/RGB.
+Fridge tab bar slimmed like HA bottom menu (indicator over selected,
+both shells); HA bottom highlight bug fixed (none on Home/Backyard/
+Pub Shed). Desaturation grade removed. Tests 551/552 (pre-existing
+NWS fixture). Not on-device confirmed.
+v2.15.1/code45 same evening: glow/strand/neon/RGB coordinates
+corrected to grid-verified plate positions; supersedes v2.15.0.
+
+## v2.15.2/code46 walkthrough fix pass (Dec 23, 2026 evening)
+Matthew walked v2.15.1 on Duet, "Build away". Fixes: (1) strand
+coords re-traced on dark bulbs of blessed plates + BgFrame now
+maps plate-normalized coords through CENTER_CROP (drift root
+cause); overhead = shed-to-pavilion sag. (2) Pub overhead was ONE
+polyline joining left+right edge segments, interpolating bulbs
+across entire shed top -- now two separate edge strands.
+(3) Neon glow: rect fills + outline stroke deleted; elliptical
+radial falloff blobs + soft core only, no boxy masks.
+(4) Moon textured (limb shading, craters, soft phase shadow);
+crescent icon eliminated everywhere. (5) Rain thinner/longer/
+translucent varied; snow softer. (6) Climate lower row -> slim
+menu bar like HA bottom menu; Fan On/Auto/Off uncropped.
+(7) Printer lower row -> menu bar exact order Progress, ETA,
+Filament type (type only), Nozzle temp, Bed temp, Status; ETA
+side card removed; spool windings tinted from IFS color attrs
+(sensor.ad5x_ifs_slot_N color=#RRGGBB, verified live), slots
+1-4 CCW from upper left, Empty = dark. Hologram kept.
+(8) ALL screensavers full-screen: saver overlay 76dp ticker
+bottom margin removed, bringToFront above HA side.
+(9) Weather ink always white on dark scrim (theme remap made
+Frank Miller/Dr Seuss unreadable); layout unchanged.
+EcoFlow plate + HA bottom menu untouched. Tests 552/552.
+Not on-device confirmed.

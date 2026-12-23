@@ -6,7 +6,9 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -181,9 +183,16 @@ public class Ha {
             act = a; prefs = p; host = h;
             applyTheme(p.getString("ha_theme", "christmas")); // first-run default: Christmas (Dec 23, welcoming); picker switches anytime
             setBackgroundColor(NAVY);
+            // v2.14.1: hidden side must swallow every touch. Without
+            // this, taps on non-clickable cards/plate fell through to
+            // the Fridge Hub tab bar underneath (Printer card ->
+            // Dinner/Shopping, Matthew Dec 23 photo report).
+            setClickable(true);
+            setFocusable(true);
             bg = new BgFrame(a);
             addView(bg, new LayoutParams(-1, -1));
             overlay = new FrameLayout(a);
+            overlay.setClickable(true);
             addView(overlay, new LayoutParams(-1, -1));
             render();
             startPolling();
@@ -272,8 +281,8 @@ public class Ha {
         };
         private final Runnable animTick = new Runnable() {
             public void run() {
-                if (bg != null && (bg.rgbOn || bg.precip > 0)) bg.invalidate();
-                if (polling) handler.postDelayed(this, 120);
+                if (bg != null && bg.dynamicActive()) bg.invalidate();
+                if (polling) handler.postDelayed(this, 66);
             }
         };
 
@@ -413,38 +422,77 @@ public class Ha {
                     : android.graphics.Typeface.NORMAL);
             return t;
         }
+        private int solid(int c, int minAlpha) {
+            return Color.argb(Math.max(minAlpha, Color.alpha(c)),
+                    Color.red(c), Color.green(c), Color.blue(c));
+        }
+        private int blend(int a, int b, float t) {
+            return Color.argb(255,
+                (int)(Color.red(a)+(Color.red(b)-Color.red(a))*t),
+                (int)(Color.green(a)+(Color.green(b)-Color.green(a))*t),
+                (int)(Color.blue(a)+(Color.blue(b)-Color.blue(a))*t));
+        }
         private GradientDrawable glassBg() {
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(theme.card);
-            g.setCornerRadius(dp(theme.radius));
-            g.setStroke(dp(theme.strokeW), theme.stroke);
+            // v2.14.1 store-bought cards: near-opaque so plate art
+            // never bleeds through text, soft vertical gradient,
+            // hairline border, theme radius kept but tamed.
+            int base = solid(theme.card, 232);
+            GradientDrawable g = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{blend(base, theme.text, 0.07f), base});
+            g.setCornerRadius(dp(Math.max(4, Math.min(18, theme.radius))));
+            int sw = Math.max(1, Math.min(2, theme.strokeW));
+            g.setStroke(dp(sw), Color.argb(
+                    theme.strokeW >= 3 ? 200 : 90,
+                    Color.red(theme.stroke), Color.green(theme.stroke),
+                    Color.blue(theme.stroke)));
             return g;
         }
         private LinearLayout glassCard() {
             LinearLayout c = new LinearLayout(act);
             c.setOrientation(LinearLayout.VERTICAL);
             c.setBackground(glassBg());
-            c.setPadding(dp(16), dp(12), dp(16), dp(12));
-            c.setElevation(dp(4));
+            c.setPadding(dp(18), dp(14), dp(18), dp(14));
+            c.setElevation(dp(8));
+            c.setClickable(true); // consume taps, never fall through
             return c;
         }
         private Button pill(String label, boolean active) {
             Button b = new Button(act);
             b.setText(label);
-            b.setTextSize(15);
+            b.setTextSize(14.5f);
             b.setAllCaps(false);
             b.setSingleLine(true);
-            b.setMinHeight(dp(44));
-            b.setMinimumHeight(dp(44));
-            b.setPadding(dp(16), 0, dp(16), 0);
+            // v2.14.1: kill Android's 88dp default min-width — it made
+            // giant pale pills that crowded/truncated card labels
+            // ("Fence Lights — G…", Sensi "Hea"/"Coo").
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setMinHeight(dp(40));
+            b.setMinimumHeight(dp(40));
+            b.setPadding(dp(14), 0, dp(14), 0);
+            b.setIncludeFontPadding(false);
+            b.setStateListAnimator(null);
             GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(theme.pillRadius));
-            g.setColor(active ? theme.accent
-                    : Color.argb(90, Color.red(theme.text),
-                            Color.green(theme.text), Color.blue(theme.text)));
-            if (theme.strokeW >= 3) g.setStroke(dp(2), theme.stroke);
+            g.setCornerRadius(dp(Math.max(6,
+                    Math.min(20, theme.pillRadius))));
+            if (active) {
+                g.setColor(theme.accent);
+            } else {
+                g.setColor(Color.argb(34, Color.red(theme.text),
+                        Color.green(theme.text), Color.blue(theme.text)));
+                g.setStroke(dp(1), Color.argb(110,
+                        Color.red(theme.text), Color.green(theme.text),
+                        Color.blue(theme.text)));
+            }
             b.setBackground(g);
-            b.setTextColor(active ? Color.WHITE : theme.text);
+            // Dark text on light accents (gold/green), white on dark.
+            double lum = (0.299*Color.red(theme.accent)
+                    + 0.587*Color.green(theme.accent)
+                    + 0.114*Color.blue(theme.accent)) / 255.0;
+            b.setTextColor(active
+                    ? (lum > 0.55 ? Color.rgb(24,24,24) : Color.WHITE)
+                    : theme.text);
             if (theme.font == 2) b.setTypeface(
                     android.graphics.Typeface.MONOSPACE,
                     android.graphics.Typeface.BOLD);
@@ -468,11 +516,118 @@ public class Ha {
         }
         private LinearLayout statCard(String label, String value) {
             LinearLayout c = glassCard();
-            c.addView(tv(label, 14, Color.argb(200, 255, 255, 255), false));
-            TextView v = tv(value, 26, Color.WHITE, true);
+            TextView lab = tv(label.toUpperCase(Locale.US), 12.5f,
+                    Color.argb(200, 255, 255, 255), true);
+            lab.setLetterSpacing(0.08f);
+            c.addView(lab);
+            TextView v = tv(value, 27, Color.WHITE, true);
             v.setSingleLine(true);
             c.addView(v);
             return c;
+        }
+
+        /** Slim menu-bar row (like the HA bottom menu) for stat
+         *  rows -- Climate + Printer lower rows (Matthew Dec 23). */
+        private LinearLayout menuCell(String label, String value) {
+            LinearLayout c = new LinearLayout(act);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setGravity(Gravity.CENTER);
+            c.setPadding(dp(8), dp(8), dp(8), dp(8));
+            TextView lab = tv(label.toUpperCase(Locale.US), 11.5f,
+                    Color.argb(190, 255, 255, 255), true);
+            lab.setLetterSpacing(0.08f);
+            lab.setGravity(Gravity.CENTER);
+            c.addView(lab);
+            TextView v = tv(value, 21, Color.WHITE, true);
+            v.setSingleLine(true);
+            v.setGravity(Gravity.CENTER);
+            c.addView(v);
+            return c;
+        }
+        private LinearLayout menuBar(View... cells) {
+            LinearLayout bar = new LinearLayout(act);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setClickable(true);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(solid(theme.bar, 238));
+            g.setCornerRadius(dp(10));
+            g.setStroke(dp(1), Color.argb(90,
+                    Color.red(theme.text), Color.green(theme.text),
+                    Color.blue(theme.text)));
+            bar.setBackground(g);
+            bar.setElevation(dp(6));
+            bar.setPadding(dp(6), dp(2), dp(6), dp(2));
+            for (int i = 0; i < cells.length; i++) {
+                if (i > 0) {
+                    View div = new View(act);
+                    div.setBackgroundColor(Color.argb(45,
+                            Color.red(theme.text),
+                            Color.green(theme.text),
+                            Color.blue(theme.text)));
+                    bar.addView(div, new LinearLayout.LayoutParams(
+                            dp(1), dp(38)));
+                }
+                bar.addView(cells[i],
+                        new LinearLayout.LayoutParams(0, -2, 1f));
+            }
+            return bar;
+        }
+
+        /** Compact iOS-style switch: track + knob + On/Off, fixed
+         *  size so it never crowds the label (v2.14.1). */
+        class ToggleView extends View {
+            final boolean on;
+            final String label;
+            ToggleView(boolean on, String label) {
+                super(act);
+                this.on = on; this.label = label;
+                setClickable(true);
+                setContentDescription(label);
+            }
+            @Override protected void onMeasure(int w, int h) {
+                setMeasuredDimension(dp(72), dp(40));
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                float W = getWidth(), H = getHeight();
+                float r = Math.min(dp(20), H / 2f);
+                // track
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(on ? theme.accent : Color.argb(70,
+                        Color.red(theme.text), Color.green(theme.text),
+                        Color.blue(theme.text)));
+                canvas.drawRoundRect(new RectF(0, 0, W, H), r, r, p);
+                if (!on) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(1));
+                    p.setColor(Color.argb(120, Color.red(theme.text),
+                            Color.green(theme.text), Color.blue(theme.text)));
+                    canvas.drawRoundRect(new RectF(dp(1), dp(1),
+                            W - dp(1), H - dp(1)), r, r, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                // knob with soft shadow
+                float kr = H / 2f - dp(3);
+                float kx = on ? W - H / 2f : H / 2f;
+                p.setColor(Color.argb(70, 0, 0, 0));
+                canvas.drawCircle(kx, H / 2f + dp(2), kr, p);
+                p.setColor(Color.WHITE);
+                canvas.drawCircle(kx, H / 2f, kr, p);
+                // On/Off word on the empty side
+                p.setTextSize(dp(12));
+                p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                p.setTextAlign(Paint.Align.CENTER);
+                double lum = (0.299*Color.red(theme.accent)
+                        + 0.587*Color.green(theme.accent)
+                        + 0.114*Color.blue(theme.accent)) / 255.0;
+                p.setColor(on ? (lum > 0.55 ? Color.rgb(24,24,24)
+                        : Color.WHITE) : theme.sub);
+                float tx = on ? (W - H) / 2f : W - (W - H) / 2f;
+                Paint.FontMetrics fm = p.getFontMetrics();
+                canvas.drawText(label, tx,
+                        H / 2f - (fm.ascent + fm.descent) / 2f, p);
+            }
         }
 
         /** Light/switch card: tap toggles, optional dim slider + color. */
@@ -482,18 +637,33 @@ public class Ha {
             LinearLayout head = new LinearLayout(act);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = tv(label, 18, Color.WHITE, true);
-            title.setSingleLine(true);
-            head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout titles = new LinearLayout(act);
+            titles.setOrientation(LinearLayout.VERTICAL);
+            TextView title = tv(label, 17, Color.WHITE, true);
+            title.setMaxLines(2);
+            titles.addView(title);
             final boolean on = isOn(id);
             String st = state(id);
-            Button tog = pill(st == null ? "--"
-                    : (on ? "On" : "Off"), on);
+            String sub = st == null ? "No data"
+                    : on ? (dim ? "On · " + Math.round(
+                            brightness(id) * 100f / 255f) + "%" : "On")
+                    : "Off";
+            titles.addView(tv(sub, 13,
+                    Color.argb(190, 255, 255, 255), false));
+            head.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
+            ToggleView tog = new ToggleView(on,
+                    st == null ? "--" : (on ? "On" : "Off"));
             tog.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { toggle(id); }
             });
-            head.addView(tog);
+            LinearLayout.LayoutParams tlp =
+                    new LinearLayout.LayoutParams(dp(72), dp(40));
+            tlp.setMargins(dp(12), 0, 0, 0);
+            head.addView(tog, tlp);
             c.addView(head);
+            c.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { toggle(id); }
+            });
             if (dim) {
                 SeekBar sb = new SeekBar(act);
                 sb.setMax(254);
@@ -606,7 +776,7 @@ public class Ha {
             double cur = a.optDouble("current_temperature", Double.NaN);
             double set = a.optDouble("temperature", Double.NaN);
             c.addView(tv("Sensi  •  " + (Double.isNaN(cur) ? "--"
-                    : Math.round(cur) + "°F inside"), center ? 22 : 18,
+                    : Math.round(cur) + "°F inside"), center ? 22 : 17,
                     Color.WHITE, true));
             LinearLayout pills = new LinearLayout(act);
             pills.setOrientation(LinearLayout.HORIZONTAL);
@@ -776,15 +946,16 @@ public class Ha {
             try {
                 setBackgroundColor(theme.bar);
                 bg.setImage(bgRes(page));
-                bg.glows.clear();
-                bg.rgbOn = false;
-                bg.darkOverlay = 0f;
-                bg.tintAlpha = 0f; bg.precip = 0;
+                bg.beginFrame();
+                if (page.equals("Home") || page.equals("Backyard")
+                        || page.equals("Weather"))
+                    applyWeatherRoutine();
                 if (!page.equals("Test"))
                     handler.removeCallbacks(testTick);
                 overlay.removeAllViews();
                 LinearLayout root = new LinearLayout(act);
                 root.setOrientation(LinearLayout.VERTICAL);
+                root.setClickable(true);
                 root.addView(topBar());
                 if (absolutePage()) {
                     stage = new Stage(act);
@@ -798,7 +969,7 @@ public class Ha {
                     root.addView(bottomNav());
                     overlay.addView(root, new LayoutParams(-1, -1));
                     handler.removeCallbacks(animTick);
-                    if (bg.rgbOn || bg.precip > 0) handler.post(animTick);
+                    handler.post(animTick);
                     bg.invalidate();
                     return;
                 }
@@ -815,7 +986,7 @@ public class Ha {
                 root.addView(bottomNav());
                 overlay.addView(root, new LayoutParams(-1, -1));
                 handler.removeCallbacks(animTick);
-                if (bg.rgbOn || bg.precip > 0) handler.post(animTick);
+                handler.post(animTick);
                 bg.invalidate();
             } catch (Exception e) {
                 overlay.removeAllViews();
@@ -847,9 +1018,10 @@ public class Ha {
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
             bar.setBackgroundColor(theme.bar);
-            bar.setPadding(dp(16), dp(8), dp(16), dp(8));
+            bar.setPadding(dp(18), dp(6), dp(14), dp(6));
+            bar.setClickable(true);
             // Breadcrumb: Home > Page (Home > Backyard > Pub Shed)
-            TextView home = tv("⌂ Home", 20, Color.WHITE, true);
+            TextView home = tv("⌂ Home", 18, Color.WHITE, true);
             home.setPadding(dp(6), dp(8), dp(6), dp(8));
             home.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { go("Home"); }
@@ -857,7 +1029,7 @@ public class Ha {
             bar.addView(home);
             if (!page.equals("Home")) {
                 if (page.equals("Pub Shed")) {
-                    TextView mid = tv(" › Backyard", 20,
+                    TextView mid = tv(" › Backyard", 18,
                             Color.argb(220, 255, 255, 255), false);
                     mid.setPadding(dp(2), dp(8), dp(2), dp(8));
                     mid.setOnClickListener(new OnClickListener() {
@@ -865,7 +1037,7 @@ public class Ha {
                     });
                     bar.addView(mid);
                 }
-                bar.addView(tv(" › " + page, 20, Color.WHITE, true));
+                bar.addView(tv(" › " + page, 18, Color.WHITE, true));
             }
             TextView st = tv(status, 13,
                     Color.argb(190, 255, 255, 255), false);
@@ -873,6 +1045,9 @@ public class Ha {
             st.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             bar.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
             Button exit = pill("Fridge Hub", false);
+            exit.setTextSize(13);
+            exit.setMinHeight(dp(36));
+            exit.setMinimumHeight(dp(36));
             exit.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) {
                     stopPolling();
@@ -887,24 +1062,67 @@ public class Ha {
         }
 
         private LinearLayout bottomNav() {
+            // v2.14.1: slim professional tab bar — solid theme bar,
+            // hairline top edge, text tabs with an accent indicator
+            // over the selected tab. No giant pale pills.
             String[] tabs = {"Lights", "Climate", "EcoFlow",
                     "Printer", "Weather", "Settings"};
+            LinearLayout wrap = new LinearLayout(act);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setBackgroundColor(solid(theme.bar, 245));
+            wrap.setClickable(true);
+            View hair = new View(act);
+            hair.setBackgroundColor(Color.argb(70,
+                    Color.red(theme.text), Color.green(theme.text),
+                    Color.blue(theme.text)));
+            wrap.addView(hair, new LinearLayout.LayoutParams(-1, dp(1)));
             LinearLayout bar = new LinearLayout(act);
             bar.setOrientation(LinearLayout.HORIZONTAL);
-            bar.setBackgroundColor(theme.bar);
-            bar.setPadding(dp(10), dp(8), dp(10), dp(10));
+            bar.setPadding(dp(12), 0, dp(12), dp(6));
             for (final String t : tabs) {
-                Button b = pill(t, t.equals(page));
-                b.setTextSize(portrait() ? 13 : 16);
+                // Home/Backyard/Pub Shed are not bottom tabs:
+                // nothing highlighted there (Matthew Dec 23).
+                boolean sel = t.equals(page);
+                LinearLayout cell = new LinearLayout(act);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                View ind = new View(act);
+                ind.setBackgroundColor(sel ? theme.accent
+                        : Color.TRANSPARENT);
+                LinearLayout.LayoutParams ilp =
+                        new LinearLayout.LayoutParams(dp(36), dp(3));
+                ilp.setMargins(0, 0, 0, dp(4));
+                cell.addView(ind, ilp);
+                Button b = new Button(act);
+                b.setText(t);
+                b.setTextSize(portrait() ? 13 : 15);
+                b.setAllCaps(false);
+                b.setSingleLine(true);
+                b.setMinWidth(0);
+                b.setMinimumWidth(0);
+                b.setMinHeight(dp(44));
+                b.setMinimumHeight(dp(44));
+                b.setPadding(dp(6), 0, dp(6), 0);
+                b.setIncludeFontPadding(false);
+                b.setStateListAnimator(null);
+                b.setBackgroundColor(Color.TRANSPARENT);
+                b.setTextColor(sel ? theme.text : theme.sub);
+                b.setTypeface(theme.font == 2
+                        ? android.graphics.Typeface.MONOSPACE
+                        : theme.font == 1
+                        ? android.graphics.Typeface.SERIF
+                        : android.graphics.Typeface.DEFAULT,
+                        sel ? android.graphics.Typeface.BOLD
+                        : android.graphics.Typeface.NORMAL);
                 b.setOnClickListener(new OnClickListener() {
                     public void onClick(View v) { go(t); }
                 });
-                LinearLayout.LayoutParams lp =
-                        new LinearLayout.LayoutParams(0, dp(52), 1f);
-                lp.setMargins(dp(4), 0, dp(4), 0);
-                bar.addView(b, lp);
+                cell.addView(b, new LinearLayout.LayoutParams(-1, dp(44)));
+                bar.addView(cell,
+                        new LinearLayout.LayoutParams(0, -2, 1f));
             }
-            return bar;
+            wrap.addView(bar);
+            return wrap;
         }
 
         private void go(String p) {
@@ -1023,32 +1241,64 @@ public class Ha {
                 handler.postDelayed(this, 3500);
             }
         };
-        // name, tint, tintAlpha, precip(0/1 rain/2 snow), living, dining, porch
+        // name, plate(0 home 1 backyard 2 pubshed), tint, tintAlpha,
+        // precip, precipRate, fog, storm, living, dining, porch,
+        // strands, neons, rgb, sunElev, wind
         private static final Object[][] TEST_STATES = {
-            {"Dawn - clear, porch on", Color.rgb(255,150,90), 0.18f, 0, 0.0f, 0.0f, 1},
-            {"Day - clear, glows off", Color.rgb(140,190,255), 0.10f, 0, 0.0f, 0.0f, 0},
-            {"Dusk - porch on, glows dim", Color.rgb(90,60,140), 0.22f, 0, 0.35f, 0.35f, 1},
-            {"Night - glows on full", Color.rgb(6,12,40), 0.38f, 0, 0.95f, 0.95f, 1},
-            {"Night - glows dim", Color.rgb(6,12,40), 0.38f, 0, 0.30f, 0.30f, 1},
-            {"Night - glows off, porch on", Color.rgb(6,12,40), 0.42f, 0, 0.0f, 0.0f, 1},
-            {"Rain - night, glows on", Color.rgb(30,45,70), 0.35f, 1, 0.85f, 0.85f, 1},
-            {"Snow - dusk, glows on", Color.rgb(120,110,160), 0.25f, 2, 0.85f, 0.85f, 1},
-            {"Clear night - glows on", Color.rgb(4,8,32), 0.30f, 0, 0.95f, 0.95f, 1},
+            {"Dawn - clear, porch on", 0, Color.rgb(255,150,90), 0.16f, 0, 0f, 0f, 0, 0.0f, 0.0f, 1, 0, 0, 0, -2f, 3f},
+            {"Day - clear, glows off", 0, Color.rgb(170,205,255), 0.10f, 0, 0f, 0f, 0, 0.0f, 0.0f, 0, 0, 0, 0, 35f, 6f},
+            {"Dusk - windows dim, porch on", 0, Color.rgb(255,130,80), 0.16f, 0, 0f, 0f, 0, 0.35f, 0.35f, 1, 0, 0, 0, -2f, 4f},
+            {"Night - windows full", 0, Color.rgb(6,12,44), 0.34f, 0, 0f, 0f, 0, 0.95f, 0.8f, 1, 0, 0, 0, -20f, 2f},
+            {"Rain - night, wind slant", 0, Color.rgb(30,45,70), 0.30f, 1, 0.25f, 0.15f, 0, 0.85f, 0.85f, 1, 0, 0, 0, -15f, 14f},
+            {"Storm - lightning, fog", 0, Color.rgb(25,35,60), 0.32f, 1, 0.6f, 0.3f, 1, 0.85f, 0.6f, 1, 0, 0, 0, -15f, 22f},
+            {"Snow - dusk, drifting", 0, Color.rgb(120,110,160), 0.22f, 2, 0.2f, 0.1f, 0, 0.85f, 0.85f, 1, 0, 0, 0, -6f, 5f},
+            {"Backyard - strands on, twinkle", 1, Color.rgb(6,12,44), 0.30f, 0, 0f, 0f, 0, 0f, 0f, 0, 1, 0, 0, -18f, 7f},
+            {"Backyard - strands off, moon", 1, Color.rgb(6,12,44), 0.34f, 0, 0f, 0.12f, 0, 0f, 0f, 0, 0, 0, 0, -22f, 3f},
+            {"Pub Shed - neon strike + RGB", 2, Color.rgb(6,12,44), 0.18f, 0, 0f, 0f, 0, 0f, 0f, 0, 1, 1, 1, -18f, 2f},
+            {"Pub Shed - all dark", 2, Color.rgb(6,12,44), 0.22f, 0, 0f, 0f, 0, 0f, 0f, 0, 0, 0, 0, -18f, 2f},
         };
         private void pageTest(LinearLayout body) {
             Object[] st = TEST_STATES[testStep];
-            bg.tintColor = (Integer) st[1];
-            bg.tintAlpha = (Float) st[2];
-            bg.precip = (Integer) st[3];
-            bg.glows.add(new BgFrame.Glow(0.49f, 0.51f, 0.16f, 0.18f,
-                    WARM, (Float) st[4]));
-            bg.glows.add(new BgFrame.Glow(0.745f, 0.515f, 0.09f, 0.16f,
-                    WARM, (Float) st[5]));
-            bg.glows.add(new BgFrame.Glow(0.27f, 0.505f, 0.15f, 0.14f,
-                    Color.BLACK, 0.55f));
-            if ((Integer) st[6] == 1)
-                bg.glows.add(new BgFrame.Glow(0.655f, 0.50f, 0.08f, 0.14f,
-                        WARM, 0.75f));
+            int plate = (Integer) st[1];
+            bg.setImage(plate == 1 ? bgRes("Backyard")
+                    : plate == 2 ? bgRes("Pub Shed") : bgRes("Home"));
+            bg.tintColor = (Integer) st[2];
+            bg.tintAlpha = (Float) st[3];
+            bg.precip = (Integer) st[4];
+            bg.precipRate = (Float) st[5];
+            bg.fog = (Float) st[6];
+            bg.storm = (Integer) st[7] == 1;
+            bg.sunElev = (Float) st[14];
+            bg.windMph = (Float) st[15];
+            bg.gustMph = bg.windMph * 1.6f;
+            bg.moonAge = 14.8f;
+            if (plate == 0) {
+                bg.windowGlow("living", 0.460f, 0.500f, 0.098f, 0.100f,
+                        WARM, (Float) st[8]);
+                bg.windowGlow("dining", 0.748f, 0.510f, 0.032f, 0.087f,
+                        WARM, (Float) st[9]);
+                bg.pointGlow("porch", 0.670f, 0.530f, 0.055f, WARM,
+                        (Integer) st[10] == 1 ? 0.85f : 0f);
+            } else if (plate == 1) {
+                float on = (Integer) st[11] == 1 ? 1f : 0f;
+                bg.strand("garden", STR_GARDEN, on);
+                bg.strand("overhead", STR_OVER, on);
+                bg.strand("pool", STR_POOL, on);
+            } else {
+                float neon = (Integer) st[12] == 1 ? 1f : 0f;
+                bg.neonGlow("bar1a", 0.318f, 0.165f, 0.082f, 0.105f,
+                        Color.rgb(90, 170, 255), neon);
+                bg.neonGlow("bar1b", 0.428f, 0.108f, 0.104f, 0.058f,
+                        Color.rgb(255, 190, 60), neon);
+                bg.neonGlow("bar2", 0.668f, 0.165f, 0.036f, 0.160f,
+                        Color.rgb(70, 130, 255), neon);
+                bg.strand("puboverL", STR_PUB_L,
+                        (Integer) st[11] == 1 ? 1f : 0f);
+                bg.strand("puboverR", STR_PUB_R,
+                        (Integer) st[11] == 1 ? 1f : 0f);
+                bg.rgbStrip((Integer) st[13] == 1 ? 1f : 0f,
+                        Color.rgb(255, 0, 180), 0.330f, 0.460f, 0.710f);
+            }
             LinearLayout card = glassCard();
             card.addView(tv("TEST  " + (testStep + 1) + "/"
                     + TEST_STATES.length + "  -  " + st[0]
@@ -1074,7 +1324,6 @@ public class Ha {
             card.addView(btns);
             if (absolutePage() || !portrait()) {
                 place(card, 0.22f, 0.80f, 0.56f);
-                // tap anywhere on stage advances
                 stage.setOnClickListener(new OnClickListener() {
                     public void onClick(View v) {
                         testStep = (testStep + 1) % TEST_STATES.length;
@@ -1112,20 +1361,111 @@ public class Ha {
             return h < 7 || h >= 19;
         }
 
+        private double wxNum(String suffix, double dflt) {
+            try { return Double.parseDouble(wxState(suffix)); }
+            catch (Exception e) { return dflt; }
+        }
+        /** Dynamic weather routine (Matthew Dec 23: "more dynamic").
+         *  Station data wins; weather.home supplies condition only.
+         *  Drives sky tint, sun/moon, precip, fog, wind sway. */
+        private void applyWeatherRoutine() {
+            double elev = attrs("sun.sun").optDouble("elevation", Double.NaN);
+            if (Double.isNaN(elev)) {
+                int h = new Date().getHours();
+                elev = (h >= 8 && h < 17) ? 25 : (h == 7 || h == 17) ? 0 : -15;
+            }
+            bg.sunElev = (float) elev;
+            bg.sunAzim = (float) attrs("sun.sun")
+                    .optDouble("azimuth", 180);
+            // Sky tint by sun elevation: plates are dusk-lit, so day
+            // gets a pale lift, dawn/dusk warm, night deep blue.
+            if (elev > 18) { bg.tintColor = Color.rgb(170, 205, 255); bg.tintAlpha = 0.10f; }
+            else if (elev > 4) { bg.tintColor = Color.rgb(255, 190, 130); bg.tintAlpha = 0.10f; }
+            else if (elev > -4) { bg.tintColor = Color.rgb(255, 130, 80); bg.tintAlpha = 0.16f; }
+            else if (elev > -12) { bg.tintColor = Color.rgb(50, 60, 130); bg.tintAlpha = 0.22f; }
+            else { bg.tintColor = Color.rgb(6, 12, 44); bg.tintAlpha = 0.34f; }
+            String cond = state("weather.home");
+            double rate = wxNum("precipitation_intensity", 0);
+            double temp = wxNum("temperature", 50);
+            boolean raining = rate > 0.005
+                    || (cond != null && cond.contains("rain"));
+            boolean snowing = cond != null && cond.contains("snow");
+            boolean storm = cond != null
+                    && (cond.contains("lightning") || cond.contains("storm"));
+            if (snowing || (raining && temp <= 34)) bg.precip = 2;
+            else if (raining || storm) bg.precip = 1;
+            bg.precipRate = (float) Math.max(rate,
+                    raining ? 0.04 : 0);
+            bg.storm = storm;
+            double hum = wxNum("humidity", 0);
+            double dew = wxNum("dew_point", -99);
+            bg.fog = (cond != null && cond.equals("fog")) ? 0.5f
+                    : (hum >= 92 && temp - dew <= 3) ? 0.32f : 0f;
+            bg.windMph = (float) wxNum("wind_speed", 0);
+            bg.gustMph = (float) wxNum("wind_gust", bg.windMph);
+            bg.windDir = (float) wxNum("wind_direction", 0);
+            bg.moonAge = moonAgeDays();
+        }
+        private float moonAgeDays() {
+            double synodic = 29.53058867;
+            double age = ((System.currentTimeMillis() - 947182440000.0)
+                    / 86400000.0) % synodic;
+            if (age < 0) age += synodic;
+            return (float) age;
+        }
+        // ---- forecast via weather.get_forecasts (return_response);
+        // weather.home has no forecast attribute (verified Dec 23).
+        private JSONArray forecastDaily = null;
+        private long forecastAt = 0;
+        private void fetchForecast() {
+            if (token().length() == 0) return;
+            if (System.currentTimeMillis() - forecastAt < 1800000L
+                    && forecastDaily != null) return;
+            forecastAt = System.currentTimeMillis();
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        JSONObject body = new JSONObject();
+                        body.put("entity_id", "weather.home");
+                        body.put("type", "daily");
+                        String r = http("POST",
+                                "/api/services/weather/get_forecasts"
+                                + "?return_response", body.toString());
+                        JSONObject o = new JSONObject(r);
+                        JSONObject sr = o.optJSONObject("service_response");
+                        JSONObject wh = sr == null ? null
+                                : sr.optJSONObject("weather.home");
+                        final JSONArray fc = wh == null ? null
+                                : wh.optJSONArray("forecast");
+                        act.runOnUiThread(new Runnable() {
+                            public void run() {
+                                if (fc != null) forecastDaily = fc;
+                                if (page.equals("Weather")
+                                        && !interacting) render();
+                            }
+                        });
+                    } catch (Exception e) {
+                        // No forecast section beats error text.
+                        forecastAt = 0;
+                    }
+                }
+            }).start();
+        }
+
         // ---------- pages ----------
         private void pageHome(LinearLayout body) {
-            // Window glows: living porch picture, dining small right.
+            // New blessed plate: every window + porch lantern is
+            // dark/unlit in the art. Glow is overlay-only, feathered
+            // window fill that fades with dimmer level (no masks).
+            bg.windowGlow("living", 0.460f, 0.500f, 0.098f, 0.100f,
+                    WARM, glowAlpha(LIVING));
+            bg.windowGlow("dining", 0.748f, 0.510f, 0.032f, 0.087f,
+                    WARM, glowAlpha(DINING));
             // Master (left long window) stays dark, label only.
-            bg.glows.add(new BgFrame.Glow(0.49f, 0.51f, 0.16f, 0.18f,
-                    WARM, glowAlpha(LIVING)));
-            bg.glows.add(new BgFrame.Glow(0.745f, 0.515f, 0.09f, 0.16f,
-                    WARM, glowAlpha(DINING)));
-            // Master window stays dark over the lit plate art.
-            bg.glows.add(new BgFrame.Glow(0.27f, 0.505f, 0.15f, 0.14f,
-                    Color.BLACK, 0.55f));
-            if (night()) // porch light static dusk/dawn
-                bg.glows.add(new BgFrame.Glow(0.655f, 0.50f, 0.08f, 0.14f,
-                        WARM, 0.75f));
+            // Porch lantern: dusk/dawn aware warm pool of light.
+            double elev = attrs("sun.sun").optDouble("elevation", -10);
+            float porch = elev < 2 ? 0.85f : elev < 8 ? 0.35f : 0f;
+            bg.pointGlow("porch", 0.670f, 0.530f, 0.055f, WARM, porch);
             LinearLayout backyard = statCard("Backyard",
                     num(wxState("temperature"), "°F") + "  ›");
             backyard.setOnClickListener(new OnClickListener() {
@@ -1137,19 +1477,14 @@ public class Ha {
                     Color.argb(190, 255, 255, 255), false));
             if (absolutePage()) {
                 place(backyard, 0.06f, 0.15f, 0.18f, 0.10f, 0.68f);
-                place(master, 0.20f, 0.23f, 0.18f, 0.27f, 0.505f);
+                place(master, 0.20f, 0.23f, 0.18f, 0.28f, 0.52f);
                 place(controlCard(LIVING, "Living Room", true, false),
-                        0.42f, 0.19f, 0.20f, 0.49f, 0.51f);
+                        0.42f, 0.19f, 0.20f, 0.51f, 0.55f);
                 place(controlCard(DINING, "Dining Room", true, false),
-                        0.66f, 0.19f, 0.19f, 0.745f, 0.515f);
-                place(sensiCard(false), 0.83f, 0.40f, 0.20f,
-                        0.59f, 0.52f);
-                place(rowOf(
-                        statCard("Lights on", String.valueOf(countOn())),
-                        statCard("EcoFlow",
-                                num(ecoState("battery_level"), "%")),
-                        statCard("Printer", printerStatus())),
-                        0.07f, 0.86f, 0.86f);
+                        0.66f, 0.19f, 0.19f, 0.764f, 0.55f);
+                place(sensiCard(false), 0.80f, 0.40f, 0.20f,
+                        0.59f, 0.50f);
+                place(summaryRow(), 0.07f, 0.86f, 0.86f);
                 return;
             }
             body.addView(rowOf(backyard, master,
@@ -1159,10 +1494,26 @@ public class Ha {
                     sensiCard(false)));
             View spacer = new View(act);
             body.addView(spacer, new LinearLayout.LayoutParams(-1, dp(70)));
-            body.addView(rowOf(
-                    statCard("Lights on", String.valueOf(countOn())),
-                    statCard("EcoFlow", num(ecoState("battery_level"), "%")),
-                    statCard("Printer", printerStatus())));
+            body.addView(summaryRow());
+        }
+        /** Home summary strip; each card opens its page (v2.14.1 —
+         *  Printer card previously fell through to Fridge tabs). */
+        private LinearLayout summaryRow() {
+            LinearLayout lights = statCard("Lights on",
+                    String.valueOf(countOn()));
+            lights.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { go("Lights"); }
+            });
+            LinearLayout eco = statCard("EcoFlow",
+                    num(ecoState("battery_level"), "%"));
+            eco.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { go("EcoFlow"); }
+            });
+            LinearLayout printer = statCard("Printer", printerStatus());
+            printer.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { go("Printer"); }
+            });
+            return rowOf(lights, eco, printer);
         }
         private int countOn() {
             String[] ids = {LIVING, DINING, LOCHLAN, KEEGAN, GAME_F,
@@ -1209,11 +1560,11 @@ public class Ha {
             if (lightsFilter.equals("All")
                     || lightsFilter.equals("Outside")) {
                 cards.add(controlCard(FENCE_GARDEN,
-                        "Fence Lights — Garden", false, false));
+                        "Garden Fence", false, false));
                 cards.add(controlCard(FENCE_POOL,
-                        "Fence Lights — Pool", false, false));
+                        "Pool Fence", false, false));
                 cards.add(controlCard(FENCE_OVER,
-                        "Overhead String Lights", false, false));
+                        "Overhead Strings", false, false));
                 cards.add(controlCard(BAR1, "Bar Lights #1", false, false));
                 cards.add(controlCard(BAR2, "Bar Lights #2", false, false));
                 cards.add(controlCard(BAR_RGB, "Bar Wall RGB", true, true));
@@ -1254,12 +1605,11 @@ public class Ha {
         private void pageClimate(LinearLayout body) {
             JSONObject a = attrs(SENSI);
             String action = a.optString("hvac_action", "");
-            if (action.equals("heating"))
-                bg.glows.add(new BgFrame.Glow(0.16f, 0.55f, 0.36f, 0.7f,
-                        Color.rgb(255, 120, 40), 0.55f));
-            if (action.equals("cooling"))
-                bg.glows.add(new BgFrame.Glow(0.80f, 0.60f, 0.36f, 0.6f,
-                        ACCENT, 0.55f));
+            bg.pointGlow("furnace", 0.16f, 0.55f, 0.20f,
+                    Color.rgb(255, 120, 40),
+                    action.equals("heating") ? 0.55f : 0f);
+            bg.pointGlow("condenser", 0.80f, 0.60f, 0.20f, ACCENT,
+                    action.equals("cooling") ? 0.55f : 0f);
             // Outdoor temp plain text upper-right, no card.
             TextView out = tv(num(wxState("temperature"), "°F")
                     + "\nOutdoor", 34, Color.WHITE, true);
@@ -1289,9 +1639,15 @@ public class Ha {
                         new LinearLayout.LayoutParams(-1, dp(60)));
             }
             String fan = a.optString("fan_mode", "--");
-            LinearLayout fanCard = glassCard();
-            fanCard.addView(tv("Fan", 14,
-                    Color.argb(200, 255, 255, 255), false));
+            LinearLayout fanCard = new LinearLayout(act);
+            fanCard.setOrientation(LinearLayout.VERTICAL);
+            fanCard.setGravity(Gravity.CENTER);
+            fanCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+            TextView fanLab = tv("FAN", 11.5f,
+                    Color.argb(190, 255, 255, 255), true);
+            fanLab.setLetterSpacing(0.08f);
+            fanLab.setGravity(Gravity.CENTER);
+            fanCard.addView(fanLab);
             LinearLayout fanPills = new LinearLayout(act);
             fanPills.setOrientation(LinearLayout.HORIZONTAL);
             String[][] fanModes = {{"on", "On"}, {"auto", "Auto"},
@@ -1299,7 +1655,10 @@ public class Ha {
             for (String[] fm : fanModes) {
                 final String m = fm[0];
                 Button b = pill(fm[1], m.equals(fan));
-                b.setTextSize(14);
+                b.setTextSize(13.5f);
+                b.setPadding(dp(6), 0, dp(6), 0);
+                b.setMinHeight(dp(36));
+                b.setMinimumHeight(dp(36));
                 b.setOnClickListener(new OnClickListener() {
                     public void onClick(View v) {
                         JSONObject d = ent(SENSI);
@@ -1308,25 +1667,28 @@ public class Ha {
                         call("climate", "set_fan_mode", d);
                     }
                 });
-                fanPills.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+                LinearLayout.LayoutParams fplp =
+                        new LinearLayout.LayoutParams(0, dp(38), 1f);
+                fplp.setMargins(dp(3), dp(4), dp(3), 0);
+                fanPills.addView(b, fplp);
             }
             fanCard.addView(fanPills);
             double cur = a.optDouble("current_temperature", Double.NaN);
             double set = a.optDouble("temperature", Double.NaN);
             double hum = a.optDouble("current_humidity", Double.NaN);
-            LinearLayout climateRow = rowOf(
-                    statCard("Indoor", Double.isNaN(cur) ? "--"
+            LinearLayout climateRow = menuBar(
+                    menuCell("Indoor", Double.isNaN(cur) ? "--"
                             : Math.round(cur) + "°F"),
-                    statCard("Setpoint", Double.isNaN(set) ? "--"
+                    menuCell("Setpoint", Double.isNaN(set) ? "--"
                             : Math.round(set) + "°F"),
-                    statCard("Mode", state(SENSI) == null
+                    menuCell("Mode", state(SENSI) == null
                             ? "--" : state(SENSI)),
-                    statCard("Humidity", Double.isNaN(hum) ? "--"
+                    menuCell("Humidity", Double.isNaN(hum) ? "--"
                             : Math.round(hum) + "%"),
                     fanCard,
-                    statCard("Status", action.length() == 0
+                    menuCell("Status", action.length() == 0
                             ? "--" : action));
-            if (absolutePage()) place(climateRow, 0.07f, 0.84f, 0.86f);
+            if (absolutePage()) place(climateRow, 0.04f, 0.85f, 0.92f);
             else body.addView(climateRow);
         }
 
@@ -1340,10 +1702,9 @@ public class Ha {
                             && !num(inP, "").equals("0"))
                     || (outP != null && !num(outP, "").equals("--")
                             && !num(outP, "").equals("0"));
-            if (active)
-                bg.glows.add(new BgFrame.Glow(0.24f, 0.44f, 0.26f, 0.4f,
-                        ACCENT, 0.45f));
-            else bg.darkOverlay = 0.35f;
+            bg.pointGlow("ecoflow", 0.24f, 0.44f, 0.15f, ACCENT,
+                    active ? 0.5f : 0f);
+            if (!active) bg.darkOverlay = 0.30f;
             String timeLeft = ecoState("remaining_time");
             if (timeLeft == null)
                 timeLeft = ecoState("discharge_remaining_time");
@@ -1385,15 +1746,18 @@ public class Ha {
             boolean offline = statusP == null || statusP.equals("--")
                     || statusP.equals("unavailable");
             if (offline) bg.darkOverlay = 0.45f;
-            if (isOn(MACHINE_SW) || isOn(MACHINE_RGB))
-                bg.glows.add(new BgFrame.Glow(0.43f, 0.36f, 0.28f, 0.45f,
-                        Color.rgb(180, 230, 255), 0.6f));
-            if (printing) // hologram glow on the bed
-                bg.glows.add(new BgFrame.Glow(0.43f, 0.46f, 0.18f, 0.22f,
-                        Color.rgb(0, 220, 255), 0.8f));
-            if (isOn(LOCHLAN))
-                bg.glows.add(new BgFrame.Glow(0.5f, 0.3f, 0.9f, 0.6f,
-                        WARM, 0.18f * brightness(LOCHLAN) / 255f + 0.05f));
+            // Enclosure glow follows machine light, fades smoothly.
+            bg.pointGlow("machine", 0.43f, 0.36f, 0.16f,
+                    Color.rgb(180, 230, 255),
+                    (isOn(MACHINE_SW) || isOn(MACHINE_RGB)) ? 0.6f : 0f);
+            // Hologram scan glow on the bed while printing.
+            bg.pointGlow("bed", 0.43f, 0.46f, 0.11f,
+                    Color.rgb(0, 220, 255), printing ? 0.8f : 0f);
+            bg.scanBed = printing;
+            bg.pointGlow("room", 0.5f, 0.3f, 0.5f, WARM,
+                    isOn(LOCHLAN)
+                        ? 0.18f * brightness(LOCHLAN) / 255f + 0.05f
+                        : 0f);
             LinearLayout camera = glassCard();
             camera.addView(tv("Camera", 18, Color.WHITE, true));
             String cam = state("sensor.ad5x_camara_estado");
@@ -1417,21 +1781,36 @@ public class Ha {
                         camera));
                 body.addView(rowOf(fileCard, layerCard, etaCard));
             }
+            // Filament type ONLY (no color text); spool art tinted
+            // from IFS color attributes (verified live Dec 23:
+            // sensor.ad5x_ifs_slot_N attrs color=#RRGGBB).
             StringBuilder fil = new StringBuilder();
             for (int i = 1; i <= 4; i++) {
                 String s = state("sensor.ad5x_ifs_slot_" + i);
-                if (i > 1) fil.append("  •  ");
-                fil.append(i).append(": ").append(s == null ? "--" : s);
+                if (i > 1) fil.append(" · ");
+                fil.append(s == null ? "--" : s);
+                String hex = attrs("sensor.ad5x_ifs_slot_" + i)
+                        .optString("color", "");
+                int col = 0;
+                try {
+                    if (hex.startsWith("#") && hex.length() == 7
+                            && s != null && !s.equals("Empty"))
+                        col = Color.parseColor(hex);
+                } catch (Exception e) { col = 0; }
+                bg.spoolColors[i - 1] = col;
             }
-            LinearLayout printerRow = rowOf(
-                    statCard("Progress", num(state(
+            bg.spoolsSet = true;
+            LinearLayout printerRow = menuBar(
+                    menuCell("Progress", num(state(
                             "sensor.ad5x_progreso_impresion"), "%")),
-                    statCard("Nozzle", num(state(
+                    menuCell("ETA", num(state(
+                            "sensor.ad5x_tiempo_de_impresion"), "")),
+                    menuCell("Filament type", fil.toString()),
+                    menuCell("Nozzle temp", num(state(
                             "sensor.ad5x_temperatura_extrusor"), "°C")),
-                    statCard("Bed", num(state(
+                    menuCell("Bed temp", num(state(
                             "sensor.ad5x_temperatura_cama"), "°C")),
-                    statCard("Filament (1-4 CCW)", fil.toString()),
-                    statCard("Status", statusP == null ? "--" : statusP));
+                    menuCell("Status", statusP == null ? "--" : statusP));
             if (absolutePage()) {
                 place(controlCard(LOCHLAN, "Room Lights", true, true),
                         0.07f, 0.12f, 0.22f, 0.25f, 0.18f);
@@ -1440,10 +1819,9 @@ public class Ha {
                         0.38f, 0.09f, 0.22f, 0.43f, 0.28f);
                 place(camera, 0.82f, 0.12f, 0.19f, 0.44f, 0.32f);
                 place(layerCard, 0.82f, 0.40f, 0.17f, 0.43f, 0.46f);
-                place(etaCard, 0.82f, 0.60f, 0.17f, 0.43f, 0.50f);
                 // Long file card lower-left, leader to the bed.
                 place(fileCard, 0.07f, 0.64f, 0.42f, 0.43f, 0.47f);
-                place(printerRow, 0.07f, 0.86f, 0.86f);
+                place(printerRow, 0.04f, 0.86f, 0.92f);
             } else body.addView(printerRow);
         }
 
@@ -1480,53 +1858,142 @@ public class Ha {
             }
         }
 
+        /** Weather: text/imagery-led, no cards (Matthew Dec 23).
+         *  Station data wins; dynamic sky/precip from the weather
+         *  routine; forecast via get_forecasts, omitted if absent
+         *  (never error text). */
+        private TextView wxText(String s, float size, boolean bold,
+                int alpha) {
+            // Weather ink is ALWAYS white on a dark scrim -- theme
+            // text remap made Frank Miller / Dr Seuss unreadable
+            // (dark ink on busy light plates, Matthew Dec 23).
+            TextView t = new TextView(act);
+            t.setText(s);
+            t.setTextSize(size);
+            t.setTextColor(Color.argb(alpha, 255, 255, 255));
+            t.setIncludeFontPadding(false);
+            t.setTypeface(theme.font == 1
+                    ? android.graphics.Typeface.SERIF
+                    : theme.font == 2
+                    ? android.graphics.Typeface.MONOSPACE
+                    : android.graphics.Typeface.DEFAULT,
+                    bold ? android.graphics.Typeface.BOLD
+                    : android.graphics.Typeface.NORMAL);
+            t.setShadowLayer(dp(4), 0, dp(2), Color.argb(230, 0, 0, 0));
+            return t;
+        }
         private void pageWeather(LinearLayout body) {
+            fetchForecast();
             String cond = state("weather.home");
-            LinearLayout hero = glassCard();
-            hero.addView(tv("Forest View Park Plan", 16, WARM, true));
-            hero.addView(tv(num(wxState("temperature"), "°F")
-                    + (cond == null ? "" : "  •  " + cond),
-                    40, Color.WHITE, true));
-            hero.addView(tv("Feels " + num(wxState("feels_like"), "°F")
-                    + "  •  Humidity " + num(wxState("humidity"), "%")
-                    + "  •  Dew " + num(wxState("dew_point"), "°F"),
-                    17, Color.WHITE, false));
-            body.addView(rowOf(hero));
-            body.addView(rowOf(
-                    statCard("Wind", num(wxState("wind_speed"), " mph")),
-                    statCard("Gust", num(wxState("wind_gust"), " mph")),
-                    statCard("Direction",
-                            num(wxState("wind_direction"), "°")),
-                    statCard("Pressure",
-                            num(wxState("relative_pressure"), " inHg"))));
-            body.addView(rowOf(
-                    statCard("Rain Today", num(wxState("daily_rain"), " in")),
-                    statCard("Rain Rate",
-                            num(wxState("precipitation_intensity"), " in/h")),
-                    statCard("UV", num(wxState("uv_index"), "")),
-                    statCard("Solar", num(wxState("irradiance"), " W/m²")),
-                    statCard("Indoor",
-                            num(wxState("inside_temperature"), "°F"))));
-            // Forecast from weather.home attributes if present.
-            JSONArray fc = attrs("weather.home").optJSONArray("forecast");
+            LinearLayout wrap = new LinearLayout(act);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setPadding(dp(26), dp(14), dp(26), dp(12));
+            wrap.setClickable(true);
+            GradientDrawable scrim = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(168, 4, 10, 22),
+                            Color.argb(120, 4, 10, 22)});
+            scrim.setCornerRadius(dp(14));
+            wrap.setBackground(scrim);
+            wrap.addView(wxText("Forest View Park Plan", 17, true, 255));
+            LinearLayout hero = new LinearLayout(act);
+            hero.setOrientation(LinearLayout.HORIZONTAL);
+            hero.setGravity(Gravity.CENTER_VERTICAL);
+            hero.addView(wxText(num(wxState("temperature"), "°"),
+                    portrait() ? 64 : 88, true, 255));
+            LinearLayout heroSide = new LinearLayout(act);
+            heroSide.setOrientation(LinearLayout.VERTICAL);
+            heroSide.setPadding(dp(22), 0, 0, 0);
+            heroSide.addView(wxText(cond == null ? "" : cond, 30,
+                    true, 255));
+            heroSide.addView(wxText("Feels "
+                    + num(wxState("feels_like"), "°F")
+                    + "  ·  Humidity " + num(wxState("humidity"), "%")
+                    + "  ·  Dew " + num(wxState("dew_point"), "°F"),
+                    17, false, 235));
+            heroSide.addView(wxText(moonPhase(), 16, false, 220));
+            hero.addView(heroSide);
+            wrap.addView(hero);
+            // Detail lines as plain text columns, no card grid.
+            String[][] cols = {
+                {"Wind", num(wxState("wind_speed"), " mph")
+                    + "  gust " + num(wxState("wind_gust"), " mph")},
+                {"Direction", num(wxState("wind_direction"), "°")},
+                {"Pressure",
+                    num(wxState("relative_pressure"), " inHg")},
+                {"Rain today", num(wxState("daily_rain"), " in")
+                    + "  rate " + num(wxState(
+                            "precipitation_intensity"), " in/h")},
+                {"UV / Solar", num(wxState("uv_index"), "")
+                    + "  ·  " + num(wxState("irradiance"), " W/m²")},
+                {"Indoor", num(wxState("inside_temperature"), "°F")
+                    + "  ·  " + num(wxState("humidity_indoor"), "%")},
+            };
+            int per = portrait() ? 2 : 3;
+            for (int i = 0; i < cols.length; i += per) {
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int j = i; j < Math.min(i + per, cols.length); j++) {
+                    LinearLayout cell = new LinearLayout(act);
+                    cell.setOrientation(LinearLayout.VERTICAL);
+                    cell.setPadding(0, dp(10), dp(18), 0);
+                    TextView lab = wxText(
+                            cols[j][0].toUpperCase(Locale.US),
+                            12.5f, true, 210);
+                    lab.setLetterSpacing(0.08f);
+                    cell.addView(lab);
+                    cell.addView(wxText(cols[j][1], 23, true, 255));
+                    row.addView(cell,
+                            new LinearLayout.LayoutParams(0, -2, 1f));
+                }
+                wrap.addView(row);
+            }
+            JSONArray fc = forecastDaily;
+            if (fc == null)
+                fc = attrs("weather.home").optJSONArray("forecast");
             if (fc != null && fc.length() > 0) {
-                List<View> days = new ArrayList<View>();
-                for (int i = 0; i < Math.min(7, fc.length()); i++) {
+                TextView lab = wxText("FORECAST", 12.5f, true, 210);
+                lab.setLetterSpacing(0.08f);
+                lab.setPadding(0, dp(20), 0, dp(4));
+                wrap.addView(lab);
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                String[] dows = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+                int shown = 0;
+                for (int i = 0; i < fc.length() && shown < 6; i++) {
                     JSONObject d = fc.optJSONObject(i);
                     if (d == null) continue;
-                    String label = d.optString("datetime", "");
-                    if (label.length() >= 10) label = label.substring(5, 10);
-                    days.add(statCard(label,
+                    String day = "";
+                    try {
+                        java.util.Calendar cal =
+                                java.util.Calendar.getInstance();
+                        cal.setTime(new SimpleDateFormat(
+                                "yyyy-MM-dd'T'HH:mm:ss",
+                                Locale.US).parse(
+                                d.optString("datetime", "")
+                                        .substring(0, 19)));
+                        day = dows[cal.get(
+                                java.util.Calendar.DAY_OF_WEEK) - 1];
+                    } catch (Exception e) { day = ""; }
+                    LinearLayout cell = new LinearLayout(act);
+                    cell.setOrientation(LinearLayout.VERTICAL);
+                    cell.addView(wxText(day, 15, true, 230));
+                    cell.addView(wxText(
                             num(String.valueOf(d.optDouble(
                                     "temperature", Double.NaN)), "°")
-                            + " " + d.optString("condition", "")));
+                            + " / " + num(String.valueOf(d.optDouble(
+                                    "templow", Double.NaN)), "°"),
+                            20, true, 255));
+                    cell.addView(wxText(
+                            d.optString("condition", ""), 14,
+                            false, 225));
+                    row.addView(cell,
+                            new LinearLayout.LayoutParams(0, -2, 1f));
+                    shown++;
                 }
-                if (!days.isEmpty())
-                    body.addView(rowOf(days.toArray(new View[0])));
-            } else {
-                body.addView(rowOf(statCard("Forecast",
-                        "-- (weather.home has no forecast data)")));
+                if (shown > 0) wrap.addView(row);
             }
+            body.addView(wrap);
         }
 
         private String moonPhase() {
@@ -1539,19 +2006,47 @@ public class Ha {
                     "First Quarter", "Waxing Gibbous", "Full Moon",
                     "Waning Gibbous", "Last Quarter", "Waning Crescent"};
             int idx = (int) Math.floor((age / synodic) * 8 + 0.5) % 8;
-            return "☾ " + names[idx];
+            return names[idx]; // no crescent icon (Matthew Dec 23)
         }
 
+        /** String strand along a physical run in the new plate.
+         *  Plate bulbs are dark/unlit; overlay lights them in place
+         *  with per-bulb variance + gentle twinkle + wind sway. */
+        private void strand(String key, String id, float[] pts) {
+            bg.strand(key, pts, isOn(id) ? 1f : 0f);
+        }
+        // Physical runs traced on blessed backyard v3 plate.
+        // Traced on the dark bulbs of blessed backyard v3 plate
+        // (plate-normalized; BgFrame maps through CENTER_CROP).
+        private static final float[] STR_GARDEN = {
+            0.215f,0.685f, 0.255f,0.685f, 0.290f,0.680f,
+            0.325f,0.675f, 0.360f,0.665f, 0.395f,0.655f,
+            0.430f,0.645f, 0.465f,0.635f, 0.500f,0.625f,
+            0.535f,0.615f, 0.565f,0.605f};
+        // Overhead: shed-to-pavilion sag behind/above the pool.
+        private static final float[] STR_OVER = {
+            0.445f,0.475f, 0.480f,0.500f, 0.515f,0.515f,
+            0.550f,0.522f, 0.585f,0.520f, 0.620f,0.510f,
+            0.650f,0.495f, 0.680f,0.470f, 0.705f,0.440f};
+        private static final float[] STR_POOL = {
+            0.815f,0.600f, 0.845f,0.615f, 0.875f,0.630f,
+            0.905f,0.645f, 0.935f,0.660f, 0.965f,0.675f,
+            0.990f,0.690f};
+        // Pub shed overhead: TWO separate edge segments on the
+        // plate wire. Never one polyline across the top -- that
+        // interpolated bulbs across the entire shed face
+        // (Matthew repeated complaint Dec 23).
+        private static final float[] STR_PUB_L = {
+            0.000f,0.045f, 0.040f,0.060f, 0.080f,0.070f,
+            0.120f,0.075f, 0.160f,0.070f};
+        private static final float[] STR_PUB_R = {
+            0.840f,0.055f, 0.880f,0.070f, 0.920f,0.085f,
+            0.960f,0.095f, 1.000f,0.100f};
+
         private void pageBackyard(LinearLayout body) {
-            if (isOn(FENCE_GARDEN))
-                bg.glows.add(new BgFrame.Glow(0.33f, 0.72f, 0.36f, 0.3f,
-                        WARM, 0.55f));
-            if (isOn(FENCE_OVER))
-                bg.glows.add(new BgFrame.Glow(0.58f, 0.60f, 0.26f, 0.24f,
-                        WARM, 0.55f));
-            if (isOn(FENCE_POOL))
-                bg.glows.add(new BgFrame.Glow(0.88f, 0.64f, 0.24f, 0.36f,
-                        WARM, 0.55f));
+            strand("garden", FENCE_GARDEN, STR_GARDEN);
+            strand("overhead", FENCE_OVER, STR_OVER);
+            strand("pool", FENCE_POOL, STR_POOL);
             // Temp + moon plain text upper-right, no card.
             TextView t = tv(num(wxState("temperature"), "°F")
                     + "\n" + moonPhase(), 32, Color.WHITE, true);
@@ -1561,11 +2056,11 @@ public class Ha {
                 body.addView(t, new LinearLayout.LayoutParams(-1, -2));
                 body.addView(rowOf(
                         controlCard(FENCE_GARDEN,
-                                "Fence Lights — Garden", false, false),
+                                "Garden Fence", false, false),
                         controlCard(FENCE_OVER,
-                                "Overhead String Lights", false, false),
+                                "Overhead Strings", false, false),
                         controlCard(FENCE_POOL,
-                                "Fence Lights — Pool", false, false)));
+                                "Pool Fence", false, false)));
             }
             String pool = state(POOL_TEMP);
             LinearLayout poolCard = statCard("Pool Temp",
@@ -1581,16 +2076,16 @@ public class Ha {
             if (absolutePage()) {
                 place(t, 0.84f, 0.10f, 0.15f);
                 place(controlCard(FENCE_GARDEN,
-                        "Fence Lights — Garden", false, false),
-                        0.07f, 0.28f, 0.22f, 0.30f, 0.70f);
+                        "Garden Fence", false, false),
+                        0.06f, 0.28f, 0.24f, 0.35f, 0.76f);
                 place(controlCard(FENCE_OVER,
-                        "Overhead String Lights", false, false),
-                        0.40f, 0.16f, 0.24f, 0.58f, 0.60f);
+                        "Overhead Strings", false, false),
+                        0.39f, 0.16f, 0.26f, 0.58f, 0.52f);
                 place(controlCard(FENCE_POOL,
-                        "Fence Lights — Pool", false, false),
-                        0.79f, 0.30f, 0.22f, 0.88f, 0.64f);
-                place(pub, 0.30f, 0.44f, 0.20f, 0.48f, 0.62f);
-                place(poolCard, 0.54f, 0.72f, 0.17f, 0.68f, 0.79f);
+                        "Pool Fence", false, false),
+                        0.75f, 0.30f, 0.24f, 0.91f, 0.69f);
+                place(pub, 0.30f, 0.40f, 0.20f, 0.46f, 0.58f);
+                place(poolCard, 0.52f, 0.72f, 0.17f, 0.69f, 0.79f);
                 return;
             }
             View sp = new View(act);
@@ -1599,33 +2094,41 @@ public class Ha {
         }
 
         private void pagePub(LinearLayout body) {
-            if (isOn(BAR1)) // neons bright
-                bg.glows.add(new BgFrame.Glow(0.43f, 0.20f, 0.42f, 0.26f,
-                        Color.rgb(90, 160, 255), 0.65f));
-            else bg.darkOverlay = Math.max(bg.darkOverlay, 0.12f);
-            if (isOn(BAR2)) // bottle sign + blue glow right interior
-                bg.glows.add(new BgFrame.Glow(0.695f, 0.30f, 0.22f, 0.4f,
-                        Color.rgb(40, 90, 255), 0.65f));
-            if (isOn(FENCE_OVER))
-                bg.glows.add(new BgFrame.Glow(0.5f, 0.06f, 0.95f, 0.18f,
-                        WARM, 0.5f));
-            bg.rgbOn = isOn(BAR_RGB); // animated moving RGB under shelf
+            // New plate: neons are dark unlit tubes, RGB strip and
+            // TV dark. Overlay-only glow with neon strike flicker.
+            bg.neonGlow("bar1a", 0.318f, 0.165f, 0.082f, 0.105f,
+                    Color.rgb(90, 170, 255), isOn(BAR1) ? 1f : 0f);
+            bg.neonGlow("bar1b", 0.428f, 0.108f, 0.104f, 0.058f,
+                    Color.rgb(255, 190, 60), isOn(BAR1) ? 1f : 0f);
+            bg.neonGlow("bar2", 0.668f, 0.165f, 0.036f, 0.160f,
+                    Color.rgb(70, 130, 255), isOn(BAR2) ? 1f : 0f);
+            strand("puboverL", FENCE_OVER, STR_PUB_L);
+            strand("puboverR", FENCE_OVER, STR_PUB_R);
+            // RGB strip under TV shelf: animated flow in HA color.
+            JSONArray rgb = attrs(BAR_RGB).optJSONArray("rgb_color");
+            int base = (rgb != null && rgb.length() == 3)
+                    ? Color.rgb(rgb.optInt(0), rgb.optInt(1),
+                            rgb.optInt(2))
+                    : Color.rgb(255, 0, 180);
+            bg.rgbStrip(isOn(BAR_RGB)
+                    ? brightness(BAR_RGB) / 255f : 0f, base,
+                    0.330f, 0.460f, 0.710f);
             if (absolutePage()) {
                 place(controlCard(BAR1, "Bar Lights #1", false, false),
-                        0.07f, 0.14f, 0.21f, 0.40f, 0.20f);
+                        0.07f, 0.14f, 0.21f, 0.36f, 0.22f);
                 place(controlCard(FENCE_OVER,
-                        "Overhead String Lights", false, false),
-                        0.80f, 0.12f, 0.21f, 0.86f, 0.06f);
+                        "Overhead Strings", false, false),
+                        0.80f, 0.12f, 0.21f, 0.90f, 0.06f);
                 place(controlCard(BAR2, "Bar Lights #2", false, false),
-                        0.80f, 0.42f, 0.21f, 0.695f, 0.27f);
+                        0.80f, 0.42f, 0.21f, 0.70f, 0.26f);
                 place(controlCard(BAR_RGB, "Bar Wall RGB", true, true),
-                        0.07f, 0.62f, 0.24f, 0.40f, 0.47f);
+                        0.07f, 0.62f, 0.24f, 0.45f, 0.46f);
                 return;
             }
             body.addView(rowOf(
                     controlCard(BAR1, "Bar Lights #1", false, false),
                     controlCard(FENCE_OVER,
-                            "Overhead String Lights", false, false),
+                            "Overhead Strings", false, false),
                     controlCard(BAR2, "Bar Lights #2", false, false)));
             View sp = new View(act);
             body.addView(sp, new LinearLayout.LayoutParams(-1, dp(150)));
@@ -1862,20 +2365,38 @@ public class Ha {
         }
     }
 
-    /** Background plate + fractional glow overlays + animated RGB. */
+    /** Background plate + dynamic glow/weather overlay engine.
+     *  v2.15.0: plates carry every switchable light OFF/unlit;
+     *  glow is overlay-only (darkening masks deleted -- visible
+     *  rectangles, Matthew Dec 23). Animated values fade between
+     *  targets; strands twinkle/sway, neons strike-flicker, RGB
+     *  flows, sky/precip/fog follow the weather routine. */
     static class BgFrame extends FrameLayout {
-        static class Glow {
-            final float x, y, w, h, alpha;
-            final int color;
-            Glow(float x, float y, float w, float h, int color, float a) {
-                this.x = x; this.y = y; this.w = w; this.h = h;
-                this.color = color; this.alpha = a;
-            }
+        static class Fx {
+            String key; int kind; // 0 point 1 window 2 neon
+            float x, y, w, h, target;
+            int color;
         }
-        final List<Glow> glows = new ArrayList<Glow>();
-        boolean rgbOn = false;
+        static class StrandFx {
+            String key; float[] pts; float target;
+        }
+        final List<Fx> fxs = new ArrayList<Fx>();
+        final List<StrandFx> strands = new ArrayList<StrandFx>();
+        // Animated state persists across renders (poll rebuilds UI
+        // but BgFrame lives), so fades don't restart every poll.
+        final Map<String, Float> anim = new HashMap<String, Float>();
+        final Map<String, Long> onSince = new HashMap<String, Long>();
         float darkOverlay = 0f;
-        int tintColor = 0; float tintAlpha = 0f; int precip = 0;
+        int tintColor = 0; float tintAlpha = 0f;
+        int precip = 0; float precipRate = 0f, fog = 0f;
+        boolean storm = false, scanBed = false;
+        float sunElev = -20f, sunAzim = 180f, moonAge = 14.8f;
+        float windMph = 0f, gustMph = 0f, windDir = 0f;
+        float rgbTarget = 0f; int rgbBase = Color.rgb(255, 0, 180);
+        final int[] spoolColors = new int[4];
+        boolean spoolsSet = false;
+        float rgbX0 = 0.305f, rgbY = 0.408f, rgbX1 = 0.665f;
+        private long lastFrame = 0;
         private final ImageView img;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -1883,78 +2404,510 @@ public class Ha {
             super(a);
             img = new ImageView(a);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            // New plates are calm/crisp: no desaturation (the old
+            // 0.84 grade was for the muddy HDR plates).
             addView(img, new LayoutParams(-1, -1));
+            setClickable(false);
         }
         void setImage(int res) {
             try { img.setImageResource(res); }
             catch (Exception e) { img.setImageDrawable(null); }
         }
+        void beginFrame() {
+            fxs.clear(); strands.clear();
+            darkOverlay = 0f; tintAlpha = 0f; precip = 0;
+            precipRate = 0f; fog = 0f; storm = false; scanBed = false;
+            rgbTarget = 0f; spoolsSet = false;
+        }
+        // Plate-normalized -> view px through CENTER_CROP of the
+        // 16:9 plate, so glow coords land on the art at any stage
+        // aspect (strand drift root cause, Dec 23).
+        private float dispW(int w, int h) {
+            return Math.max(w, h * 16f / 9f);
+        }
+        private float dispH(int w, int h) {
+            return Math.max(h, w * 9f / 16f);
+        }
+        private float mapX(float x, int w, int h) {
+            float dw = dispW(w, h);
+            return x * dw - (dw - w) / 2f;
+        }
+        private float mapY(float y, int w, int h) {
+            float dh = dispH(w, h);
+            return y * dh - (dh - h) / 2f;
+        }
+        private void addFx(String key, int kind, float x, float y,
+                float w, float h, int color, float target) {
+            Fx f = new Fx();
+            f.key = key; f.kind = kind; f.x = x; f.y = y;
+            f.w = w; f.h = h; f.color = color; f.target = target;
+            fxs.add(f);
+            if (!anim.containsKey(key)) anim.put(key, 0f);
+        }
+        void pointGlow(String key, float cx, float cy, float r,
+                int color, float target) {
+            addFx(key, 0, cx, cy, r, r, color, target);
+        }
+        void windowGlow(String key, float x, float y, float w, float h,
+                int color, float target) {
+            addFx(key, 1, x, y, w, h, color, target);
+        }
+        void neonGlow(String key, float x, float y, float w, float h,
+                int color, float target) {
+            addFx(key, 2, x, y, w, h, color, target);
+        }
+        void strand(String key, float[] pts, float target) {
+            StrandFx st = new StrandFx();
+            st.key = key; st.pts = pts; st.target = target;
+            strands.add(st);
+            if (!anim.containsKey(key)) anim.put(key, 0f);
+        }
+        void rgbStrip(float target, int base, float x0, float y,
+                float x1) {
+            rgbTarget = target; rgbBase = base;
+            rgbX0 = x0; rgbY = y; rgbX1 = x1;
+            if (!anim.containsKey("rgb")) anim.put("rgb", 0f);
+        }
+        boolean dynamicActive() {
+            if (precip > 0 || fog > 0.02f || scanBed) return true;
+            for (Fx f : fxs) {
+                float cur = anim.containsKey(f.key)
+                        ? anim.get(f.key) : 0f;
+                if (Math.abs(cur - f.target) > 0.01f) return true;
+                if (f.target > 0.02f) return true; // shimmer/twinkle
+            }
+            for (StrandFx st : strands)
+                if (st.target > 0.02f || anim.get(st.key) > 0.02f)
+                    return true;
+            return rgbTarget > 0.02f
+                    || (anim.containsKey("rgb") && anim.get("rgb") > 0.02f);
+        }
+        private float step(String key, float target, float dt,
+                float rate) {
+            float cur = anim.containsKey(key) ? anim.get(key) : 0f;
+            float k = 1f - (float) Math.exp(-dt * rate);
+            cur += (target - cur) * k;
+            if (Math.abs(target - cur) < 0.004f) cur = target;
+            anim.put(key, cur);
+            // Neon strike timing: stamp when crossing on.
+            if (target > 0.5f && cur < 0.9f
+                    && !onSince.containsKey(key))
+                onSince.put(key, System.currentTimeMillis());
+            if (target <= 0.5f) onSince.remove(key);
+            return cur;
+        }
+        private int withAlpha(int color, float a) {
+            return Color.argb((int) (Math.max(0f, Math.min(1f, a)) * 255),
+                    Color.red(color), Color.green(color),
+                    Color.blue(color));
+        }
         @Override protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
             int w = getWidth(), h = getHeight();
             if (w == 0 || h == 0) return;
-            for (Glow g : glows) {
-                if (g.alpha <= 0.01f) continue;
-                float cx = g.x * w, cy = g.y * h;
-                float r = Math.max(g.w * w, g.h * h) / 2f;
-                int center = Color.argb(
-                        (int) (Math.min(1f, g.alpha * theme.glowScale) * 200), Color.red(g.color),
-                        Color.green(g.color), Color.blue(g.color));
-                paint.setShader(new RadialGradient(cx, cy, r,
-                        center, Color.TRANSPARENT, Shader.TileMode.CLAMP));
-                canvas.drawCircle(cx, cy, r, paint);
-            }
-            paint.setShader(null);
+            long now = System.currentTimeMillis();
+            float dt = lastFrame == 0 ? 0.066f
+                    : Math.min(0.25f, (now - lastFrame) / 1000f);
+            lastFrame = now;
+            // Sky tint gradient (stronger up top).
             if (tintAlpha > 0.01f) {
-                paint.setColor(Color.argb((int)(tintAlpha*255),
-                        Color.red(tintColor), Color.green(tintColor),
-                        Color.blue(tintColor)));
+                paint.setShader(new android.graphics.LinearGradient(
+                        0, 0, 0, h,
+                        withAlpha(tintColor, tintAlpha),
+                        withAlpha(tintColor, tintAlpha * 0.35f),
+                        Shader.TileMode.CLAMP));
+                paint.setStyle(Paint.Style.FILL);
                 canvas.drawRect(0, 0, w, h, paint);
+                paint.setShader(null);
             }
-            if (precip > 0) {
-                long t = System.currentTimeMillis();
-                java.util.Random rnd = new java.util.Random(42);
-                for (int i = 0; i < 160; i++) {
-                    float fx = rnd.nextFloat(), fy = rnd.nextFloat();
-                    float speed = precip == 1 ? 0.55f : 0.12f;
-                    float yy = ((fy + (t % 10000) / 10000f * speed
-                            * (0.6f + rnd.nextFloat())) % 1f) * h;
-                    float xx = fx * w + (precip == 2
-                            ? (float) Math.sin(t / 700f + i) * 14f : yy * 0.08f);
-                    if (precip == 1) {
-                        paint.setColor(Color.argb(150, 180, 210, 255));
-                        paint.setStrokeWidth(2f);
-                        canvas.drawLine(xx, yy, xx - 6, yy + 26, paint);
-                    } else {
-                        paint.setColor(Color.argb(220, 255, 255, 255));
-                        canvas.drawCircle(xx, yy, 3.5f, paint);
+            drawSunMoon(canvas, w, h);
+            // Glows.
+            for (Fx f : fxs) {
+                float a = step(f.key, f.target, dt,
+                        f.kind == 2 ? 7f : 3.2f)
+                        * theme.glowScale;
+                if (a <= 0.01f) continue;
+                if (f.kind == 2) a *= neonFlicker(f.key, now);
+                if (a <= 0.01f) continue;
+                if (f.kind == 0) {
+                    float cx = mapX(f.x, w, h), cy = mapY(f.y, w, h);
+                    float r = f.w * dispW(w, h);
+                    paint.setShader(new RadialGradient(cx, cy, r,
+                            withAlpha(f.color, a * 0.75f),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx, cy, r, paint);
+                    paint.setShader(null);
+                    paint.setColor(withAlpha(Color.rgb(255, 240, 210),
+                            a * 0.9f));
+                    canvas.drawCircle(cx, cy, Math.max(2.5f, w * 0.004f),
+                            paint);
+                } else if (f.kind == 2) {
+                    // Neon: tube-hugging elliptical radial falloff
+                    // only -- NO rect fill, NO outline stroke (boxy
+                    // blue/yellow masks, Matthew Dec 23).
+                    float x0 = mapX(f.x, w, h), y0 = mapY(f.y, w, h);
+                    float x1 = mapX(f.x + f.w, w, h);
+                    float y1 = mapY(f.y + f.h, w, h);
+                    float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
+                    float rx = Math.max(8f, (x1 - x0) * 0.72f);
+                    float ry = Math.max(8f, (y1 - y0) * 0.72f);
+                    for (int i = 0; i < 3; i++) {
+                        float bx = x0 + (x1 - x0) * (0.22f + 0.28f * i);
+                        canvas.save();
+                        canvas.translate(bx, cy);
+                        canvas.scale(1f, ry / rx);
+                        paint.setShader(new RadialGradient(0, 0, rx,
+                                withAlpha(f.color, a * 0.50f),
+                                Color.TRANSPARENT,
+                                Shader.TileMode.CLAMP));
+                        paint.setStyle(Paint.Style.FILL);
+                        canvas.drawCircle(0, 0, rx, paint);
+                        canvas.restore();
+                    }
+                    paint.setShader(null);
+                    // Hot tube core: soft white center wash.
+                    canvas.save();
+                    canvas.translate(cx, cy);
+                    canvas.scale(1f, (ry * 0.45f) / (rx * 0.8f));
+                    paint.setShader(new RadialGradient(0, 0, rx * 0.8f,
+                            withAlpha(Color.WHITE, a * 0.28f),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    canvas.drawCircle(0, 0, rx * 0.8f, paint);
+                    canvas.restore();
+                    paint.setShader(null);
+                } else {
+                    // Feathered rect fill: layered insets, no hard
+                    // rectangle edge ever (mask complaint).
+                    float x0 = mapX(f.x, w, h), y0 = mapY(f.y, w, h);
+                    float x1 = mapX(f.x + f.w, w, h);
+                    float y1 = mapY(f.y + f.h, w, h);
+                    float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
+                    float r = Math.max(x1 - x0, y1 - y0) * 0.85f;
+                    paint.setShader(new RadialGradient(cx, cy, r,
+                            withAlpha(f.color, a * 0.62f),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawRect(x0 - r * 0.35f, y0 - r * 0.35f,
+                            x1 + r * 0.35f, y1 + r * 0.35f, paint);
+                    paint.setShader(null);
+                    int layers = 5;
+                    for (int i = layers; i >= 1; i--) {
+                        float t = i / (float) layers;
+                        float inset = (1f - t) * Math.min(x1 - x0,
+                                y1 - y0) * 0.30f;
+                        float rad = Math.min(x1 - x0, y1 - y0) * 0.10f;
+                        paint.setColor(withAlpha(
+                                Color.rgb(255, 214, 150),
+                                a * 0.20f));
+                        canvas.drawRoundRect(new RectF(
+                                x0 + inset, y0 + inset,
+                                x1 - inset, y1 - inset),
+                                rad, rad, paint);
                     }
                 }
             }
-            if (rgbOn) {
-                // Moving rainbow strip under the TV shelf (pub shed).
-                float x0 = 0.33f * w, x1 = 0.66f * w, y = 0.465f * h;
-                int segs = 15;
-                float phase = (System.currentTimeMillis() % 3000) / 3000f;
-                for (int i = 0; i < segs; i++) {
-                    float hue = ((i / (float) segs) + phase) % 1f * 360f;
-                    int col = Color.HSVToColor(new float[]{hue, 1f, 1f});
-                    paint.setColor(Color.argb(190, Color.red(col),
-                            Color.green(col), Color.blue(col)));
-                    float sx = x0 + (x1 - x0) * i / segs;
-                    canvas.drawRect(sx, y, sx + (x1 - x0) / segs + 1,
-                            y + h * 0.018f, paint);
-                    paint.setColor(Color.argb(70, Color.red(col),
-                            Color.green(col), Color.blue(col)));
-                    canvas.drawCircle(sx + (x1 - x0) / segs / 2,
-                            y + h * 0.03f, w * 0.02f, paint);
+            if (spoolsSet) drawSpools(canvas, w, h);
+            drawStrands(canvas, w, h, now, dt);
+            drawRgb(canvas, w, h, now, dt);
+            if (scanBed) { // printer hologram scan line sweep
+                float t = (now % 2400) / 2400f;
+                float y = mapY(0.38f + t * 0.16f, w, h);
+                paint.setColor(withAlpha(Color.rgb(0, 220, 255), 0.55f));
+                paint.setStrokeWidth(Math.max(2f, h / 300f));
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawLine(mapX(0.345f, w, h), y,
+                        mapX(0.515f, w, h), y, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            drawPrecip(canvas, w, h, now);
+            if (fog > 0.02f) {
+                paint.setShader(new android.graphics.LinearGradient(
+                        0, h * 0.35f, 0, h,
+                        Color.TRANSPARENT,
+                        withAlpha(Color.rgb(210, 220, 235), fog),
+                        Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, paint);
+                paint.setShader(null);
+            }
+            if (storm) { // rare subtle lightning flash
+                long slot = now / 7000;
+                java.util.Random r = new java.util.Random(slot * 7919);
+                if (r.nextFloat() < 0.45f) {
+                    long ph = now % 7000;
+                    if (ph < 90 || (ph > 170 && ph < 240)) {
+                        paint.setColor(withAlpha(
+                                Color.rgb(220, 230, 255), 0.20f));
+                        canvas.drawRect(0, 0, w, h, paint);
+                    }
                 }
             }
             if (darkOverlay > 0.01f) {
-                paint.setColor(Color.argb(
-                        (int) (darkOverlay * 255), 4, 10, 24));
+                paint.setColor(withAlpha(Color.rgb(4, 10, 24),
+                        darkOverlay));
                 canvas.drawRect(0, 0, w, h, paint);
             }
+        }
+        /** Tint printer spool windings to loaded filament colors.
+         *  Slots 1-4 CCW from upper left on the plate. */
+        private void drawSpools(Canvas canvas, int w, int h) {
+            float[][] pos = {
+                {0.468f, 0.335f}, {0.468f, 0.475f},
+                {0.528f, 0.432f}, {0.528f, 0.302f}};
+            float dw = dispW(w, h), dh = dispH(w, h);
+            for (int i = 0; i < 4; i++) {
+                int col = spoolColors[i];
+                float cx = mapX(pos[i][0], w, h);
+                float cy = mapY(pos[i][1], w, h);
+                float rx = dw * 0.019f, ry = dh * 0.052f;
+                paint.setStyle(Paint.Style.FILL);
+                if (col == 0) { // empty slot: dark hub shadow
+                    paint.setColor(Color.argb(120, 10, 10, 12));
+                    canvas.drawOval(new RectF(cx - rx, cy - ry,
+                            cx + rx, cy + ry), paint);
+                    continue;
+                }
+                paint.setColor(withAlpha(col, 0.72f));
+                canvas.drawOval(new RectF(cx - rx, cy - ry,
+                        cx + rx, cy + ry), paint);
+                // Winding ridges: darker arcs for texture.
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1f, dw / 900f));
+                for (int k = -2; k <= 2; k++) {
+                    float t = k / 3f;
+                    paint.setColor(withAlpha(
+                            Color.rgb((int)(Color.red(col) * 0.55f),
+                                    (int)(Color.green(col) * 0.55f),
+                                    (int)(Color.blue(col) * 0.55f)),
+                            0.45f));
+                    canvas.drawOval(new RectF(
+                            cx - rx * (1f - Math.abs(t) * 0.35f),
+                            cy - ry + ry * t * 0.55f,
+                            cx + rx * (1f - Math.abs(t) * 0.35f),
+                            cy + ry + ry * t * 0.55f), paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
+            }
+        }
+        private float neonFlicker(String key, long now) {
+            Long since = onSince.get(key);
+            if (since == null) return 0.97f
+                    + 0.03f * (float) Math.sin(now / 90.0);
+            long e = now - since;
+            if (e > 700) return 0.97f
+                    + 0.03f * (float) Math.sin(now / 90.0);
+            // Strike-on: stutter, then catch.
+            float[] pat = {0.1f, 0.9f, 0.15f, 0.7f, 0.2f, 1f, 0.5f, 1f};
+            int i = (int) (e / 90);
+            return i < pat.length ? pat[i] : 1f;
+        }
+        private void drawSunMoon(Canvas canvas, int w, int h) {
+            // Sun disc by azimuth/elevation when up; moon at night
+            // with phase shadow. Subtle, top of frame.
+            paint.setStyle(Paint.Style.FILL);
+            if (sunElev > -1f) {
+                float fx = Math.max(0.06f, Math.min(0.94f,
+                        (sunAzim - 60f) / 240f));
+                float fy = Math.max(0.05f,
+                        0.34f - sunElev / 130f);
+                float r = w * 0.020f;
+                paint.setShader(new RadialGradient(fx * w, fy * h,
+                        r * 3.2f, withAlpha(Color.rgb(255, 220, 150),
+                                0.55f), Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP));
+                canvas.drawCircle(fx * w, fy * h, r * 3.2f, paint);
+                paint.setShader(null);
+                paint.setColor(withAlpha(Color.rgb(255, 240, 200), 0.9f));
+                canvas.drawCircle(fx * w, fy * h, r, paint);
+            } else if (sunElev < -6f) {
+                float fx = 0.86f, fy = 0.11f, r = w * 0.016f;
+                paint.setShader(new RadialGradient(fx * w, fy * h,
+                        r * 2.6f, withAlpha(Color.rgb(200, 215, 255),
+                                0.35f), Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP));
+                canvas.drawCircle(fx * w, fy * h, r * 2.6f, paint);
+                paint.setShader(null);
+                // Textured disc: limb shading + craters (flat
+                // white disc complaint, Matthew Dec 23).
+                paint.setShader(new RadialGradient(
+                        fx * w - r * 0.35f, fy * h - r * 0.35f, r * 1.5f,
+                        withAlpha(Color.rgb(245, 248, 255), 0.96f),
+                        withAlpha(Color.rgb(168, 180, 205), 0.96f),
+                        Shader.TileMode.CLAMP));
+                canvas.drawCircle(fx * w, fy * h, r, paint);
+                paint.setShader(null);
+                canvas.save();
+                Path clip = new Path();
+                clip.addCircle(fx * w, fy * h, r, Path.Direction.CW);
+                canvas.clipPath(clip);
+                float[][] craters = {
+                    {-0.35f,-0.20f,0.20f},{0.15f,-0.42f,0.14f},
+                    {0.38f,0.05f,0.24f},{-0.08f,0.28f,0.17f},
+                    {-0.48f,0.38f,0.12f},{0.30f,0.48f,0.13f},
+                    {0.02f,-0.05f,0.10f}};
+                for (float[] cr : craters) {
+                    paint.setColor(withAlpha(
+                            Color.rgb(150, 162, 190), 0.38f));
+                    canvas.drawCircle(fx * w + cr[0] * r,
+                            fy * h + cr[1] * r, cr[2] * r, paint);
+                    paint.setColor(withAlpha(Color.WHITE, 0.20f));
+                    canvas.drawCircle(fx * w + cr[0] * r - cr[2] * r * 0.3f,
+                            fy * h + cr[1] * r - cr[2] * r * 0.3f,
+                            cr[2] * r * 0.55f, paint);
+                }
+                canvas.restore();
+                // Phase shadow: soft offset dark disc by moon age.
+                float frac = moonAge / 29.53f;
+                float off = (frac < 0.5f ? (0.5f - frac) : (frac - 0.5f))
+                        * 2f;
+                float dir = frac < 0.5f ? -1f : 1f;
+                if (off > 0.04f) {
+                    for (int i = 3; i >= 1; i--) {
+                        paint.setColor(withAlpha(
+                                Color.rgb(18, 26, 54), 0.30f));
+                        canvas.drawCircle(
+                                fx * w + dir * off * r * 1.15f
+                                        + dir * i * r * 0.05f,
+                                fy * h, r * 0.96f, paint);
+                    }
+                }
+            }
+        }
+        private void drawStrands(Canvas canvas, int w, int h,
+                long now, float dt) {
+            float swayAmp = Math.min(10f, gustMph * 0.55f);
+            for (StrandFx st : strands) {
+                float a = step(st.key, st.target, dt, 3.2f)
+                        * theme.glowScale;
+                if (a <= 0.01f) continue; // plate bulbs stay dark
+                float[] pts = st.pts;
+                // Bulbs spaced along polyline by arc length.
+                float total = 0;
+                for (int i = 0; i + 3 < pts.length; i += 2)
+                    total += (float) Math.hypot(
+                            (pts[i + 2] - pts[i]) * dispW(w, h),
+                            (pts[i + 3] - pts[i + 1]) * dispH(w, h));
+                int bulbs = Math.max(6, (int) (total / (w * 0.026f)));
+                for (int b = 0; b <= bulbs; b++) {
+                    float dist = total * b / bulbs;
+                    float bx = mapX(pts[0], w, h);
+                    float by = mapY(pts[1], w, h);
+                    float acc = 0;
+                    for (int i = 0; i + 3 < pts.length; i += 2) {
+                        float seg = (float) Math.hypot(
+                                (pts[i + 2] - pts[i]) * dispW(w, h),
+                                (pts[i + 3] - pts[i + 1]) * dispH(w, h));
+                        if (acc + seg >= dist || i + 5 >= pts.length) {
+                            float t = seg == 0 ? 0
+                                    : Math.min(1f, (dist - acc) / seg);
+                            bx = mapX(pts[i]
+                                    + (pts[i + 2] - pts[i]) * t, w, h);
+                            by = mapY(pts[i + 1]
+                                    + (pts[i + 3] - pts[i + 1]) * t,
+                                    w, h);
+                            break;
+                        }
+                        acc += seg;
+                    }
+                    // Hang below wire + wind sway + twinkle.
+                    float sway = (float) Math.sin(
+                            now / 900.0 + b * 0.7) * swayAmp
+                            * (0.4f + 0.6f * (b % 3) / 2f);
+                    bx += sway;
+                    by += h * 0.002f;
+                    float variance = 0.82f + 0.18f
+                            * ((b * 2654435761L % 100) / 100f);
+                    float twinkle = 0.92f + 0.08f * (float) Math.sin(
+                            now / 620.0 + b * 1.93);
+                    float ba = a * variance * twinkle;
+                    int warm = theme.warm;
+                    paint.setShader(new RadialGradient(bx, by,
+                            w * 0.016f, withAlpha(warm, ba * 0.55f),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(bx, by, w * 0.016f, paint);
+                    paint.setShader(null);
+                    paint.setColor(withAlpha(Color.rgb(255, 230, 175),
+                            Math.min(1f, ba)));
+                    canvas.drawCircle(bx, by, w * 0.0042f, paint);
+                }
+            }
+        }
+        private void drawRgb(Canvas canvas, int w, int h, long now,
+                float dt) {
+            float a = step("rgb", rgbTarget, dt, 3.2f);
+            if (a <= 0.01f) return;
+            float x0 = mapX(rgbX0, w, h), x1 = mapX(rgbX1, w, h);
+            float y = mapY(rgbY, w, h);
+            float[] hsv = new float[3];
+            Color.colorToHSV(rgbBase, hsv);
+            int segs = 24;
+            float phase = (now % 6000) / 6000f;
+            paint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < segs; i++) {
+                float hue = (hsv[0] + ((i / (float) segs) + phase)
+                        * 140f - 70f + 360f) % 360f;
+                int col = Color.HSVToColor(
+                        new float[]{hue, Math.max(0.55f, hsv[1]), 1f});
+                float sx = x0 + (x1 - x0) * i / segs;
+                float segW = (x1 - x0) / segs;
+                paint.setColor(withAlpha(col, a * 0.95f));
+                canvas.drawRect(sx, y, sx + segW + 1, y + h * 0.010f,
+                        paint);
+                paint.setShader(new RadialGradient(
+                        sx + segW / 2, y + h * 0.02f, w * 0.022f,
+                        withAlpha(col, a * 0.38f), Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP));
+                canvas.drawCircle(sx + segW / 2, y + h * 0.02f,
+                        w * 0.022f, paint);
+                paint.setShader(null);
+            }
+        }
+        private void drawPrecip(Canvas canvas, int w, int h, long now) {
+            if (precip == 0) return;
+            int count = precip == 1
+                    ? (int) Math.min(320, 90 + precipRate * 500)
+                    : 200;
+            float slant = Math.max(-26f, Math.min(26f,
+                    windMph * 1.5f
+                    * (float) Math.sin(Math.toRadians(windDir))));
+            java.util.Random rnd = new java.util.Random(42);
+            paint.setStyle(Paint.Style.STROKE);
+            for (int i = 0; i < count; i++) {
+                float fx = rnd.nextFloat(), fy = rnd.nextFloat();
+                float depth = 0.5f + rnd.nextFloat();
+                if (precip == 1) {
+                    float speed = 0.75f * depth;
+                    float yy = ((fy + (now % 10000) / 10000f * speed)
+                            % 1f) * h;
+                    float xx = (fx * w + yy * slant / 90f) % w;
+                    if (xx < 0) xx += w;
+                    // Thin translucent streaks, varied length --
+                    // not white dashes (Matthew Dec 23).
+                    float len = (26f + 44f * depth)
+                            * (0.7f + 0.6f * ((i * 37 % 10) / 10f));
+                    paint.setColor(withAlpha(Color.rgb(175, 205, 245),
+                            0.10f + 0.22f * depth));
+                    paint.setStrokeWidth(0.7f + 0.7f * depth);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    canvas.drawLine(xx, yy,
+                            xx - slant * len / 90f, yy + len, paint);
+                } else {
+                    float speed = 0.10f * depth;
+                    float yy = ((fy + (now % 20000) / 20000f * speed)
+                            % 1f) * h;
+                    float xx = fx * w + (float) Math.sin(
+                            now / 800.0 + i * 1.7) * (8f + windMph)
+                            + yy * slant / 220f;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(withAlpha(Color.WHITE,
+                            0.30f + 0.40f * depth));
+                    canvas.drawCircle(xx, yy, 1.2f + 2.0f * depth,
+                            paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                }
+            }
+            paint.setStyle(Paint.Style.FILL);
         }
     }
 }

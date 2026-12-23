@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private FrameLayout content;
     private TextView clockView, dateView, statusView;
     private Button[] tabButtons = new Button[TAB_NAMES.length];
+    private View[] tabIndicators = new View[TAB_NAMES.length];
     private HorizontalScrollView tabScroll;
     private int tab = TAB_CAL;
     private final Handler handler = new Handler();
@@ -437,11 +438,9 @@ public class MainActivity extends Activity {
             });
             tabButtons[i] = b;
             if (i == TAB_SET) continue; // pinned after the scroller
-            LinearLayout.LayoutParams lp = narrow
-                    ? new LinearLayout.LayoutParams(-2, dp(48))
-                    : new LinearLayout.LayoutParams(0, dp(56), 1f);
-            lp.setMargins(dp(3), 0, dp(3), 0);
-            tabs.addView(b, lp);
+            tabs.addView(tabCell(i, b, narrow), narrow
+                    ? new LinearLayout.LayoutParams(-2, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 1f));
         }
         tabScroll = new HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
@@ -475,11 +474,19 @@ public class MainActivity extends Activity {
         root.addView(strip, new LinearLayout.LayoutParams(-1, dp(6)));
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // v2.15.0: slim tab bar like the HA bottom menu Matthew
+        // liked -- solid bar, hairline top, text tabs, orange
+        // indicator over selected. No chunky buttons.
+        LinearLayout tabWrap = new LinearLayout(this);
+        tabWrap.setOrientation(LinearLayout.VERTICAL);
+        tabWrap.setBackgroundColor(Color.WHITE);
+        View hair = new View(this);
+        hair.setBackgroundColor(Retro.LINE_GREY);
+        tabWrap.addView(hair, new LinearLayout.LayoutParams(-1, dp(1)));
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
         tabBar.setGravity(Gravity.CENTER_VERTICAL);
-        tabBar.setBackgroundColor(Color.WHITE);
-        tabBar.setPadding(dp(14), dp(8), dp(14), dp(10));
+        tabBar.setPadding(dp(14), 0, dp(14), dp(4));
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
             Button b = new Button(this);
@@ -500,13 +507,13 @@ public class MainActivity extends Activity {
             });
             tabButtons[i] = b;
             if (!Responsive.duetTabVisible(i)) continue;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, dp(60), Responsive.duetTabWeight(i));
-            lp.setMargins(dp(4), 0, dp(4), 0);
-            tabBar.addView(b, lp);
+            tabBar.addView(tabCell(i, b, false),
+                    new LinearLayout.LayoutParams(0, -2,
+                            Responsive.duetTabWeight(i)));
         }
         tabScroll = null;
-        root.addView(tabBar);
+        tabWrap.addView(tabBar);
+        root.addView(tabWrap);
         // v2.10.0: two-row ticker below the tab bar (variant B),
         // using the dead bottom band; content weight above shrinks,
         // one-screen rule holds. Duet only; phone shell untouched.
@@ -518,10 +525,11 @@ public class MainActivity extends Activity {
         clockView = text("", 1, Retro.INK, false);
         dateView = text("", 1, Retro.INK, false);
         statusView = text("", 1, Retro.INK, false);
-        // v2.11.0: screensaver overlay above content+tabs but
-        // BELOW the ticker band (76dp) so the ticker keeps
-        // crawling in every style. Rebuilt with the shell;
-        // a showing saver is dismissed by the rebuild.
+        // Screensaver overlay covers EVERYTHING edge-to-edge
+        // (Matthew Dec 23: all savers must fill the screen --
+        // HA bottom bar / ticker were showing underneath).
+        // Rebuilt with the shell; a showing saver is dismissed
+        // by the rebuild.
         saverShowing = false;
         FrameLayout wrap = new FrameLayout(this);
         rootWrap = wrap;
@@ -532,14 +540,31 @@ public class MainActivity extends Activity {
         saverOverlay.addView(saverView,
                 new FrameLayout.LayoutParams(-1, -1));
         saverOverlay.setVisibility(View.GONE);
-        FrameLayout.LayoutParams olp =
-                new FrameLayout.LayoutParams(-1, -1);
-        olp.bottomMargin = prefs.getBoolean("ticker_on", true)
-                ? dp(76) : 0;
-        wrap.addView(saverOverlay, olp);
+        wrap.addView(saverOverlay,
+                new FrameLayout.LayoutParams(-1, -1));
         setContentView(wrap, new android.view.ViewGroup.LayoutParams(
                 -1, -1));
         hideSystemBars();
+    }
+
+    /** Slim tab cell: indicator bar over a plain text tab. */
+    private LinearLayout tabCell(int i, Button b, boolean narrow) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        View ind = new View(this);
+        ind.setBackgroundColor(Color.TRANSPARENT);
+        tabIndicators[i] = ind;
+        LinearLayout.LayoutParams ilp =
+                new LinearLayout.LayoutParams(dp(40), dp(3));
+        ilp.setMargins(0, 0, 0, dp(3));
+        cell.addView(ind, ilp);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        cell.addView(b, new LinearLayout.LayoutParams(
+                narrow ? -2 : -1, dp(narrow ? 44 : 48)));
+        return cell;
     }
 
     private void showTab(int t) {
@@ -555,21 +580,15 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabButtons.length; i++) {
             boolean sel = i == t || (duet() && i == TAB_DINNER
                     && t == TAB_SHOP);
-            // Selected: filled orange gradient + lift. Unselected:
-            // white with a visible border (cream-on-paper was nearly
-            // invisible). Both ripple on tap.
-            if (sel) {
-                tabButtons[i].setBackground(pressable(primaryBg(14), 14,
-                        Color.argb(70, 255, 255, 255)));
-                tabButtons[i].setElevation(dp(3));
-            } else {
-                GradientDrawable bg = rounded(Retro.SURFACE, 14);
-                bg.setStroke(dp(1), Retro.LINE_GREY);
-                tabButtons[i].setBackground(pressable(bg, 14,
-                        Color.argb(36, 249, 115, 22)));
-                tabButtons[i].setElevation(dp(1));
-            }
-            tabButtons[i].setTextColor(sel ? Color.WHITE : Retro.CHOC);
+            // Slim style (v2.15.0): plain text, orange indicator
+            // over the selected tab, like the HA bottom menu.
+            tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
+            tabButtons[i].setElevation(0);
+            tabButtons[i].setTextColor(sel ? Retro.ORANGE_DEEP
+                    : Retro.MUTED);
+            if (tabIndicators[i] != null)
+                tabIndicators[i].setBackgroundColor(
+                        sel ? Retro.ORANGE : Color.TRANSPARENT);
         }
         if (tabScroll != null && t != TAB_SET) {
             final Button selBtn = tabButtons[t];
@@ -601,7 +620,9 @@ public class MainActivity extends Activity {
             });
             // v2.13.2: hidden side -- full-screen over content,
             // tab bar and ticker; screensaver stays above it.
+            haView.setClickable(true);
             rootWrap.addView(haView, new FrameLayout.LayoutParams(-1, -1));
+            haView.bringToFront();
             if (saverOverlay != null) saverOverlay.bringToFront();
             haShowing = true;
         } catch (Exception e) {
@@ -4403,6 +4424,7 @@ public class MainActivity extends Activity {
             saverView.setStyle(style);
             updateSaverStaticData();
             saverOverlay.setVisibility(View.VISIBLE);
+            saverOverlay.bringToFront(); // above HA side too
             saverView.startAnim();
             applyDim();
             refreshSaverData(true);
@@ -5000,7 +5022,12 @@ public class MainActivity extends Activity {
             mid.addView(st);
         }
         head.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
-        if (!showClock) { head.addView(haButton()); return head; }
+        // v2.14.1 (Matthew): no HA button on the Calendar page;
+        // it stays in the header of every other Duet page + phone.
+        if (!showClock) {
+            if (tab != TAB_CAL) head.addView(haButton());
+            return head;
+        }
         head.addView(new AnalogClockView(this, false),
                 new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout clk = new LinearLayout(this);
