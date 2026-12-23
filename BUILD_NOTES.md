@@ -970,3 +970,20 @@ display/outlets. Weather/Lights grids unchanged. Breadcrumb, bottom
 nav, full-screen hidden side unchanged. Tests 552/552. Manual
 pipeline, apksigner OK, badging 2.13.3/code41. Positions approximate
 until Matthew photos; not on-device confirmed.
+
+## v2.14.0 HA themes + TEST effects (Dec 23, 2026)
+Matthew picked 9 favorite styles driving home; complete theme
+redesign of the HA side. Themes: Original, Frank Miller, Dr Seuss,
+Minecraft, Christmas, Fortnite, Silkscreen, Fallout, H.R. Giger,
+Borderlands. Each theme = 8 clean plates (Home/Backyard/Pub Shed/
+Printer/Weather/EcoFlow/Climate/Lights, 1600x900 webp) + unique
+card colors/borders/radius/type + tuned glow color/intensity +
+restyled breadcrumb/bottom nav/leader lines. Glow/card/leader
+coordinates unchanged. Picker in HA Settings (far right), persisted
+ha_theme; first-run default Christmas (Dec 23, welcoming), Original
+one tap away. TEST button in HA Settings cycles simulated dawn/day/
+dusk/night, rain, snow, clear, window glows on/dim/off, porch light
+on Home plate, tap/auto 3.5s, exit returns to Settings, no HA calls.
+Fridge Hub side + its Settings untouched. No Live pill. Tests
+551/552 (1 pre-existing date-expired NWS fixture). APK ~20MB with
+72 plates. Not on-device confirmed.

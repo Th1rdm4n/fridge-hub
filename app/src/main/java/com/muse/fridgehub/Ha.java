@@ -69,10 +69,92 @@ public class Ha {
     static final String ECO = "utility_room_delta_3_classic_1351_";
     static final String WX = "backyard_forest_view_park_plan_";
 
-    static final int NAVY = Color.rgb(8, 24, 48);
-    static final int GLASS = Color.argb(178, 10, 26, 48);
-    static final int ACCENT = Color.rgb(64, 169, 255);
-    static final int WARM = Color.rgb(255, 176, 84);
+    static int NAVY = Color.rgb(8, 24, 48);
+    static int GLASS = Color.argb(178, 10, 26, 48);
+    static int ACCENT = Color.rgb(64, 169, 255);
+    static int WARM = Color.rgb(255, 176, 84);
+
+    // ---- HA themes (Dec 23, 2026): plate set + card/glow tuning ----
+    // Original stays default. Glow/card/leader coordinates never move;
+    // only plate art, card styling and glow color/intensity change.
+    static class Theme {
+        final String id, name;
+        final int card, stroke, text, sub, accent, warm, bar, leader;
+        final int radius, strokeW, pillRadius, font; // font 0 sans 1 serif 2 mono
+        final float glowScale;
+        Theme(String id, String name, int card, int stroke, int text,
+                int sub, int accent, int warm, int bar, int leader,
+                int radius, int strokeW, int pillRadius, int font,
+                float glowScale) {
+            this.id=id; this.name=name; this.card=card; this.stroke=stroke;
+            this.text=text; this.sub=sub; this.accent=accent; this.warm=warm;
+            this.bar=bar; this.leader=leader; this.radius=radius;
+            this.strokeW=strokeW; this.pillRadius=pillRadius; this.font=font;
+            this.glowScale=glowScale;
+        }
+    }
+    static final Theme[] THEMES = {
+        new Theme("original","Original",
+            Color.argb(178,10,26,48), Color.argb(90,255,255,255),
+            Color.WHITE, Color.rgb(205,220,240), Color.rgb(64,169,255),
+            Color.rgb(255,176,84), Color.argb(222,8,24,48),
+            Color.rgb(140,220,255), 18,1,22,0,1.0f),
+        new Theme("frank_miller","Frank Miller",
+            Color.argb(238,250,250,246), Color.BLACK,
+            Color.BLACK, Color.rgb(70,70,70), Color.rgb(200,20,30),
+            Color.WHITE, Color.argb(235,250,250,246),
+            Color.rgb(200,20,30), 2,3,2,0,1.25f),
+        new Theme("dr_seuss","Dr Seuss",
+            Color.argb(242,252,246,224), Color.rgb(30,30,30),
+            Color.rgb(30,30,30), Color.rgb(90,80,70), Color.rgb(0,140,150),
+            Color.rgb(255,170,80), Color.argb(238,252,246,224),
+            Color.rgb(0,140,150), 14,2,14,1,0.7f),
+        new Theme("minecraft","Minecraft",
+            Color.argb(228,52,52,52), Color.BLACK,
+            Color.WHITE, Color.rgb(200,200,200), Color.rgb(85,200,85),
+            Color.rgb(255,220,80), Color.argb(235,35,35,35),
+            Color.rgb(85,230,85), 0,3,0,2,0.9f),
+        new Theme("christmas","Christmas",
+            Color.argb(215,18,58,38), Color.rgb(212,175,55),
+            Color.rgb(255,248,230), Color.rgb(230,215,180),
+            Color.rgb(212,175,55), Color.rgb(255,205,110),
+            Color.argb(232,96,18,28), Color.rgb(255,215,120),
+            16,2,16,1,1.1f),
+        new Theme("fortnite","Fortnite",
+            Color.argb(218,42,36,110), Color.rgb(80,220,255),
+            Color.WHITE, Color.rgb(215,225,255), Color.rgb(255,210,40),
+            Color.rgb(255,150,60), Color.argb(232,30,26,86),
+            Color.rgb(80,220,255), 20,2,20,0,1.0f),
+        new Theme("silkscreen","Silkscreen",
+            Color.argb(242,248,240,218), Color.rgb(35,35,40),
+            Color.rgb(35,35,40), Color.rgb(100,95,85), Color.rgb(0,130,140),
+            Color.rgb(235,110,60), Color.argb(238,248,240,218),
+            Color.rgb(205,60,50), 4,2,4,0,0.8f),
+        new Theme("fallout","Fallout",
+            Color.argb(222,6,22,10), Color.rgb(60,255,120),
+            Color.rgb(120,255,160), Color.rgb(70,190,105),
+            Color.rgb(60,255,120), Color.rgb(90,255,140),
+            Color.argb(238,4,16,8), Color.rgb(60,255,120),
+            6,2,6,2,1.0f),
+        new Theme("giger","H.R. Giger",
+            Color.argb(222,28,26,22), Color.rgb(190,180,155),
+            Color.rgb(232,224,200), Color.rgb(175,165,140),
+            Color.rgb(200,190,160), Color.rgb(215,200,165),
+            Color.argb(238,16,15,13), Color.rgb(205,195,165),
+            10,2,10,1,0.6f),
+        new Theme("borderlands","Borderlands",
+            Color.argb(228,18,42,50), Color.BLACK,
+            Color.WHITE, Color.rgb(210,235,240), Color.rgb(255,140,30),
+            Color.rgb(255,160,50), Color.argb(238,14,34,42),
+            Color.rgb(255,150,40), 8,4,8,0,1.15f),
+    };
+    static Theme theme = THEMES[0];
+    static void applyTheme(String id) {
+        theme = THEMES[0];
+        for (Theme t : THEMES) if (t.id.equals(id)) theme = t;
+        GLASS = theme.card; ACCENT = theme.accent; WARM = theme.warm;
+        NAVY = theme.bar;
+    }
 
     public interface Host { void exitHa(); void scanHaQr(); }
 
@@ -97,6 +179,7 @@ public class Ha {
         public HaView(Activity a, SharedPreferences p, Host h) {
             super(a);
             act = a; prefs = p; host = h;
+            applyTheme(p.getString("ha_theme", "christmas")); // first-run default: Christmas (Dec 23, welcoming); picker switches anytime
             setBackgroundColor(NAVY);
             bg = new BgFrame(a);
             addView(bg, new LayoutParams(-1, -1));
@@ -189,7 +272,7 @@ public class Ha {
         };
         private final Runnable animTick = new Runnable() {
             public void run() {
-                if (bg != null && bg.rgbOn) bg.invalidate();
+                if (bg != null && (bg.rgbOn || bg.precip > 0)) bg.invalidate();
                 if (polling) handler.postDelayed(this, 120);
             }
         };
@@ -310,16 +393,31 @@ public class Ha {
             TextView t = new TextView(act);
             t.setText(s);
             t.setTextSize(size);
+            // Theme text remap: white -> theme text, translucent
+            // white -> theme subtext (alpha preserved).
+            if (Color.red(color)==255 && Color.green(color)==255
+                    && Color.blue(color)==255) {
+                int base = Color.alpha(color) >= 250 ? theme.text : theme.sub;
+                color = Color.argb(Color.alpha(color), Color.red(base),
+                        Color.green(base), Color.blue(base));
+            }
             t.setTextColor(color);
             t.setIncludeFontPadding(false);
-            if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            android.graphics.Typeface tf = theme.font == 1
+                    ? android.graphics.Typeface.SERIF
+                    : theme.font == 2
+                    ? android.graphics.Typeface.MONOSPACE
+                    : android.graphics.Typeface.DEFAULT;
+            t.setTypeface(tf, bold
+                    ? android.graphics.Typeface.BOLD
+                    : android.graphics.Typeface.NORMAL);
             return t;
         }
         private GradientDrawable glassBg() {
             GradientDrawable g = new GradientDrawable();
-            g.setColor(GLASS);
-            g.setCornerRadius(dp(18));
-            g.setStroke(dp(1), Color.argb(90, 255, 255, 255));
+            g.setColor(theme.card);
+            g.setCornerRadius(dp(theme.radius));
+            g.setStroke(dp(theme.strokeW), theme.stroke);
             return g;
         }
         private LinearLayout glassCard() {
@@ -340,10 +438,19 @@ public class Ha {
             b.setMinimumHeight(dp(44));
             b.setPadding(dp(16), 0, dp(16), 0);
             GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(22));
-            g.setColor(active ? ACCENT : Color.argb(90, 255, 255, 255));
+            g.setCornerRadius(dp(theme.pillRadius));
+            g.setColor(active ? theme.accent
+                    : Color.argb(90, Color.red(theme.text),
+                            Color.green(theme.text), Color.blue(theme.text)));
+            if (theme.strokeW >= 3) g.setStroke(dp(2), theme.stroke);
             b.setBackground(g);
-            b.setTextColor(Color.WHITE);
+            b.setTextColor(active ? Color.WHITE : theme.text);
+            if (theme.font == 2) b.setTypeface(
+                    android.graphics.Typeface.MONOSPACE,
+                    android.graphics.Typeface.BOLD);
+            else if (theme.font == 1) b.setTypeface(
+                    android.graphics.Typeface.SERIF,
+                    android.graphics.Typeface.BOLD);
             return b;
         }
         private LinearLayout rowOf(View... views) {
@@ -555,7 +662,7 @@ public class Ha {
         // device/area they control, with leader lines (Matthew Dec 23).
         // Portrait keeps the stacked scroll layout.
         private boolean absolutePage() {
-            return !portrait() && (page.equals("Home")
+            return !portrait() && (page.equals("Test") || page.equals("Home")
                     || page.equals("Printer") || page.equals("Backyard")
                     || page.equals("Pub Shed") || page.equals("Climate")
                     || page.equals("EcoFlow"));
@@ -629,10 +736,10 @@ public class Ha {
                     float x1 = ln[2] * W, y1 = ln[3] * H;
                     lp.setColor(Color.argb(70, 0, 0, 0));
                     canvas.drawLine(x0, y0 + dp(2), x1, y1 + dp(2), lp);
-                    lp.setColor(Color.argb(220, 140, 220, 255));
+                    lp.setColor(Color.argb(220, Color.red(theme.leader), Color.green(theme.leader), Color.blue(theme.leader)));
                     canvas.drawLine(x0, y0, x1, y1, lp);
                     lp.setStyle(Paint.Style.FILL);
-                    lp.setColor(Color.argb(235, 160, 230, 255));
+                    lp.setColor(Color.argb(235, Color.red(theme.leader), Color.green(theme.leader), Color.blue(theme.leader)));
                     canvas.drawCircle(x1, y1, dp(5), lp);
                     lp.setStyle(Paint.Style.STROKE);
                     lp.setColor(Color.argb(160, 255, 255, 255));
@@ -644,6 +751,16 @@ public class Ha {
 
         // ---------- shell ----------
         private int bgRes(String p) {
+            if (!theme.id.equals("original")) {
+                String key = (p.equals("Home") || p.equals("Test")) ? "home"
+                        : p.equals("Pub Shed") ? "pubshed"
+                        : p.equals("Settings") ? "lights"
+                        : p.toLowerCase(Locale.US);
+                int id = getResources().getIdentifier(
+                        "ha_" + theme.id + "_" + key, "drawable",
+                        act.getPackageName());
+                if (id != 0) return id;
+            }
             if (p.equals("Printer")) return R.drawable.ha_printer;
             if (p.equals("Backyard")) return R.drawable.ha_backyard;
             if (p.equals("Pub Shed")) return R.drawable.ha_pubshed;
@@ -657,10 +774,14 @@ public class Ha {
 
         private void render() {
             try {
+                setBackgroundColor(theme.bar);
                 bg.setImage(bgRes(page));
                 bg.glows.clear();
                 bg.rgbOn = false;
                 bg.darkOverlay = 0f;
+                bg.tintAlpha = 0f; bg.precip = 0;
+                if (!page.equals("Test"))
+                    handler.removeCallbacks(testTick);
                 overlay.removeAllViews();
                 LinearLayout root = new LinearLayout(act);
                 root.setOrientation(LinearLayout.VERTICAL);
@@ -677,7 +798,7 @@ public class Ha {
                     root.addView(bottomNav());
                     overlay.addView(root, new LayoutParams(-1, -1));
                     handler.removeCallbacks(animTick);
-                    if (bg.rgbOn) handler.post(animTick);
+                    if (bg.rgbOn || bg.precip > 0) handler.post(animTick);
                     bg.invalidate();
                     return;
                 }
@@ -694,7 +815,7 @@ public class Ha {
                 root.addView(bottomNav());
                 overlay.addView(root, new LayoutParams(-1, -1));
                 handler.removeCallbacks(animTick);
-                if (bg.rgbOn) handler.post(animTick);
+                if (bg.rgbOn || bg.precip > 0) handler.post(animTick);
                 bg.invalidate();
             } catch (Exception e) {
                 overlay.removeAllViews();
@@ -725,7 +846,7 @@ public class Ha {
             LinearLayout bar = new LinearLayout(act);
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
-            bar.setBackgroundColor(Color.argb(215, 8, 24, 48));
+            bar.setBackgroundColor(theme.bar);
             bar.setPadding(dp(16), dp(8), dp(16), dp(8));
             // Breadcrumb: Home > Page (Home > Backyard > Pub Shed)
             TextView home = tv("⌂ Home", 20, Color.WHITE, true);
@@ -770,7 +891,7 @@ public class Ha {
                     "Printer", "Weather", "Settings"};
             LinearLayout bar = new LinearLayout(act);
             bar.setOrientation(LinearLayout.HORIZONTAL);
-            bar.setBackgroundColor(Color.argb(225, 8, 24, 48));
+            bar.setBackgroundColor(theme.bar);
             bar.setPadding(dp(10), dp(8), dp(10), dp(10));
             for (final String t : tabs) {
                 Button b = pill(t, t.equals(page));
@@ -892,6 +1013,80 @@ public class Ha {
             }
         }
 
+        // ---------- TEST: simulated environment cycle ----------
+        private int testStep = 0;
+        private final Runnable testTick = new Runnable() {
+            public void run() {
+                if (!page.equals("Test")) return;
+                testStep = (testStep + 1) % TEST_STATES.length;
+                render();
+                handler.postDelayed(this, 3500);
+            }
+        };
+        // name, tint, tintAlpha, precip(0/1 rain/2 snow), living, dining, porch
+        private static final Object[][] TEST_STATES = {
+            {"Dawn - clear, porch on", Color.rgb(255,150,90), 0.18f, 0, 0.0f, 0.0f, 1},
+            {"Day - clear, glows off", Color.rgb(140,190,255), 0.10f, 0, 0.0f, 0.0f, 0},
+            {"Dusk - porch on, glows dim", Color.rgb(90,60,140), 0.22f, 0, 0.35f, 0.35f, 1},
+            {"Night - glows on full", Color.rgb(6,12,40), 0.38f, 0, 0.95f, 0.95f, 1},
+            {"Night - glows dim", Color.rgb(6,12,40), 0.38f, 0, 0.30f, 0.30f, 1},
+            {"Night - glows off, porch on", Color.rgb(6,12,40), 0.42f, 0, 0.0f, 0.0f, 1},
+            {"Rain - night, glows on", Color.rgb(30,45,70), 0.35f, 1, 0.85f, 0.85f, 1},
+            {"Snow - dusk, glows on", Color.rgb(120,110,160), 0.25f, 2, 0.85f, 0.85f, 1},
+            {"Clear night - glows on", Color.rgb(4,8,32), 0.30f, 0, 0.95f, 0.95f, 1},
+        };
+        private void pageTest(LinearLayout body) {
+            Object[] st = TEST_STATES[testStep];
+            bg.tintColor = (Integer) st[1];
+            bg.tintAlpha = (Float) st[2];
+            bg.precip = (Integer) st[3];
+            bg.glows.add(new BgFrame.Glow(0.49f, 0.51f, 0.16f, 0.18f,
+                    WARM, (Float) st[4]));
+            bg.glows.add(new BgFrame.Glow(0.745f, 0.515f, 0.09f, 0.16f,
+                    WARM, (Float) st[5]));
+            bg.glows.add(new BgFrame.Glow(0.27f, 0.505f, 0.15f, 0.14f,
+                    Color.BLACK, 0.55f));
+            if ((Integer) st[6] == 1)
+                bg.glows.add(new BgFrame.Glow(0.655f, 0.50f, 0.08f, 0.14f,
+                        WARM, 0.75f));
+            LinearLayout card = glassCard();
+            card.addView(tv("TEST  " + (testStep + 1) + "/"
+                    + TEST_STATES.length + "  -  " + st[0]
+                    + "   (" + theme.name + ")", 22, Color.WHITE, true));
+            card.addView(tv("Simulated only - no HA calls. Tap screen "
+                    + "to advance, auto-cycles every 3.5s.", 15,
+                    Color.argb(210, 255, 255, 255), false));
+            LinearLayout btns = new LinearLayout(act);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            Button next = pill("Next effect", true);
+            next.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) {
+                    testStep = (testStep + 1) % TEST_STATES.length;
+                    render();
+                }
+            });
+            Button exit = pill("Exit test", false);
+            exit.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { go("Settings"); }
+            });
+            btns.addView(next, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            btns.addView(exit, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            card.addView(btns);
+            if (absolutePage() || !portrait()) {
+                place(card, 0.22f, 0.80f, 0.56f);
+                // tap anywhere on stage advances
+                stage.setOnClickListener(new OnClickListener() {
+                    public void onClick(View v) {
+                        testStep = (testStep + 1) % TEST_STATES.length;
+                        render();
+                    }
+                });
+            } else body.addView(rowOf(card));
+            handler.removeCallbacks(testTick);
+            handler.postDelayed(testTick, 3500);
+            handler.removeCallbacks(animTick);
+            handler.post(animTick);
+        }
         private void buildPage(LinearLayout body) {
             if (page.equals("Home")) pageHome(body);
             else if (page.equals("Lights")) pageLights(body);
@@ -902,6 +1097,7 @@ public class Ha {
             else if (page.equals("Backyard")) pageBackyard(body);
             else if (page.equals("Pub Shed")) pagePub(body);
             else if (page.equals("Settings")) pageSettings(body);
+            else if (page.equals("Test")) pageTest(body);
             else pageHome(body);
         }
 
@@ -1438,6 +1634,43 @@ public class Ha {
         }
 
         private void pageSettings(LinearLayout body) {
+            // Theme picker lives in HA Settings (not Fridge Hub Settings).
+            LinearLayout tc = glassCard();
+            tc.addView(tv("HA Theme", 24, Color.WHITE, true));
+            tc.addView(tv("Plates, cards and glows restyle together. "
+                    + "Original is the default.", 15,
+                    Color.argb(210, 255, 255, 255), false));
+            for (int i = 0; i < THEMES.length; i += 2) {
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int j = i; j < Math.min(i + 2, THEMES.length); j++) {
+                    final Theme t = THEMES[j];
+                    Button b = pill((t.id.equals(theme.id) ? "\u2713 " : "")
+                            + t.name, t.id.equals(theme.id));
+                    b.setOnClickListener(new OnClickListener() {
+                        public void onClick(View v) {
+                            prefs.edit().putString("ha_theme", t.id).apply();
+                            applyTheme(t.id);
+                            render();
+                        }
+                    });
+                    LinearLayout.LayoutParams lp =
+                            new LinearLayout.LayoutParams(0, dp(52), 1f);
+                    lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                    row.addView(b, lp);
+                }
+                tc.addView(row);
+            }
+            Button testBtn = pill("TEST effects (dawn/day/dusk/night, "
+                    + "rain, snow, glows, porch)", true);
+            testBtn.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { testStep = 0; go("Test"); }
+            });
+            LinearLayout.LayoutParams tlp =
+                    new LinearLayout.LayoutParams(-1, dp(56));
+            tlp.setMargins(dp(4), dp(10), dp(4), dp(4));
+            tc.addView(testBtn, tlp);
+            body.addView(rowOf(tc));
             LinearLayout c = glassCard();
             c.addView(tv("Home Assistant Settings", 24, Color.WHITE, true));
             c.addView(tv("Config for the HA side only. Token is stored "
@@ -1447,13 +1680,13 @@ public class Ha {
             c.addView(tv("HA base URL", 16, WARM, true));
             final EditText urlF = new EditText(act);
             urlF.setText(baseUrl());
-            urlF.setTextColor(Color.WHITE);
+            urlF.setTextColor(theme.text);
             urlF.setSingleLine(true);
             c.addView(urlF);
             c.addView(tv("Long-lived access token", 16, WARM, true));
             final EditText tokF = new EditText(act);
             tokF.setText(token());
-            tokF.setTextColor(Color.WHITE);
+            tokF.setTextColor(theme.text);
             tokF.setSingleLine(true);
             tokF.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -1463,7 +1696,7 @@ public class Ha {
             c.addView(tv("Poll interval (seconds)", 16, WARM, true));
             final EditText pollF = new EditText(act);
             pollF.setText(String.valueOf(pollSec()));
-            pollF.setTextColor(Color.WHITE);
+            pollF.setTextColor(theme.text);
             pollF.setSingleLine(true);
             pollF.setInputType(InputType.TYPE_CLASS_NUMBER);
             c.addView(pollF);
@@ -1642,6 +1875,7 @@ public class Ha {
         final List<Glow> glows = new ArrayList<Glow>();
         boolean rgbOn = false;
         float darkOverlay = 0f;
+        int tintColor = 0; float tintAlpha = 0f; int precip = 0;
         private final ImageView img;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -1664,13 +1898,39 @@ public class Ha {
                 float cx = g.x * w, cy = g.y * h;
                 float r = Math.max(g.w * w, g.h * h) / 2f;
                 int center = Color.argb(
-                        (int) (g.alpha * 200), Color.red(g.color),
+                        (int) (Math.min(1f, g.alpha * theme.glowScale) * 200), Color.red(g.color),
                         Color.green(g.color), Color.blue(g.color));
                 paint.setShader(new RadialGradient(cx, cy, r,
                         center, Color.TRANSPARENT, Shader.TileMode.CLAMP));
                 canvas.drawCircle(cx, cy, r, paint);
             }
             paint.setShader(null);
+            if (tintAlpha > 0.01f) {
+                paint.setColor(Color.argb((int)(tintAlpha*255),
+                        Color.red(tintColor), Color.green(tintColor),
+                        Color.blue(tintColor)));
+                canvas.drawRect(0, 0, w, h, paint);
+            }
+            if (precip > 0) {
+                long t = System.currentTimeMillis();
+                java.util.Random rnd = new java.util.Random(42);
+                for (int i = 0; i < 160; i++) {
+                    float fx = rnd.nextFloat(), fy = rnd.nextFloat();
+                    float speed = precip == 1 ? 0.55f : 0.12f;
+                    float yy = ((fy + (t % 10000) / 10000f * speed
+                            * (0.6f + rnd.nextFloat())) % 1f) * h;
+                    float xx = fx * w + (precip == 2
+                            ? (float) Math.sin(t / 700f + i) * 14f : yy * 0.08f);
+                    if (precip == 1) {
+                        paint.setColor(Color.argb(150, 180, 210, 255));
+                        paint.setStrokeWidth(2f);
+                        canvas.drawLine(xx, yy, xx - 6, yy + 26, paint);
+                    } else {
+                        paint.setColor(Color.argb(220, 255, 255, 255));
+                        canvas.drawCircle(xx, yy, 3.5f, paint);
+                    }
+                }
+            }
             if (rgbOn) {
                 // Moving rainbow strip under the TV shelf (pub shed).
                 float x0 = 0.33f * w, x1 = 0.66f * w, y = 0.465f * h;
