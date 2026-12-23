@@ -1082,6 +1082,14 @@ public class MainActivity extends Activity {
                 }
             }
             dialog.show();
+            resize();
+        }
+
+        /** v2.12.2: re-measure + resize after content changes
+         *  post-show (LEAVE BY fills status async; the window was
+         *  sized for "Checking..." and the Close button clipped
+         *  to a red sliver — Matthew Dec 22 photo). */
+        void resize() {
             if (dialog.getWindow() != null) {
                 android.util.DisplayMetrics dm =
                         getResources().getDisplayMetrics();
@@ -2501,12 +2509,14 @@ public class MainActivity extends Activity {
 
     private String countdown(long startMs) {
         long diff = startMs - System.currentTimeMillis();
-        if (diff <= 0) return "Happening now / just started";
+        // v2.12.2: short form — the long pill pushed LEAVE BY
+        // off the Duet rail edge (Matthew Dec 22 photo).
+        if (diff <= 0) return "Happening now";
         long mins = diff / 60000L;
         long days = mins / 1440, hrs = (mins % 1440) / 60, m = mins % 60;
         if (days > 0) return "in " + days + "d " + hrs + "h";
         if (hrs > 0) return "in " + hrs + "h " + m + "m";
-        return "in " + m + " min — time to leave soon!";
+        return "in " + m + " min";
     }
 
     // ---------- drive time / LEAVE BY (v2.2.0, geocode fixes v2.4.2/v2.4.3) ----------
@@ -2543,7 +2553,10 @@ public class MainActivity extends Activity {
                     15, Retro.FADED, false));
 
             final String home = prefs.getString("home_address", "").trim();
-            FridgeDialog b = new FridgeDialog("🚗 LEAVE BY").view(box);
+            ScrollView boxSv = new ScrollView(this);
+            boxSv.setVerticalScrollBarEnabled(false);
+            boxSv.addView(box, new ScrollView.LayoutParams(-1, -2));
+            FridgeDialog b = new FridgeDialog("🚗 LEAVE BY").view(boxSv);
             if (home.length() == 0) {
                 status.setText("Set your home address first: ⚙ Settings → "
                         + "DRIVE TIME / LEAVE BY → Home address → SAVE. "
@@ -2565,6 +2578,7 @@ public class MainActivity extends Activity {
                     ui(new Runnable() { public void run() {
                         if (!dlg.isShowing()) return;
                         fillLeaveBy(e, r, status, leave);
+                        dlg.resize();
                     } });
                 } catch (final Exception ex) {
                     Logg.log("drive lookup failed: " + ex.getMessage());
@@ -2572,6 +2586,7 @@ public class MainActivity extends Activity {
                         if (!dlg.isShowing()) return;
                         status.setText(ex.getMessage());
                         leave.setText("");
+                        dlg.resize();
                     } });
                 }
             } });
@@ -6704,7 +6719,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.12.1 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.12.2 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min, ticker scores "
                 + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
