@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.muse.fridgehub"
-    android:versionCode="37"
-    android:versionName="2.12.2">
+    android:versionCode="38"
+    android:versionName="2.13.0">
 
     <!-- Modern devices only (Duet/ChromeOS, phones). Fire HD 8 dropped
          Dec 20, 2026; v2.0.0 was the last build for it. -->
@@ -38,7 +38,8 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
-        android:allowBackup="false">
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
 
         <!-- v2.8.1: no screenOrientation lock, so phones can use
              portrait; the Duet stays landscape as mounted. -->

@@ -902,3 +902,26 @@ apksigner OK, badging 2.10.2/code25/min26/target34. Dex strings
 confirm SELECTED DAY present, COMING UP gone. No emulator:
 on-device check Matthew's (dialog corners all round, rail
 follows tapped day, dinner/notes match weekday).
+
+## v2.13.0 Home Assistant side (Dec 23, 2026)
+Matthew authorized build + publish with real house/backyard/pub art
+("Keep real art. No issues."). HA logo+text top-right (clock nudged
+left), tap toggles HA overlay; Fridge side + Settings unchanged.
+HA pages: Home (house plate, window glows, Master label-only dark,
+porch static dusk/dawn, Backyard/Sensi cards), Lights (was Devices;
+room groups, chips, All Off), Climate (Sensi center, fan On/Auto/Off,
+outdoor temp plain upper-right, furnace/AC glow), EcoFlow, Printer
+(Room/Machine/Camera popup placeholder, long file card, filament
+slots), Weather (Forest View Park Plan + weather.home forecast),
+Backyard (fence/overhead on/off no dim, Pool Temp, Pub Shed push,
+temp+moon plain text), Pub Shed (Bar #1/#2 neon+blue glow, Bar Wall
+RGB animated strip, overhead strands), Settings far right (HA URL
+default http://10.0.0.156, token password field prefs-only, poll
+interval, Test Connection, entity mapping). No Devices tab. REST
+poll /api/states ~15s while HA visible; service calls POST. No token
+= -- values + banner, no crash. Plates: polished house/printer/
+backyard/pub + generated clean weather/climate/ecoflow/lights,
+1600px jpg in drawable-nodpi (~2MB total). usesCleartextTraffic for
+LAN http. Tests 544/544. Manual pipeline, apksigner OK, badging
+2.13.0/code38. On-device confirmation pending Matthew (enter token
+in HA Settings, check pages/glows/controls).

@@ -145,6 +145,9 @@ public class MainActivity extends Activity {
     private boolean fetchingRadar = false, fetchingIss = false,
             fetchingWxRadar = false, fetchingGame = false;
     private Screensaver.LiveGame liveGame = null;
+    // v2.13.0 Home Assistant side overlay
+    private Ha.HaView haView;
+    private boolean haShowing = false;
 
     // ---------- lifecycle / shell ----------
 
@@ -288,10 +291,10 @@ public class MainActivity extends Activity {
                 lastSheetPoll = now;
                 if (tab == TAB_SHOP) refreshShopping(); else pullDinner();
             }
-            if ((duet() && tab != TAB_DINNER && tab != TAB_SHOP
-                    && tab != TAB_SET)
+            if (!haShowing && ((duet() && tab != TAB_DINNER
+                    && tab != TAB_SHOP && tab != TAB_SET)
                     || tab == TAB_CAL || tab == TAB_KEEGAN
-                    || tab == TAB_FUTSAL) render();
+                    || tab == TAB_FUTSAL)) render();
             handler.postDelayed(this, 30000);
         }
     };
@@ -358,7 +361,8 @@ public class MainActivity extends Activity {
             statusView = text("", 15, Retro.FADED, false);
             statusView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             statusView.setLineSpacing(0, 1.15f);
-            header.addView(statusView, new LinearLayout.LayoutParams(dp(240), -2));
+            header.addView(statusView, new LinearLayout.LayoutParams(dp(200), -2));
+            header.addView(haButton());
             root.addView(header);
         } else {
             LinearLayout header = new LinearLayout(this);
@@ -376,6 +380,10 @@ public class MainActivity extends Activity {
             clockView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             clockView.setSingleLine(true);
             row.addView(clockView);
+            LinearLayout.LayoutParams haLp2 = new LinearLayout.LayoutParams(-2, -2);
+            haLp2.setMargins(dp(10), 0, 0, 0);
+            Button haBtn = haButton(); haBtn.setText("\u2302 HA");
+            row.addView(haBtn, haLp2);
             header.addView(row);
             LinearLayout row2 = new LinearLayout(this);
             row2.setOrientation(LinearLayout.HORIZONTAL);
@@ -529,6 +537,7 @@ public class MainActivity extends Activity {
     }
 
     private void showTab(int t) {
+        if (haShowing) { if (haView != null) haView.stopPolling(); haView = null; haShowing = false; }
         tab = t;
         for (int i = 0; i < tabButtons.length; i++) {
             boolean sel = i == t || (duet() && i == TAB_DINNER
@@ -564,6 +573,49 @@ public class MainActivity extends Activity {
             refreshShopping(); pullDinner();
         }
         render();
+    }
+
+    /** HA logo tap: toggle the Home Assistant side overlay. */
+    private void toggleHa() {
+        try {
+            if (haShowing) { exitHa(); return; }
+            haView = new Ha.HaView(this, prefs, new Ha.Host() {
+                public void exitHa() { MainActivity.this.exitHa(); }
+            });
+            content.addView(haView, new FrameLayout.LayoutParams(-1, -1));
+            haShowing = true;
+        } catch (Exception e) {
+            Logg.log("HA open error: " + e);
+            Toast.makeText(this, "HA failed to open: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+    private void exitHa() {
+        if (haView != null) {
+            haView.stopPolling();
+            content.removeView(haView);
+            haView = null;
+        }
+        haShowing = false;
+        render();
+    }
+    /** Small HA logo+text button (top-right; clock nudges left). */
+    private Button haButton() {
+        Button b = new Button(this);
+        b.setText("\u2302 Home Assistant");
+        b.setTextSize(15);
+        b.setAllCaps(false);
+        b.setSingleLine(true);
+        b.setTextColor(Color.WHITE);
+        GradientDrawable g = rounded(Color.rgb(3, 169, 244), 22);
+        b.setBackground(g);
+        b.setMinHeight(dp(44));
+        b.setMinimumHeight(dp(44));
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { toggleHa(); }
+        });
+        return b;
     }
 
     private void render() {
@@ -4927,7 +4979,7 @@ public class MainActivity extends Activity {
             mid.addView(st);
         }
         head.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
-        if (!showClock) return head;
+        if (!showClock) { head.addView(haButton()); return head; }
         head.addView(new AnalogClockView(this, false),
                 new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout clk = new LinearLayout(this);
@@ -4941,6 +4993,11 @@ public class MainActivity extends Activity {
             sub += "  •  Backyard " + Math.round(station.tempF) + "°F";
         clk.addView(dtext(sub, 14, Retro.MUTED, false));
         head.addView(clk);
+        // v2.13.0: HA logo top-right, clock nudged left of it.
+        LinearLayout.LayoutParams haLp =
+                new LinearLayout.LayoutParams(-2, -2);
+        haLp.setMargins(dp(14), 0, 0, 0);
+        head.addView(haButton(), haLp);
         return head;
     }
 
