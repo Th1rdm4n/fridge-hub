@@ -91,6 +91,8 @@ public class Ha {
         private long lastPoll = 0;
         private BgFrame bg;
         private FrameLayout overlay;
+        private Stage stage;
+        private LeaderView leaders;
 
         public HaView(Activity a, SharedPreferences p, Host h) {
             super(a);
@@ -548,6 +550,98 @@ public class Ha {
             return c;
         }
 
+        // ---------- absolute floaters (v2.13.3) ----------
+        // Landscape: cards sit over the plate pointing at the physical
+        // device/area they control, with leader lines (Matthew Dec 23).
+        // Portrait keeps the stacked scroll layout.
+        private boolean absolutePage() {
+            return !portrait() && (page.equals("Home")
+                    || page.equals("Printer") || page.equals("Backyard")
+                    || page.equals("Pub Shed") || page.equals("Climate")
+                    || page.equals("EcoFlow"));
+        }
+        // Plate fraction -> stage fraction (plate is CENTER_CROP full
+        // screen; stage sits between breadcrumb and bottom nav).
+        private float px(float x) { return (x - 0.05f) / 0.90f; }
+        private float py(float y) { return (y - 0.07f) / 0.84f; }
+        private void place(View v, float x, float y, float w,
+                float tx, float ty) {
+            float sx = Math.max(0.005f, Math.min(px(x), 0.995f - w));
+            float sy = Math.max(0.005f, Math.min(py(y), 0.97f));
+            stage.addFloater(v, sx, sy, w);
+            if (tx >= 0 && leaders != null) {
+                float gx = px(tx), gy = py(ty);
+                // Leader starts at card edge nearest the target.
+                float ex = Math.max(sx, Math.min(gx, sx + w));
+                float ey = gy > sy + 0.10f ? sy + 0.13f : sy;
+                leaders.lines.add(new float[]{ex, ey, gx, gy});
+            }
+        }
+        private void place(View v, float x, float y, float w) {
+            place(v, x, y, w, -1, -1);
+        }
+
+        class Stage extends FrameLayout {
+            class Entry { View v; float x, y, w; }
+            final List<Entry> entries = new ArrayList<Entry>();
+            Stage(Activity a) { super(a); }
+            void addFloater(View v, float x, float y, float w) {
+                Entry e = new Entry(); e.v = v; e.x = x; e.y = y; e.w = w;
+                entries.add(e);
+                addView(v);
+            }
+            @Override protected void onLayout(boolean changed, int l,
+                    int t, int r, int b) {
+                int W = r - l, H = b - t;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View c = getChildAt(i);
+                    boolean floater = false;
+                    for (Entry e : entries) if (e.v == c) {
+                        floater = true;
+                        int cw = (int) (e.w * W);
+                        c.measure(MeasureSpec.makeMeasureSpec(cw,
+                                MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(H,
+                                        MeasureSpec.AT_MOST));
+                        int left = (int) (e.x * W);
+                        int top = (int) (e.y * H);
+                        top = Math.min(top, Math.max(0,
+                                H - c.getMeasuredHeight()));
+                        c.layout(left, top, left + cw,
+                                top + c.getMeasuredHeight());
+                    }
+                    if (!floater) c.layout(0, 0, W, H);
+                }
+            }
+        }
+
+        class LeaderView extends View {
+            final List<float[]> lines = new ArrayList<float[]>();
+            private final Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            LeaderView(Activity a) { super(a); setClickable(false); }
+            @Override protected void onDraw(Canvas canvas) {
+                int W = getWidth(), H = getHeight();
+                if (W == 0 || H == 0) return;
+                lp.setStyle(Paint.Style.STROKE);
+                lp.setStrokeWidth(dp(2));
+                for (float[] ln : lines) {
+                    float x0 = ln[0] * W, y0 = ln[1] * H;
+                    float x1 = ln[2] * W, y1 = ln[3] * H;
+                    lp.setColor(Color.argb(70, 0, 0, 0));
+                    canvas.drawLine(x0, y0 + dp(2), x1, y1 + dp(2), lp);
+                    lp.setColor(Color.argb(220, 140, 220, 255));
+                    canvas.drawLine(x0, y0, x1, y1, lp);
+                    lp.setStyle(Paint.Style.FILL);
+                    lp.setColor(Color.argb(235, 160, 230, 255));
+                    canvas.drawCircle(x1, y1, dp(5), lp);
+                    lp.setStyle(Paint.Style.STROKE);
+                    lp.setColor(Color.argb(160, 255, 255, 255));
+                    canvas.drawCircle(x1, y1, dp(9), lp);
+                    lp.setStyle(Paint.Style.STROKE);
+                }
+            }
+        }
+
         // ---------- shell ----------
         private int bgRes(String p) {
             if (p.equals("Printer")) return R.drawable.ha_printer;
@@ -571,6 +665,22 @@ public class Ha {
                 LinearLayout root = new LinearLayout(act);
                 root.setOrientation(LinearLayout.VERTICAL);
                 root.addView(topBar());
+                if (absolutePage()) {
+                    stage = new Stage(act);
+                    leaders = new LeaderView(act);
+                    stage.addView(leaders, new LayoutParams(-1, -1));
+                    if (token().length() == 0)
+                        place(tokenBanner(), 0.32f, 0.09f, 0.36f);
+                    buildPage(new LinearLayout(act));
+                    root.addView(stage,
+                            new LinearLayout.LayoutParams(-1, 0, 1f));
+                    root.addView(bottomNav());
+                    overlay.addView(root, new LayoutParams(-1, -1));
+                    handler.removeCallbacks(animTick);
+                    if (bg.rgbOn) handler.post(animTick);
+                    bg.invalidate();
+                    return;
+                }
                 ScrollView sv = new ScrollView(act);
                 sv.setFillViewport(true);
                 LinearLayout body = new LinearLayout(act);
@@ -810,12 +920,15 @@ public class Ha {
         private void pageHome(LinearLayout body) {
             // Window glows: living porch picture, dining small right.
             // Master (left long window) stays dark, label only.
-            bg.glows.add(new BgFrame.Glow(0.665f, 0.30f, 0.16f, 0.20f,
+            bg.glows.add(new BgFrame.Glow(0.49f, 0.51f, 0.16f, 0.18f,
                     WARM, glowAlpha(LIVING)));
-            bg.glows.add(new BgFrame.Glow(0.855f, 0.315f, 0.09f, 0.16f,
+            bg.glows.add(new BgFrame.Glow(0.745f, 0.515f, 0.09f, 0.16f,
                     WARM, glowAlpha(DINING)));
+            // Master window stays dark over the lit plate art.
+            bg.glows.add(new BgFrame.Glow(0.27f, 0.505f, 0.15f, 0.14f,
+                    Color.BLACK, 0.55f));
             if (night()) // porch light static dusk/dawn
-                bg.glows.add(new BgFrame.Glow(0.735f, 0.27f, 0.10f, 0.16f,
+                bg.glows.add(new BgFrame.Glow(0.655f, 0.50f, 0.08f, 0.14f,
                         WARM, 0.75f));
             LinearLayout backyard = statCard("Backyard",
                     num(wxState("temperature"), "°F") + "  ›");
@@ -826,6 +939,23 @@ public class Ha {
             master.addView(tv("Master Bedroom", 18, Color.WHITE, true));
             master.addView(tv("Window dark", 14,
                     Color.argb(190, 255, 255, 255), false));
+            if (absolutePage()) {
+                place(backyard, 0.06f, 0.15f, 0.18f, 0.10f, 0.68f);
+                place(master, 0.20f, 0.23f, 0.18f, 0.27f, 0.505f);
+                place(controlCard(LIVING, "Living Room", true, false),
+                        0.42f, 0.19f, 0.20f, 0.49f, 0.51f);
+                place(controlCard(DINING, "Dining Room", true, false),
+                        0.66f, 0.19f, 0.19f, 0.745f, 0.515f);
+                place(sensiCard(false), 0.83f, 0.40f, 0.20f,
+                        0.59f, 0.52f);
+                place(rowOf(
+                        statCard("Lights on", String.valueOf(countOn())),
+                        statCard("EcoFlow",
+                                num(ecoState("battery_level"), "%")),
+                        statCard("Printer", printerStatus())),
+                        0.07f, 0.86f, 0.86f);
+                return;
+            }
             body.addView(rowOf(backyard, master,
                     controlCard(LIVING, "Living Room", true, false)));
             body.addView(rowOf(
@@ -929,10 +1059,10 @@ public class Ha {
             JSONObject a = attrs(SENSI);
             String action = a.optString("hvac_action", "");
             if (action.equals("heating"))
-                bg.glows.add(new BgFrame.Glow(0.22f, 0.5f, 0.42f, 0.8f,
+                bg.glows.add(new BgFrame.Glow(0.16f, 0.55f, 0.36f, 0.7f,
                         Color.rgb(255, 120, 40), 0.55f));
             if (action.equals("cooling"))
-                bg.glows.add(new BgFrame.Glow(0.78f, 0.5f, 0.42f, 0.8f,
+                bg.glows.add(new BgFrame.Glow(0.80f, 0.60f, 0.36f, 0.6f,
                         ACCENT, 0.55f));
             // Outdoor temp plain text upper-right, no card.
             TextView out = tv(num(wxState("temperature"), "°F")
@@ -942,18 +1072,26 @@ public class Ha {
             LinearLayout.LayoutParams olp =
                     new LinearLayout.LayoutParams(-1, -2);
             olp.setMargins(0, 0, dp(10), 0);
-            body.addView(out, olp);
-            View sp = new View(act);
-            body.addView(sp, new LinearLayout.LayoutParams(-1, dp(60)));
-            LinearLayout center = new LinearLayout(act);
-            center.setOrientation(LinearLayout.HORIZONTAL);
-            center.setGravity(Gravity.CENTER);
-            LinearLayout sc = sensiCard(true);
-            center.addView(sc, new LinearLayout.LayoutParams(
-                    portrait() ? -1 : dp(460), -2));
-            body.addView(center);
-            View sp2 = new View(act);
-            body.addView(sp2, new LinearLayout.LayoutParams(-1, dp(60)));
+            if (absolutePage()) {
+                place(out, 0.84f, 0.10f, 0.15f);
+                place(sensiCard(true), 0.38f, 0.30f, 0.28f,
+                        0.50f, 0.55f);
+            } else {
+                body.addView(out, olp);
+                View sp = new View(act);
+                body.addView(sp,
+                        new LinearLayout.LayoutParams(-1, dp(60)));
+                LinearLayout center = new LinearLayout(act);
+                center.setOrientation(LinearLayout.HORIZONTAL);
+                center.setGravity(Gravity.CENTER);
+                LinearLayout sc = sensiCard(true);
+                center.addView(sc, new LinearLayout.LayoutParams(
+                        portrait() ? -1 : dp(460), -2));
+                body.addView(center);
+                View sp2 = new View(act);
+                body.addView(sp2,
+                        new LinearLayout.LayoutParams(-1, dp(60)));
+            }
             String fan = a.optString("fan_mode", "--");
             LinearLayout fanCard = glassCard();
             fanCard.addView(tv("Fan", 14,
@@ -980,7 +1118,7 @@ public class Ha {
             double cur = a.optDouble("current_temperature", Double.NaN);
             double set = a.optDouble("temperature", Double.NaN);
             double hum = a.optDouble("current_humidity", Double.NaN);
-            body.addView(rowOf(
+            LinearLayout climateRow = rowOf(
                     statCard("Indoor", Double.isNaN(cur) ? "--"
                             : Math.round(cur) + "°F"),
                     statCard("Setpoint", Double.isNaN(set) ? "--"
@@ -991,7 +1129,9 @@ public class Ha {
                             : Math.round(hum) + "%"),
                     fanCard,
                     statCard("Status", action.length() == 0
-                            ? "--" : action)));
+                            ? "--" : action));
+            if (absolutePage()) place(climateRow, 0.07f, 0.84f, 0.86f);
+            else body.addView(climateRow);
         }
 
         private void pageEcoflow(LinearLayout body) {
@@ -1005,18 +1145,37 @@ public class Ha {
                     || (outP != null && !num(outP, "").equals("--")
                             && !num(outP, "").equals("0"));
             if (active)
-                bg.glows.add(new BgFrame.Glow(0.42f, 0.45f, 0.3f, 0.5f,
+                bg.glows.add(new BgFrame.Glow(0.24f, 0.44f, 0.26f, 0.4f,
                         ACCENT, 0.45f));
             else bg.darkOverlay = 0.35f;
+            String timeLeft = ecoState("remaining_time");
+            if (timeLeft == null)
+                timeLeft = ecoState("discharge_remaining_time");
+            if (absolutePage()) {
+                // Cards around the unit, leaders to display/outlets.
+                place(statCard("Battery",
+                        num(ecoState("battery_level"), "%")),
+                        0.44f, 0.15f, 0.20f, 0.24f, 0.44f);
+                place(statCard("Input", num(inP, " W")),
+                        0.70f, 0.15f, 0.20f, 0.20f, 0.56f);
+                place(statCard("Output", num(outP, " W")),
+                        0.44f, 0.42f, 0.20f, 0.25f, 0.65f);
+                place(statCard("Time Left", num(timeLeft, " min")),
+                        0.70f, 0.42f, 0.20f, 0.24f, 0.44f);
+                place(statCard("AC Out",
+                        num(ecoState("ac_out_power"), " W")),
+                        0.44f, 0.69f, 0.20f, 0.27f, 0.65f);
+                place(statCard("State",
+                        charging == null ? "--" : charging),
+                        0.70f, 0.69f, 0.20f, 0.31f, 0.55f);
+                return;
+            }
             View sp = new View(act);
             body.addView(sp, new LinearLayout.LayoutParams(-1, dp(120)));
             body.addView(rowOf(
                     statCard("Battery", num(ecoState("battery_level"), "%")),
                     statCard("Input", num(inP, " W")),
                     statCard("Output", num(outP, " W"))));
-            String timeLeft = ecoState("remaining_time");
-            if (timeLeft == null)
-                timeLeft = ecoState("discharge_remaining_time");
             body.addView(rowOf(
                     statCard("Time Left", num(timeLeft, " min")),
                     statCard("AC Out", num(ecoState("ac_out_power"), " W")),
@@ -1031,10 +1190,10 @@ public class Ha {
                     || statusP.equals("unavailable");
             if (offline) bg.darkOverlay = 0.45f;
             if (isOn(MACHINE_SW) || isOn(MACHINE_RGB))
-                bg.glows.add(new BgFrame.Glow(0.27f, 0.42f, 0.3f, 0.5f,
+                bg.glows.add(new BgFrame.Glow(0.43f, 0.36f, 0.28f, 0.45f,
                         Color.rgb(180, 230, 255), 0.6f));
             if (printing) // hologram glow on the bed
-                bg.glows.add(new BgFrame.Glow(0.27f, 0.52f, 0.2f, 0.25f,
+                bg.glows.add(new BgFrame.Glow(0.43f, 0.46f, 0.18f, 0.22f,
                         Color.rgb(0, 220, 255), 0.8f));
             if (isOn(LOCHLAN))
                 bg.glows.add(new BgFrame.Glow(0.5f, 0.3f, 0.9f, 0.6f,
@@ -1047,25 +1206,28 @@ public class Ha {
             camera.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { cameraDialog(); }
             });
-            body.addView(rowOf(
-                    controlCard(LOCHLAN, "Room Lights", true, true),
-                    controlCard(MACHINE_SW, "Machine Light", false, false),
-                    camera));
             String file = state("sensor.ad5x_archivo_actual");
             LinearLayout fileCard = statCard("File",
                     file == null ? "--" : file);
-            body.addView(rowOf(fileCard,
-                    statCard("Layer", num(state(
-                            "sensor.ad5x_capa_actual"), "")),
-                    statCard("ETA / Time", num(state(
-                            "sensor.ad5x_tiempo_de_impresion"), ""))));
+            LinearLayout layerCard = statCard("Layer", num(state(
+                    "sensor.ad5x_capa_actual"), ""));
+            LinearLayout etaCard = statCard("ETA / Time", num(state(
+                    "sensor.ad5x_tiempo_de_impresion"), ""));
+            if (!absolutePage()) {
+                body.addView(rowOf(
+                        controlCard(LOCHLAN, "Room Lights", true, true),
+                        controlCard(MACHINE_SW, "Machine Light",
+                                false, false),
+                        camera));
+                body.addView(rowOf(fileCard, layerCard, etaCard));
+            }
             StringBuilder fil = new StringBuilder();
             for (int i = 1; i <= 4; i++) {
                 String s = state("sensor.ad5x_ifs_slot_" + i);
                 if (i > 1) fil.append("  •  ");
                 fil.append(i).append(": ").append(s == null ? "--" : s);
             }
-            body.addView(rowOf(
+            LinearLayout printerRow = rowOf(
                     statCard("Progress", num(state(
                             "sensor.ad5x_progreso_impresion"), "%")),
                     statCard("Nozzle", num(state(
@@ -1073,7 +1235,20 @@ public class Ha {
                     statCard("Bed", num(state(
                             "sensor.ad5x_temperatura_cama"), "°C")),
                     statCard("Filament (1-4 CCW)", fil.toString()),
-                    statCard("Status", statusP == null ? "--" : statusP)));
+                    statCard("Status", statusP == null ? "--" : statusP));
+            if (absolutePage()) {
+                place(controlCard(LOCHLAN, "Room Lights", true, true),
+                        0.07f, 0.12f, 0.22f, 0.25f, 0.18f);
+                place(controlCard(MACHINE_SW, "Machine Light",
+                        false, false),
+                        0.38f, 0.09f, 0.22f, 0.43f, 0.28f);
+                place(camera, 0.82f, 0.12f, 0.19f, 0.44f, 0.32f);
+                place(layerCard, 0.82f, 0.40f, 0.17f, 0.43f, 0.46f);
+                place(etaCard, 0.82f, 0.60f, 0.17f, 0.43f, 0.50f);
+                // Long file card lower-left, leader to the bed.
+                place(fileCard, 0.07f, 0.64f, 0.42f, 0.43f, 0.47f);
+                place(printerRow, 0.07f, 0.86f, 0.86f);
+            } else body.addView(printerRow);
         }
 
         private void cameraDialog() {
@@ -1173,27 +1348,29 @@ public class Ha {
 
         private void pageBackyard(LinearLayout body) {
             if (isOn(FENCE_GARDEN))
-                bg.glows.add(new BgFrame.Glow(0.20f, 0.55f, 0.35f, 0.4f,
+                bg.glows.add(new BgFrame.Glow(0.33f, 0.72f, 0.36f, 0.3f,
                         WARM, 0.55f));
             if (isOn(FENCE_OVER))
-                bg.glows.add(new BgFrame.Glow(0.43f, 0.36f, 0.3f, 0.3f,
+                bg.glows.add(new BgFrame.Glow(0.58f, 0.60f, 0.26f, 0.24f,
                         WARM, 0.55f));
             if (isOn(FENCE_POOL))
-                bg.glows.add(new BgFrame.Glow(0.88f, 0.5f, 0.25f, 0.45f,
+                bg.glows.add(new BgFrame.Glow(0.88f, 0.64f, 0.24f, 0.36f,
                         WARM, 0.55f));
             // Temp + moon plain text upper-right, no card.
             TextView t = tv(num(wxState("temperature"), "°F")
                     + "\n" + moonPhase(), 32, Color.WHITE, true);
             t.setGravity(Gravity.RIGHT);
             t.setShadowLayer(dp(3), 0, dp(2), Color.BLACK);
-            body.addView(t, new LinearLayout.LayoutParams(-1, -2));
-            body.addView(rowOf(
-                    controlCard(FENCE_GARDEN,
-                            "Fence Lights — Garden", false, false),
-                    controlCard(FENCE_OVER,
-                            "Overhead String Lights", false, false),
-                    controlCard(FENCE_POOL,
-                            "Fence Lights — Pool", false, false)));
+            if (!absolutePage()) {
+                body.addView(t, new LinearLayout.LayoutParams(-1, -2));
+                body.addView(rowOf(
+                        controlCard(FENCE_GARDEN,
+                                "Fence Lights — Garden", false, false),
+                        controlCard(FENCE_OVER,
+                                "Overhead String Lights", false, false),
+                        controlCard(FENCE_POOL,
+                                "Fence Lights — Pool", false, false)));
+            }
             String pool = state(POOL_TEMP);
             LinearLayout poolCard = statCard("Pool Temp",
                     (pool == null || pool.equals("unavailable"))
@@ -1205,6 +1382,21 @@ public class Ha {
             pub.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { go("Pub Shed"); }
             });
+            if (absolutePage()) {
+                place(t, 0.84f, 0.10f, 0.15f);
+                place(controlCard(FENCE_GARDEN,
+                        "Fence Lights — Garden", false, false),
+                        0.07f, 0.28f, 0.22f, 0.30f, 0.70f);
+                place(controlCard(FENCE_OVER,
+                        "Overhead String Lights", false, false),
+                        0.40f, 0.16f, 0.24f, 0.58f, 0.60f);
+                place(controlCard(FENCE_POOL,
+                        "Fence Lights — Pool", false, false),
+                        0.79f, 0.30f, 0.22f, 0.88f, 0.64f);
+                place(pub, 0.30f, 0.44f, 0.20f, 0.48f, 0.62f);
+                place(poolCard, 0.54f, 0.72f, 0.17f, 0.68f, 0.79f);
+                return;
+            }
             View sp = new View(act);
             body.addView(sp, new LinearLayout.LayoutParams(-1, dp(90)));
             body.addView(rowOf(poolCard, pub));
@@ -1212,16 +1404,28 @@ public class Ha {
 
         private void pagePub(LinearLayout body) {
             if (isOn(BAR1)) // neons bright
-                bg.glows.add(new BgFrame.Glow(0.5f, 0.24f, 0.45f, 0.3f,
+                bg.glows.add(new BgFrame.Glow(0.43f, 0.20f, 0.42f, 0.26f,
                         Color.rgb(90, 160, 255), 0.65f));
             else bg.darkOverlay = Math.max(bg.darkOverlay, 0.12f);
             if (isOn(BAR2)) // bottle sign + blue glow right interior
-                bg.glows.add(new BgFrame.Glow(0.72f, 0.35f, 0.25f, 0.45f,
+                bg.glows.add(new BgFrame.Glow(0.695f, 0.30f, 0.22f, 0.4f,
                         Color.rgb(40, 90, 255), 0.65f));
             if (isOn(FENCE_OVER))
                 bg.glows.add(new BgFrame.Glow(0.5f, 0.06f, 0.95f, 0.18f,
                         WARM, 0.5f));
             bg.rgbOn = isOn(BAR_RGB); // animated moving RGB under shelf
+            if (absolutePage()) {
+                place(controlCard(BAR1, "Bar Lights #1", false, false),
+                        0.07f, 0.14f, 0.21f, 0.40f, 0.20f);
+                place(controlCard(FENCE_OVER,
+                        "Overhead String Lights", false, false),
+                        0.80f, 0.12f, 0.21f, 0.86f, 0.06f);
+                place(controlCard(BAR2, "Bar Lights #2", false, false),
+                        0.80f, 0.42f, 0.21f, 0.695f, 0.27f);
+                place(controlCard(BAR_RGB, "Bar Wall RGB", true, true),
+                        0.07f, 0.62f, 0.24f, 0.40f, 0.47f);
+                return;
+            }
             body.addView(rowOf(
                     controlCard(BAR1, "Bar Lights #1", false, false),
                     controlCard(FENCE_OVER,
@@ -1469,7 +1673,7 @@ public class Ha {
             paint.setShader(null);
             if (rgbOn) {
                 // Moving rainbow strip under the TV shelf (pub shed).
-                float x0 = 0.35f * w, x1 = 0.68f * w, y = 0.635f * h;
+                float x0 = 0.33f * w, x1 = 0.66f * w, y = 0.465f * h;
                 int segs = 15;
                 float phase = (System.currentTimeMillis() % 3000) / 3000f;
                 for (int i = 0; i < segs; i++) {

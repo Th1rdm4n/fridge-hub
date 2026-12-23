@@ -947,3 +947,26 @@ per v2.11.1 rule, presence wake unchanged). Tap Fridge Hub button
 in HA breadcrumb bar exits; showTab/exit remove overlay from parent.
 Tests 552/552. Manual pipeline, apksigner OK, badging 2.13.2/code40.
 Not on-device confirmed.
+
+## v2.13.3 HA floaters point at devices (Dec 23, 2026)
+Matthew: floaters must sit where designed in the mockup session,
+pointing at the physical device/area, not a tidy row. Landscape HA
+pages (Home/Printer/Backyard/Pub Shed/Climate/EcoFlow) now use an
+absolute Stage over the plate with LeaderView leader lines + target
+dots; portrait keeps stacked scroll. Home: Backyard left->yard,
+Master over left long window (dark overlay, label only), Living over
+porch picture window, Dining over right small window, Sensi right
+->door; glows realigned to plate windows. Printer: Room Lights
+upper-left, Machine Light above enclosure, Camera upper-right,
+Layer/ETA right, long File lower-left leader to bed. Backyard:
+Garden left->garden fence, Overhead center->shed-pavilion strand,
+Pool right->right fence, Pub Shed->shed, Pool Temp->pool water,
+temp+moon plain upper-right. Pub Shed: Bar #1 upper-left->neons,
+Overhead upper-right->right strand corner, Bar #2 right->bottle
+sign, Bar Wall RGB lower-left->strip under TV (animated strip
+realigned to plate). Climate center Sensi + bottom row, outdoor
+plain upper-right; EcoFlow cards around unit leaders to
+display/outlets. Weather/Lights grids unchanged. Breadcrumb, bottom
+nav, full-screen hidden side unchanged. Tests 552/552. Manual
+pipeline, apksigner OK, badging 2.13.3/code41. Positions approximate
+until Matthew photos; not on-device confirmed.
