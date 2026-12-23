@@ -996,6 +996,52 @@ public class TestFridge {
         catch (Exception e) { encThrew = true; }
         check("setup encode empty token rejected", encThrew);
 
+        // ---- SetupCode cfg (v2.12.0 family config in QR) ----
+        java.util.Map<String, String> cfgIn =
+                new java.util.LinkedHashMap<String, String>();
+        cfgIn.put("ical_url_0",
+                "https://calendar.google.com/calendar/ical/DEMO/basic.ics");
+        cfgIn.put("ical_label_0", "Family");
+        cfgIn.put("lat", "40.56");
+        cfgIn.put("ambient_api_key", "demo-ambient-key");
+        cfgIn.put("home_address", "1 Demo St, New Kensington, PA");
+        cfgIn.put("evil_pref", "should-be-dropped");
+        cfgIn.put("lon", "   ");
+        String cfgCode = SetupCode.encode(demoUrl, "demo-token-42", cfgIn);
+        SetupCode.Payload cp = SetupCode.decode(cfgCode);
+        check("cfg round-trip ical", cp.cfg != null
+                && cp.cfg.get("ical_url_0").endsWith("basic.ics"));
+        check("cfg round-trip label+lat+ambient+home", cp.cfg != null
+                && "Family".equals(cp.cfg.get("ical_label_0"))
+                && "40.56".equals(cp.cfg.get("lat"))
+                && "demo-ambient-key".equals(cp.cfg.get("ambient_api_key"))
+                && cp.cfg.get("home_address").contains("Demo St"));
+        check("cfg unknown key dropped", cp.cfg != null
+                && !cp.cfg.containsKey("evil_pref"));
+        check("cfg blank value dropped", cp.cfg != null
+                && !cp.cfg.containsKey("lon"));
+        check("cfg code still carries url+token",
+                cp.url.equals(demoUrl)
+                && cp.token.equals("demo-token-42"));
+        // No cfg -> old payload shape, cfg null (Recipe Box compat).
+        check("no-cfg decode cfg null",
+                SetupCode.decode(fixture).cfg == null);
+        // Hand-built code with hostile cfg keys: only allowlist kept.
+        String hostileJson = "{\"v\":1,\"url\":\"" + demoUrl
+                + "\",\"token\":\"demo-token-42\",\"cfg\":{"
+                + "\"script_token\":\"pwned\",\"lat\":\"1.5\","
+                + "\"nested\":{\"x\":1},\"num\":42}}";
+        String hostile = "fridgehub-setup-v1:" + java.util.Base64
+                .getUrlEncoder().withoutPadding().encodeToString(
+                hostileJson.getBytes("UTF-8"));
+        SetupCode.Payload hp = SetupCode.decode(hostile);
+        check("cfg hostile keys dropped, legit kept", hp.cfg != null
+                && !hp.cfg.containsKey("script_token")
+                && "1.5".equals(hp.cfg.get("lat"))
+                && hp.cfg.size() == 1);
+        check("cfg hostile token untouched",
+                hp.token.equals("demo-token-42"));
+
         // QR bitmap round-trip on desktop: ZXing encode the setup
         // code to a matrix, render to luminance bytes, decode back
         // through the same reader path the camera scanner uses.

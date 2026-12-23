@@ -12,8 +12,14 @@ import java.util.Base64;
  *              + Base64URL(no padding) of UTF-8 JSON
  *                {"v":1,"url":"<sheet /exec URL>","token":"<token>"}
  * The QR encodes the full setup code string. Optional extra JSON
- * fields are allowed and ignored on import (this app emits only
- * v/url/token, for cross-app compatibility).
+ * fields are allowed and ignored on import.
+ *
+ * v2.12.0: Fridge Hub also emits optional "cfg" — a nested object of
+ * family setup (calendar iCal URLs+labels, keywords, weather
+ * lat/lon, Ambient keys, home address, shift invite email) so one
+ * configured device can set up the rest. Recipe Box ignores cfg
+ * (unknown optional field); older Fridge Hub ignores it too. cfg
+ * values are password-equivalent, same as url/token.
  *
  * The code is password-equivalent: url + token are the only gate to
  * the shared Sheet. Never log a setup code, url, or token; error
@@ -22,17 +28,41 @@ import java.util.Base64;
 public final class SetupCode {
     public static final String PREFIX = "fridgehub-setup-v1:";
     private static final Charset UTF8 = Charset.forName("UTF-8");
-    private static final int MAX_CODE = 4096;
+    private static final int MAX_CODE = 8192;
     private static final int MAX_URL = 2048;
     private static final int MAX_TOKEN = 512;
 
     public static final class Payload {
         public final String url;
         public final String token;
+        /** Optional family config (v2.12.0), null when absent.
+         *  Keys are pref names; values are strings. */
+        public final java.util.Map<String, String> cfg;
         public Payload(String url, String token) {
+            this(url, token, null);
+        }
+        public Payload(String url, String token,
+                       java.util.Map<String, String> cfg) {
             this.url = url;
             this.token = token;
+            this.cfg = cfg;
         }
+    }
+
+    /** Pref keys allowed in cfg. Anything else in an imported cfg
+     *  is dropped, so a code can't write arbitrary prefs. */
+    public static final String[] CFG_KEYS = {
+        "ical_url_0", "ical_label_0", "ical_url_1", "ical_label_1",
+        "ical_url_2", "ical_label_2", "futsal_keywords",
+        "keegan_keywords", "keegan_calendar_target",
+        "keegan_default_location", "shift_invite_email",
+        "lat", "lon", "home_address",
+        "ambient_api_key", "ambient_app_key"
+    };
+
+    private static boolean cfgKeyAllowed(String k) {
+        for (String a : CFG_KEYS) if (a.equals(k)) return true;
+        return false;
     }
 
     /** Cheap prefix check for the scanner's wrong-QR hint (v2.8.2,
@@ -45,13 +75,33 @@ public final class SetupCode {
 
     /** Encode saved Sheet credentials as a setup code. */
     public static String encode(String url, String token) throws Exception {
+        return encode(url, token, null);
+    }
+
+    /** Encode credentials + optional family config (v2.12.0).
+     *  Only CFG_KEYS entries with non-empty values are emitted. */
+    public static String encode(String url, String token,
+            java.util.Map<String, String> cfg) throws Exception {
         String u = url == null ? "" : url.trim();
         String t = token == null ? "" : token.trim();
         validate(u, t);
-        String json = "{\"v\":1,\"url\":" + quote(u)
-                + ",\"token\":" + quote(t) + "}";
+        StringBuilder json = new StringBuilder();
+        json.append("{\"v\":1,\"url\":").append(quote(u))
+            .append(",\"token\":").append(quote(t));
+        if (cfg != null) {
+            StringBuilder c = new StringBuilder();
+            for (String k : CFG_KEYS) {
+                String v = cfg.get(k);
+                if (v == null || v.trim().length() == 0) continue;
+                if (c.length() > 0) c.append(',');
+                c.append(quote(k)).append(':').append(quote(v.trim()));
+            }
+            if (c.length() > 0)
+                json.append(",\"cfg\":{").append(c).append('}');
+        }
+        json.append('}');
         return PREFIX + Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(json.getBytes(UTF8));
+                .encodeToString(json.toString().getBytes(UTF8));
     }
 
     /**
@@ -246,6 +296,7 @@ public final class SetupCode {
     private static Payload parseJson(String json) throws Exception {
         P p = new P(json);
         String url = null, token = null;
+        java.util.Map<String, String> cfg = null;
         double v = -1;
         p.expect('{');
         if (p.peek() != '}') {
@@ -255,6 +306,26 @@ public final class SetupCode {
                 if (key.equals("url") && p.peek() == '"') url = p.str();
                 else if (key.equals("token") && p.peek() == '"')
                     token = p.str();
+                else if (key.equals("cfg") && p.peek() == '{') {
+                    p.i++;
+                    cfg = new java.util.LinkedHashMap<String, String>();
+                    if (p.peek() != '}') {
+                        while (true) {
+                            String ck = p.str();
+                            p.expect(':');
+                            if (p.peek() == '"') {
+                                String cv = p.str();
+                                if (cfgKeyAllowed(ck)
+                                        && cv.trim().length() > 0
+                                        && cv.length() <= MAX_URL)
+                                    cfg.put(ck, cv.trim());
+                            } else p.skip();
+                            char dd = p.peek(); p.i++;
+                            if (dd == '}') break;
+                            if (dd != ',') throw p.bad();
+                        }
+                    } else p.i++;
+                }
                 else if (key.equals("v")) {
                     int start = p.i;
                     p.skip();
@@ -276,7 +347,7 @@ public final class SetupCode {
         String u = url == null ? "" : url.trim();
         String t = token == null ? "" : token.trim();
         validate(u, t);
-        return new Payload(u, t);
+        return new Payload(u, t, cfg);
     }
 
     private SetupCode() {}

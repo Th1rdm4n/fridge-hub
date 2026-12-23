@@ -4042,7 +4042,13 @@ public class MainActivity extends Activity {
             upd += "  ⚠ may be stale";
         if (stationError.length() > 0) upd += "  ⚠ " + stationError;
         sub.addView(text(upd, 15, Retro.GREY, false));
-        top.addView(sub, new LinearLayout.LayoutParams(0, -2, 1f));
+        // v2.12.0 phone fix: weighted child in a VERTICAL parent
+        // needs width MATCH_PARENT — width 0 collapsed the feels-
+        // like/humidity lines to invisible on phones (Matthew's
+        // Dec 22 photo: 44F alone in a tall empty card).
+        top.addView(sub, compact()
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
         card.addView(top);
 
         String wind = Ambient.fmt(st.windMph, " mph");
@@ -6614,9 +6620,12 @@ public class MainActivity extends Activity {
         gt.addView(text(canShare
                 ? "SHARE SETUP shows a QR + copyable code so Recipe Box "
                   + "or another Fridge Hub can connect without retyping. "
-                  + "IMPORT SETUP pastes/scans a code from another family "
-                  + "device, then fills, tests, and saves it here. The "
-                  + "code is password-equivalent — family only."
+                  + "For Fridge Hub it also carries calendars, weather "
+                  + "location + station keys, and home address, so one "
+                  + "set-up device provisions the rest. IMPORT SETUP "
+                  + "pastes/scans a code from another family device, "
+                  + "then fills, tests, and saves it here. The code is "
+                  + "password-equivalent — family only."
                 : "SHARE SETUP unlocks after you CONNECT above — it "
                   + "shares the saved /exec URL + token as a QR / code "
                   + "for Recipe Box or another Fridge Hub. IMPORT SETUP "
@@ -6671,7 +6680,7 @@ public class MainActivity extends Activity {
             }
         });
         page.addView(github);
-        TextView footer = text("Fridge Hub 2.11.2 • Duet • Calendar 15 min, "
+        TextView footer = text("Fridge Hub 2.12.0 • Duet • Calendar 15 min, "
                 + "station 5 min, forecast/sports 30 min, ticker scores "
                 + "1-5 min, headlines 15 min.", 15, Retro.FADED, false);
         footer.setGravity(Gravity.CENTER);
@@ -6752,7 +6761,18 @@ public class MainActivity extends Activity {
                         + "shared code matches what's saved and tested");
                 return;
             }
-            final String code = SetupCode.encode(url, token);
+            // v2.12.0: carry family config (calendars, weather,
+            // Ambient keys, home address) so one set-up device
+            // provisions the rest. Recipe Box ignores cfg.
+            java.util.Map<String, String> cfg =
+                    new java.util.LinkedHashMap<String, String>();
+            for (String k : SetupCode.CFG_KEYS) {
+                String v = prefs.getString(k, "");
+                if (v != null && v.trim().length() > 0)
+                    cfg.put(k, v.trim());
+            }
+            final String code = SetupCode.encode(url, token, cfg);
+            final int cfgCount = cfg.size();
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -6770,7 +6790,14 @@ public class MainActivity extends Activity {
             col.addView(text("⚠ Treat this like a password — family "
                     + "only. Anyone with this QR/code can read and "
                     + "change the shared shopping list, dinner menu, "
-                    + "and recipes. Don't post or screenshot it.",
+                    + "and recipes"
+                    + (cfgCount > 0
+                        ? ", and it also carries this device's "
+                          + "calendar links, weather station keys, "
+                          + "and home address (" + cfgCount
+                          + " settings) so the other device sets "
+                          + "itself up" : "")
+                    + ". Don't post or screenshot it.",
                     16, Retro.RED_DEEP, true));
             col.addView(text("On the other device: Recipe Box or "
                     + "Fridge Hub → ⚙ Settings → IMPORT SETUP → scan "
@@ -7021,11 +7048,30 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Fill the Settings fields, then save + test via CONNECT flow. */
+    /** Fill the Settings fields, then save + test via CONNECT flow.
+     *  v2.12.0: cfg (calendars/weather/Ambient/home) is saved too
+     *  and everything refreshes, so a fresh device comes up fully
+     *  configured from one scan. */
     private void applySetupPayload(SetupCode.Payload p) {
         if (setupUrlField != null) setupUrlField.setText(p.url);
         if (setupTokField != null) setupTokField.setText(p.token);
-        toast("Setup imported — testing connection…");
+        int n = 0;
+        if (p.cfg != null && !p.cfg.isEmpty()) {
+            SharedPreferences.Editor ed = prefs.edit();
+            for (java.util.Map.Entry<String, String> e
+                    : p.cfg.entrySet()) {
+                ed.putString(e.getKey(), e.getValue());
+                n++;
+            }
+            ed.apply();
+            lastCalFetch = 0;
+            refreshCalendar(true);
+            refreshWeatherSports(false);
+            refreshAmbient(true);
+        }
+        toast(n > 0
+                ? "Setup imported (" + n + " settings) — testing…"
+                : "Setup imported — testing connection…");
         connectSheet(p.url, p.token);
     }
 }
