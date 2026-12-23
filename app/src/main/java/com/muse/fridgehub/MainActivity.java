@@ -145,7 +145,9 @@ public class MainActivity extends Activity {
     private boolean fetchingRadar = false, fetchingIss = false,
             fetchingWxRadar = false, fetchingGame = false;
     private Screensaver.LiveGame liveGame = null;
-    // v2.13.0 Home Assistant side overlay
+    // v2.13.0 Home Assistant side overlay; v2.13.2 full-screen
+    // hidden side above content+tabs+ticker, below screensaver.
+    private FrameLayout rootWrap;
     private Ha.HaView haView;
     private boolean haShowing = false;
     private boolean haScanPending = false;
@@ -456,7 +458,9 @@ public class MainActivity extends Activity {
         saverOverlay = null; // screensaver is Duet-only
         saverView = null;
         saverShowing = false;
-        setContentView(root, new android.view.ViewGroup.LayoutParams(
+        rootWrap = new FrameLayout(this);
+        rootWrap.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(rootWrap, new android.view.ViewGroup.LayoutParams(
                 -1, -1));
         hideSystemBars();
     }
@@ -520,6 +524,7 @@ public class MainActivity extends Activity {
         // a showing saver is dismissed by the rebuild.
         saverShowing = false;
         FrameLayout wrap = new FrameLayout(this);
+        rootWrap = wrap;
         wrap.addView(root, new FrameLayout.LayoutParams(-1, -1));
         saverView = new ScreensaverView(this);
         saverOverlay = new FrameLayout(this);
@@ -538,7 +543,14 @@ public class MainActivity extends Activity {
     }
 
     private void showTab(int t) {
-        if (haShowing) { if (haView != null) haView.stopPolling(); haView = null; haShowing = false; }
+        if (haShowing) {
+            if (haView != null) {
+                haView.stopPolling();
+                if (haView.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup) haView.getParent()).removeView(haView);
+            }
+            haView = null; haShowing = false;
+        }
         tab = t;
         for (int i = 0; i < tabButtons.length; i++) {
             boolean sel = i == t || (duet() && i == TAB_DINNER
@@ -587,7 +599,10 @@ public class MainActivity extends Activity {
                     startScanFlow();
                 }
             });
-            content.addView(haView, new FrameLayout.LayoutParams(-1, -1));
+            // v2.13.2: hidden side -- full-screen over content,
+            // tab bar and ticker; screensaver stays above it.
+            rootWrap.addView(haView, new FrameLayout.LayoutParams(-1, -1));
+            if (saverOverlay != null) saverOverlay.bringToFront();
             haShowing = true;
         } catch (Exception e) {
             Logg.log("HA open error: " + e);
@@ -598,7 +613,8 @@ public class MainActivity extends Activity {
     private void exitHa() {
         if (haView != null) {
             haView.stopPolling();
-            content.removeView(haView);
+            if (haView.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) haView.getParent()).removeView(haView);
             haView = null;
         }
         haShowing = false;

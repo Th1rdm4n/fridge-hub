@@ -937,3 +937,13 @@ allowlist, size cap, hostile fields dropped, poll clamped 5-300.
 Never logged. Tests 552/552 (8 new HA QR incl. bitmap round-trip).
 Badging 2.13.1/code39. v2.13.0 was committed but not released;
 v2.13.1 is the release.
+
+## v2.13.2 HA full-screen hidden side (Dec 23, 2026)
+Matthew confirmed HA side should cover Fridge tab bar + ticker,
+like a hidden side. HA overlay now mounts on the root FrameLayout
+(both Duet and phone shells) full-screen above content/tabs/ticker;
+screensaver overlay stays above HA (ticker still crawls under saver
+per v2.11.1 rule, presence wake unchanged). Tap Fridge Hub button
+in HA breadcrumb bar exits; showTab/exit remove overlay from parent.
+Tests 552/552. Manual pipeline, apksigner OK, badging 2.13.2/code40.
+Not on-device confirmed.
