@@ -5,7 +5,41 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.11.2 (versionCode 34), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.15.8 (versionCode 52), minSdk 26, targetSdk 34.
+- v2.15.8 Calendar header fridge stats (Dec 24, 2026, Matthew:
+  "add fridge temp, freezer temp water filter life, energy
+  draw beside PREV on the main calendar page in just plain
+  text no card"): a single plain TextView -- no background,
+  border, or pill -- immediately left of the ‹ Prev button in
+  BOTH calendar headers (Duet renderDuetCalendar 16sp muted;
+  phone renderCalendar 15sp, 12sp + up to 2 lines when
+  narrow). Live from Home Assistant via the existing
+  ha_url/ha_token config (same prefs the hidden HA side
+  uses; no new settings): GET /api/states/<id> for the
+  LocalThings Samsung fridge entities
+  sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_
+  {fridge_temperature, freezer_temperature, filter_usage,
+  power} (fridge added to HA Dec 24). Format (FridgeStats,
+  pure Java): "Fridge 36° · Freezer 0° · Filter 30% left ·
+  3 W" -- temps rounded, power whole watts bare / one
+  decimal when fractional. FILTER SEMANTICS: filter_usage
+  is percent USED (70 on Dec 24, status normal); Matthew
+  asked for filter LIFE, so the line shows remaining =
+  100 - usage. Fetched on render + polled every 60s while
+  the Calendar tab is shown (tick stops when the view
+  detaches / tab changes; render() clears the view ref).
+  HA unconfigured, unreachable, or a state
+  unavailable/unknown/non-numeric -> that segment is
+  omitted; if nothing is usable the text is EMPTY (no
+  placeholder, no error). Nothing else touched: fridge
+  pages/menus/Settings, hidden HA side, Code.gs all
+  unchanged. Desktop tests 600/600 (11 new FridgeStats:
+  full Dec-24-live line, temp rounding incl. negatives,
+  filter remaining 0/100/edge/out-of-range, power
+  whole/fractional/negative, per-segment omission,
+  all-missing empty, entity ids) + Code.gs 70/70
+  unchanged. Manual pipeline, apksigner OK, badging
+  2.15.8/code52. NOT on-device confirmed.
 - v2.11.2 weather-radar zoom + split-flap columns +
   constellation dispatch (Dec 22, 2026, Matthew 12:52 AM
   photos): (1) RainViewer free tiles max zoom 7 -- verified

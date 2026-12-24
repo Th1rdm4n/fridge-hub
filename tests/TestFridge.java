@@ -1941,6 +1941,59 @@ public class TestFridge {
                     && kv[1].equals(ShiftEntry.DESCRIPTION)) shDesc = true;
         check("addParams default description unchanged", shDesc);
 
+        // ---- v2.15.8: Calendar header fridge stats line ----
+        check("fridge line full (Dec 24 live values)",
+                FridgeStats.format("36.0", "0.0", "70", "3.0")
+                        .equals("Fridge 36° · Freezer 0° · Filter 30% left · 3 W"));
+        check("fridge temp rounds",
+                FridgeStats.format("36.5", null, null, null)
+                        .equals("Fridge 37°")
+                && FridgeStats.format("36.4", null, null, null)
+                        .equals("Fridge 36°"));
+        check("freezer negative rounds",
+                FridgeStats.format(null, "-0.4", null, null)
+                        .equals("Freezer 0°")
+                && FridgeStats.format(null, "-2.6", null, null)
+                        .equals("Freezer -3°"));
+        check("filter life = 100 - usage",
+                FridgeStats.format(null, null, "70", null)
+                        .equals("Filter 30% left")
+                && FridgeStats.format(null, null, "0", null)
+                        .equals("Filter 100% left")
+                && FridgeStats.format(null, null, "100", null)
+                        .equals("Filter 0% left")
+                && FridgeStats.format(null, null, "70.5", null)
+                        .equals("Filter 30% left"));
+        check("filter out of range omitted",
+                FridgeStats.format(null, null, "101", null).equals("")
+                && FridgeStats.format(null, null, "-1", null).equals(""));
+        check("power whole watts bare",
+                FridgeStats.format(null, null, null, "3.0").equals("3 W")
+                && FridgeStats.format(null, null, null, "187").equals("187 W"));
+        check("power fractional one decimal",
+                FridgeStats.format(null, null, null, "45.54")
+                        .equals("45.5 W"));
+        check("power negative omitted",
+                FridgeStats.format(null, null, null, "-5").equals(""));
+        check("missing entities omitted, rest join",
+                FridgeStats.format("36.0", "unavailable", null, "3.0")
+                        .equals("Fridge 36° · 3 W")
+                && FridgeStats.format(null, "0.0", "70", null)
+                        .equals("Freezer 0° · Filter 30% left"));
+        check("all missing -> empty line",
+                FridgeStats.format(null, null, null, null).equals("")
+                && FridgeStats.format("unavailable", "unknown", "", "abc")
+                        .equals(""));
+        check("fridge entity ids",
+                FridgeStats.FRIDGE_TEMP.equals(
+                        "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_fridge_temperature")
+                && FridgeStats.FREEZER_TEMP.equals(
+                        "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_freezer_temperature")
+                && FridgeStats.FILTER_USAGE.equals(
+                        "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_filter_usage")
+                && FridgeStats.POWER.equals(
+                        "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_power"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }

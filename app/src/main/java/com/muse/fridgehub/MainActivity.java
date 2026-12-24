@@ -59,6 +59,10 @@ import java.util.Locale;
  * screensaver (Duet only; front-camera face/motion wake,
  * selectable styles incl. real flight/weather radar, ISS,
  * constellation, Pittsburgh Game Mode; settings regrouped).
+ * v2.15.8: plain-text Samsung fridge stats (fridge/freezer temp,
+ * filter life left, watts) beside the Calendar header's Prev
+ * button, polled from HA every 60s while the Calendar page
+ * shows; shows nothing when HA is unconfigured/unreachable.
  * v2.10.8: add-shift form
  * compacted to fit Duet dialog cap unscrolled (dp budget in
  * showAddShift). v2.10.6: FridgeDialog polish (dim scrim actually flagged on,
@@ -153,6 +157,16 @@ public class MainActivity extends Activity {
     private boolean haShowing = false;
     private boolean haScanPending = false;
 
+    // v2.15.8: plain-text Samsung fridge stats beside the
+    // Calendar header's Prev button (Matthew Dec 24 2026).
+    // Live from HA (same ha_url/ha_token config as the hidden
+    // HA side); empty string = show nothing at all.
+    private TextView fridgeStatsView;
+    private String fridgeStatsText = "";
+    private boolean fridgeStatsFetching = false;
+    private boolean fridgeStatsTicking = false;
+    private long lastFridgeStatsFetch = 0;
+
     // ---------- lifecycle / shell ----------
 
     @Override protected void onCreate(Bundle saved) {
@@ -202,6 +216,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         handler.removeCallbacks(tick);
         handler.removeCallbacks(saverTick);
+        handler.removeCallbacks(fridgeStatsTick);
         if (presence != null) presence.stop();
         super.onDestroy();
     }
@@ -662,6 +677,9 @@ public class MainActivity extends Activity {
 
     private void render() {
         content.removeAllViews();
+        // v2.15.8: the calendar renderers re-seat this; clearing
+        // it here stops the fridge-stats poll on other tabs.
+        fridgeStatsView = null;
         if (duet() && tab != TAB_SET) {
             LinearLayout page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
@@ -1460,6 +1478,78 @@ public class MainActivity extends Activity {
         render();
     }
 
+    // ---------- v2.15.8 fridge stats (Calendar header) ----------
+
+    private String haBaseUrl() {
+        String u = prefs.getString("ha_url", "http://10.0.0.156");
+        if (u == null) u = "http://10.0.0.156";
+        u = u.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
+    }
+
+    private String haToken() {
+        String t = prefs.getString("ha_token", "");
+        return t == null ? "" : t.trim();
+    }
+
+    private final Runnable fridgeStatsTick = new Runnable() {
+        public void run() {
+            if (tab != TAB_CAL || fridgeStatsView == null
+                    || !fridgeStatsView.isAttachedToWindow()) {
+                fridgeStatsTicking = false;
+                return;
+            }
+            refreshFridgeStats();
+            handler.postDelayed(this, 60000);
+        }
+    };
+
+    /** Called by both calendar renderers: fetch now if stale,
+     *  then poll every 60s while the Calendar page is shown. */
+    private void startFridgeStats() {
+        if (System.currentTimeMillis() - lastFridgeStatsFetch > 60000L)
+            refreshFridgeStats();
+        if (!fridgeStatsTicking) {
+            fridgeStatsTicking = true;
+            handler.postDelayed(fridgeStatsTick, 60000);
+        }
+    }
+
+    private void refreshFridgeStats() {
+        final String tok = haToken();
+        if (tok.length() == 0 || fridgeStatsFetching) return;
+        fridgeStatsFetching = true;
+        lastFridgeStatsFetch = System.currentTimeMillis();
+        final String base = haBaseUrl();
+        new Thread(new Runnable() {
+            public void run() {
+                final String[] ids = {FridgeStats.FRIDGE_TEMP,
+                        FridgeStats.FREEZER_TEMP, FridgeStats.FILTER_USAGE,
+                        FridgeStats.POWER};
+                final String[] vals = new String[ids.length];
+                for (int i = 0; i < ids.length; i++) {
+                    try {
+                        Http.Resp r = Http.get(base + "/api/states/"
+                                + ids[i], tok);
+                        if (r.code >= 200 && r.code < 300)
+                            vals[i] = new JSONObject(r.body)
+                                    .optString("state", null);
+                    } catch (Exception e) { vals[i] = null; }
+                }
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        fridgeStatsFetching = false;
+                        fridgeStatsText = FridgeStats.format(
+                                vals[0], vals[1], vals[2], vals[3]);
+                        if (fridgeStatsView != null)
+                            fridgeStatsView.setText(fridgeStatsText);
+                    }
+                });
+            }
+        }).start();
+    }
+
     private Button navButton(String label) {
         Button b = secondaryButton(label);
         b.setMinHeight(dp(52));
@@ -1488,6 +1578,28 @@ public class MainActivity extends Activity {
         head.addView(yearTitle);
         View spacer = new View(this);
         head.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        // v2.15.8: fridge stats, plain text only (no card/bg),
+        // beside Prev. Empty until/unless HA answers.
+        fridgeStatsView = text(fridgeStatsText, narrow() ? 12 : 15,
+                Retro.MUTED, false);
+        fridgeStatsView.setGravity(Gravity.RIGHT
+                | Gravity.CENTER_VERTICAL);
+        fridgeStatsView.setEllipsize(
+                android.text.TextUtils.TruncateAt.END);
+        if (narrow()) {
+            fridgeStatsView.setMaxLines(2);
+            LinearLayout.LayoutParams fslp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            fslp.setMargins(0, 0, dp(8), 0);
+            head.addView(fridgeStatsView, fslp);
+        } else {
+            fridgeStatsView.setSingleLine(true);
+            LinearLayout.LayoutParams fslp =
+                    new LinearLayout.LayoutParams(-2, -2);
+            fslp.setMargins(0, 0, dp(10), 0);
+            head.addView(fridgeStatsView, fslp);
+        }
+        startFridgeStats();
         Button prev = navButton("‹ Prev");
         prev.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { shiftCalMonth(-1); }
@@ -5421,6 +5533,17 @@ public class MainActivity extends Activity {
         Button next = secondaryButton("Next ›");
         next.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { shiftCalMonth(1); } });
+        // v2.15.8: fridge stats, plain text only (no card/bg),
+        // beside Prev. Empty until/unless HA answers.
+        fridgeStatsView = dtext(fridgeStatsText, 16, Retro.MUTED, false);
+        fridgeStatsView.setSingleLine(true);
+        fridgeStatsView.setEllipsize(
+                android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams fsLp =
+                new LinearLayout.LayoutParams(-2, -2);
+        fsLp.setMargins(dp(12), 0, dp(4), 0);
+        head.addView(fridgeStatsView, fsLp);
+        startFridgeStats();
         // No header clock on this tab (rail clock stays): nav right.
         LinearLayout.LayoutParams navLp =
                 new LinearLayout.LayoutParams(dp(96), dp(46));
