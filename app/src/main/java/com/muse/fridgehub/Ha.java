@@ -699,7 +699,24 @@ public class Ha {
         }
         private void toggle(String id) {
             String domain = id.startsWith("switch.") ? "switch" : "light";
-            call(domain, isOn(id) ? "turn_off" : "turn_on", ent(id));
+            boolean turnOn = !isOn(id);
+            // Optimistic local state + immediate render: each
+            // switch drives ONLY its own glow, instantly --
+            // bar-sign glow must never wait on (or follow)
+            // the overhead strand state/poll (Matthew Dec 23:
+            // bar glow only appeared with overhead ON).
+            try {
+                JSONObject o = states.get(id);
+                if (o == null) {
+                    o = new JSONObject();
+                    o.put("entity_id", id);
+                    o.put("attributes", new JSONObject());
+                    states.put(id, o);
+                }
+                o.put("state", turnOn ? "on" : "off");
+            } catch (Exception e) { }
+            render();
+            call(domain, turnOn ? "turn_on" : "turn_off", ent(id));
         }
 
         private void colorDialog(final String id, String label) {
@@ -1318,7 +1335,7 @@ public class Ha {
                         Color.rgb(70, 150, 255), neon);
                 bg.neonGlow("bar1b", 0.385f, 0.105f, 0.150f, 0.145f,
                         Color.rgb(255, 190, 60), neon);
-                bg.neonGlow("bar2", 0.670f, 0.155f, 0.040f, 0.160f,
+                bg.neonGlow("bar2", 0.688f, 0.170f, 0.028f, 0.170f,
                         Color.rgb(255, 165, 40), neon);
                 bg.strand("puboverL", STR_PUB_L,
                         (Integer) st[11] == 1 ? 1f : 0f);
@@ -2055,38 +2072,43 @@ public class Ha {
         private void strand(String key, String id, float[] pts) {
             bg.strand(key, pts, isOn(id) ? 1f : 0f);
         }
-        // Physical runs re-traced on the dark bulbs of the
-        // blessed plates with a labeled grid overlay + composite
-        // check (Dec 23 walkthrough: lit rows floated above the
-        // dark bulbs on every strand). Plate-normalized;
-        // BgFrame maps through CENTER_CROP.
+        // Bulb centers extracted from the plate pixels
+        // (visual-grounding detection on the blessed base +
+        // composite proof eyeballed bulb-by-bulb, Dec 23
+        // v2.15.4). drawStrands lights EACH point exactly --
+        // no arc interpolation, no hang offset, sway capped
+        // at 1.5px -- so lit bulbs seat on the dark bulbs.
+        // Overhead dark strand redrawn on all backyard
+        // plates as TWO corner-to-corner runs (shed corners
+        // -> gazebo corners); old single sag erased.
         private static final float[] STR_GARDEN = {
-            0.195f,0.773f, 0.235f,0.773f, 0.275f,0.773f,
-            0.315f,0.773f, 0.355f,0.768f, 0.385f,0.750f,
-            0.415f,0.737f, 0.445f,0.725f, 0.475f,0.715f,
-            0.505f,0.705f, 0.535f,0.695f, 0.560f,0.685f};
-        // Overhead: TWO runs, shed corners -> gazebo corners
-        // (Matthew Dec 23). Endpoints anchor on the structure
-        // corners; arcs bow up over the patio between them.
+            0.219f,0.778f, 0.258f,0.777f, 0.289f,0.773f, 0.316f,0.770f,
+            0.339f,0.766f, 0.360f,0.763f, 0.380f,0.759f, 0.397f,0.755f,
+            0.413f,0.751f, 0.429f,0.747f, 0.444f,0.743f, 0.458f,0.739f,
+            0.471f,0.735f, 0.484f,0.730f, 0.494f,0.726f, 0.505f,0.721f,
+            0.515f,0.717f, 0.525f,0.712f, 0.534f,0.708f, 0.542f,0.703f,
+            0.550f,0.699f, 0.557f,0.695f, 0.564f,0.691f, 0.570f,0.687f};
+        // Overhead corrected Dec 23 v2.15.5 per Matthew's
+        // orange-line annotation: two SHORT runs in the gap
+        // between shed and gazebo at eave height (far run A,
+        // near run B), NOT above the roofs.
         private static final float[] STR_OVER_A = {
-            0.385f,0.570f, 0.425f,0.552f, 0.465f,0.543f,
-            0.505f,0.545f, 0.545f,0.562f, 0.585f,0.595f};
+            0.572f,0.602f, 0.587f,0.605f, 0.603f,0.607f,
+            0.619f,0.607f, 0.635f,0.605f, 0.650f,0.602f};
         private static final float[] STR_OVER_B = {
-            0.520f,0.565f, 0.565f,0.548f, 0.610f,0.540f,
-            0.655f,0.545f, 0.695f,0.565f, 0.730f,0.595f};
+            0.554f,0.623f, 0.568f,0.628f, 0.581f,0.632f,
+            0.594f,0.634f, 0.607f,0.635f, 0.619f,0.634f};
         private static final float[] STR_POOL = {
-            0.800f,0.672f, 0.825f,0.685f, 0.850f,0.700f,
-            0.875f,0.715f, 0.900f,0.730f, 0.925f,0.745f,
-            0.950f,0.760f, 0.975f,0.775f, 0.995f,0.785f};
-        // Pub shed overhead: TWO separate edge segments seated
-        // on the plate's black strand (proper location per
-        // Matthew). Never one polyline across the top.
+            0.822f,0.658f, 0.830f,0.661f, 0.838f,0.665f, 0.846f,0.669f,
+            0.854f,0.673f, 0.862f,0.678f, 0.870f,0.683f, 0.879f,0.688f,
+            0.888f,0.694f, 0.897f,0.700f, 0.907f,0.707f, 0.921f,0.718f,
+            0.938f,0.728f, 0.959f,0.741f, 0.986f,0.760f};
         private static final float[] STR_PUB_L = {
-            0.000f,0.092f, 0.035f,0.104f, 0.070f,0.107f,
-            0.105f,0.102f, 0.135f,0.087f, 0.160f,0.062f};
+            0.030f,0.077f, 0.062f,0.103f, 0.100f,0.110f, 0.118f,0.119f,
+            0.139f,0.114f, 0.164f,0.100f, 0.181f,0.075f};
         private static final float[] STR_PUB_R = {
-            0.845f,0.047f, 0.875f,0.072f, 0.905f,0.092f,
-            0.935f,0.102f, 0.965f,0.104f, 1.000f,0.100f};
+            0.860f,0.081f, 0.876f,0.106f, 0.897f,0.116f, 0.920f,0.118f,
+            0.943f,0.111f, 0.983f,0.088f};
 
         private void pageBackyard(LinearLayout body) {
             strand("garden", FENCE_GARDEN, STR_GARDEN);
@@ -2146,7 +2168,7 @@ public class Ha {
                     Color.rgb(70, 150, 255), isOn(BAR1) ? 1f : 0f);
             bg.neonGlow("bar1b", 0.385f, 0.105f, 0.150f, 0.145f,
                     Color.rgb(255, 190, 60), isOn(BAR1) ? 1f : 0f);
-            bg.neonGlow("bar2", 0.670f, 0.155f, 0.040f, 0.160f,
+            bg.neonGlow("bar2", 0.688f, 0.170f, 0.028f, 0.170f,
                     Color.rgb(255, 165, 40), isOn(BAR2) ? 1f : 0f);
             strand("puboverL", FENCE_OVER, STR_PUB_L);
             strand("puboverR", FENCE_OVER, STR_PUB_R);
@@ -2601,15 +2623,15 @@ public class Ha {
                     float x1 = mapX(f.x + f.w, w, h);
                     float y1 = mapY(f.y + f.h, w, h);
                     float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
-                    float rx = Math.max(8f, (x1 - x0) * 0.85f);
-                    float ry = Math.max(8f, (y1 - y0) * 0.85f);
+                    float rx = Math.max(8f, (x1 - x0) * 0.58f);
+                    float ry = Math.max(8f, (y1 - y0) * 0.58f);
                     for (int i = 0; i < 3; i++) {
                         float bx = x0 + (x1 - x0) * (0.22f + 0.28f * i);
                         canvas.save();
                         canvas.translate(bx, cy);
                         canvas.scale(1f, ry / rx);
                         paint.setShader(new RadialGradient(0, 0, rx,
-                                withAlpha(f.color, a * 0.88f),
+                                withAlpha(f.color, a * 0.40f),
                                 Color.TRANSPARENT,
                                 Shader.TileMode.CLAMP));
                         paint.setStyle(Paint.Style.FILL);
@@ -2622,7 +2644,7 @@ public class Ha {
                     canvas.translate(cx, cy);
                     canvas.scale(1f, (ry * 0.45f) / (rx * 0.8f));
                     paint.setShader(new RadialGradient(0, 0, rx * 0.8f,
-                            withAlpha(Color.WHITE, a * 0.45f),
+                            withAlpha(Color.WHITE, a * 0.20f),
                             Color.TRANSPARENT, Shader.TileMode.CLAMP));
                     canvas.drawCircle(0, 0, rx * 0.8f, paint);
                     canvas.restore();
@@ -2706,14 +2728,14 @@ public class Ha {
             // winding bands (grid-traced; plate windings are
             // neutral grey/white so the tint IS the color).
             float[][] pos = {
-                {0.470f, 0.365f}, {0.470f, 0.485f},
-                {0.550f, 0.460f}, {0.550f, 0.345f}};
+                {0.502f, 0.360f}, {0.495f, 0.500f},
+                {0.552f, 0.465f}, {0.557f, 0.345f}};
             float dw = dispW(w, h), dh = dispH(w, h);
             for (int i = 0; i < 4; i++) {
                 int col = spoolColors[i];
                 float cx = mapX(pos[i][0], w, h);
                 float cy = mapY(pos[i][1], w, h);
-                float rx = dw * 0.024f, ry = dh * 0.060f;
+                float rx = dw * 0.020f, ry = dh * 0.052f;
                 paint.setStyle(Paint.Style.FILL);
                 if (col == 0) { // empty slot: dark hub shadow
                     paint.setColor(Color.argb(120, 10, 10, 12));
@@ -2721,7 +2743,7 @@ public class Ha {
                             cx + rx, cy + ry), paint);
                     continue;
                 }
-                paint.setColor(withAlpha(col, 0.82f));
+                paint.setColor(withAlpha(col, 0.52f));
                 canvas.drawOval(new RectF(cx - rx, cy - ry,
                         cx + rx, cy + ry), paint);
                 // Winding ridges: darker arcs for texture.
@@ -2830,61 +2852,36 @@ public class Ha {
         }
         private void drawStrands(Canvas canvas, int w, int h,
                 long now, float dt) {
-            float swayAmp = Math.min(10f, gustMph * 0.55f);
+            // Sway capped tiny: alignment beats motion --
+            // lit bulbs must stay seated on the dark bulbs.
+            float swayAmp = Math.min(1.5f, gustMph * 0.08f);
             for (StrandFx st : strands) {
                 float a = step(st.key, st.target, dt, 3.2f)
                         * theme.glowScale;
                 if (a <= 0.01f) continue; // plate bulbs stay dark
                 float[] pts = st.pts;
-                // Bulbs spaced along polyline by arc length.
-                float total = 0;
-                for (int i = 0; i + 3 < pts.length; i += 2)
-                    total += (float) Math.hypot(
-                            (pts[i + 2] - pts[i]) * dispW(w, h),
-                            (pts[i + 3] - pts[i + 1]) * dispH(w, h));
-                int bulbs = Math.max(6, (int) (total / (w * 0.026f)));
-                for (int b = 0; b <= bulbs; b++) {
-                    float dist = total * b / bulbs;
-                    float bx = mapX(pts[0], w, h);
-                    float by = mapY(pts[1], w, h);
-                    float acc = 0;
-                    for (int i = 0; i + 3 < pts.length; i += 2) {
-                        float seg = (float) Math.hypot(
-                                (pts[i + 2] - pts[i]) * dispW(w, h),
-                                (pts[i + 3] - pts[i + 1]) * dispH(w, h));
-                        if (acc + seg >= dist || i + 5 >= pts.length) {
-                            float t = seg == 0 ? 0
-                                    : Math.min(1f, (dist - acc) / seg);
-                            bx = mapX(pts[i]
-                                    + (pts[i + 2] - pts[i]) * t, w, h);
-                            by = mapY(pts[i + 1]
-                                    + (pts[i + 3] - pts[i + 1]) * t,
-                                    w, h);
-                            break;
-                        }
-                        acc += seg;
-                    }
-                    // Hang below wire + wind sway + twinkle.
-                    float sway = (float) Math.sin(
-                            now / 900.0 + b * 0.7) * swayAmp
-                            * (0.4f + 0.6f * (b % 3) / 2f);
-                    bx += sway;
-                    by += h * 0.002f;
+                // pts ARE the dark bulb centers extracted from
+                // the plate: light each one exactly in place.
+                for (int b = 0; b + 1 < pts.length; b += 2) {
+                    float bx = mapX(pts[b], w, h);
+                    float by = mapY(pts[b + 1], w, h);
+                    bx += (float) Math.sin(now / 900.0 + b * 0.7)
+                            * swayAmp;
                     float variance = 0.82f + 0.18f
-                            * ((b * 2654435761L % 100) / 100f);
+                            * (((b / 2) * 2654435761L % 100) / 100f);
                     float twinkle = 0.92f + 0.08f * (float) Math.sin(
                             now / 620.0 + b * 1.93);
                     float ba = a * variance * twinkle;
                     int warm = theme.warm;
                     paint.setShader(new RadialGradient(bx, by,
-                            w * 0.016f, withAlpha(warm, ba * 0.55f),
+                            w * 0.013f, withAlpha(warm, ba * 0.55f),
                             Color.TRANSPARENT, Shader.TileMode.CLAMP));
                     paint.setStyle(Paint.Style.FILL);
-                    canvas.drawCircle(bx, by, w * 0.016f, paint);
+                    canvas.drawCircle(bx, by, w * 0.013f, paint);
                     paint.setShader(null);
                     paint.setColor(withAlpha(Color.rgb(255, 230, 175),
                             Math.min(1f, ba)));
-                    canvas.drawCircle(bx, by, w * 0.0042f, paint);
+                    canvas.drawCircle(bx, by, w * 0.0038f, paint);
                 }
             }
         }

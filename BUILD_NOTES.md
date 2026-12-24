@@ -1093,3 +1093,48 @@ Locked untouched: window glows, RGB strip, savers full-screen,
 EcoFlow plate, Weather layout, HA bottom menu. Tests 553/554
 (1 pre-existing date-expired NWS fixture). Not on-device
 confirmed.
+
+## v2.15.4/code48 walkthrough fix pass 3 (Dec 23, 2026 evening)
+Matthew walked v2.15.3: "Really put your all in lining those
+string lights up, and making it perfect." (1) Strand method
+changed: bulb centers extracted from plate pixels
+(visual-grounding detection on blessed base, garden 24 /
+pool 15 / pub edges 7+6), drawStrands lights EACH center
+exactly -- arc interpolation + hang offset deleted, sway
+capped 1.5px. Composite proofs eyeballed:
+~/workspace/ha-house/alignment-proof/. (2) Overhead: dark
+strand redrawn on all 10 backyard plates as TWO
+corner-to-corner runs (shed corners -> gazebo corners),
+old single sag narrow-mask erased; lit bulbs = drawn dark
+bulb centers. Base saved original-backyard-v4.webp.
+(3) Neon glow dialed to middle (alpha .88->.40, radius
+.85->.58, core .45->.20; Miller Lite blue / IC Light
+yellow / bottle yellow-orange, bottle coords corrected).
+(4) Bar-glow/overhead coupling: optimistic local toggle
+state + immediate render, each switch drives only its own
+glow instantly, no poll wait. (5) Spool tint recentered on
+winding bands, translucent wash alpha .52 (texture shows),
+not solid discs. Locked untouched: window glows, RGB,
+savers, EcoFlow, Weather, bottom menu, moon pages, menu
+rows, Split-Flap, Fallout. Tests 554/554. NOT on-device
+confirmed.
+
+## v2.15.5/code49 overhead orange-line correction (Dec 23, 2026 evening)
+Matthew annotated screenshot: overhead SHOULD be exactly where
+he drew two ORANGE LINES -- two SHORT near-horizontal runs in
+the GAP between shed and gazebo at eave height, much lower/
+shorter than v2.15.4 above-roof corner runs. Garden + Pool
+"look a lot better" -- untouched. Orange lines template-mapped
+to plate coords: far run (0.564,0.600)->(0.658,0.600), near
+run (0.548,0.620)->(0.626,0.633), slight sag, 6 dark teardrop
+bulbs each. All 10 backyard plates: above-roof strand removed
+(image-edit band composite y.47-.595 feathered, rest of plate
+pixel-preserved), new dark strands drawn exact, lit overlay
+points = drawn bulb centers (STR_OVER_A/B). Base saved
+original-backyard-v5.webp; redo-themes sources updated.
+Proofs: alignment-proof/backyard-orange-lines-compare.png
+(Matthew annotated vs new lit, same crop) +
+backyard-original-lit-v2155.png. Locked untouched: garden/
+pool strands, windows, RGB, neon dial, decoupled toggles,
+spools, moon, menus, savers, Weather, EcoFlow, Fallout.
+Tests 554/554. NOT on-device confirmed.
