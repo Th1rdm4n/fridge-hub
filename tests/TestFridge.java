@@ -1787,6 +1787,159 @@ public class TestFridge {
                 Screensaver.flapFit("", 100, 20).equals("")
                 && Screensaver.flapFit(null, 100, 20).equals(""));
 
+        // ---- v2.15.7 fix 1: Printer stat-row formatting ----
+        check("eta drops total+seconds",
+                HaFmt.shortEta("02h 21m 25s / 04h 00m 56s")
+                        .equals("02h 21m"));
+        check("eta plain h/m/s",
+                HaFmt.shortEta("2h 5m 9s").equals("02h 05m"));
+        check("eta colon form",
+                HaFmt.shortEta("2:21:25").equals("2:21"));
+        check("eta minutes only",
+                HaFmt.shortEta("45m 10s").equals("45m"));
+        check("eta null/unavailable",
+                HaFmt.shortEta(null).equals("--")
+                && HaFmt.shortEta("unavailable").equals("--")
+                && HaFmt.shortEta("").equals("--"));
+        check("temp pair rounds",
+                HaFmt.shortTemp("220.12 / 220.0", "°C")
+                        .equals("220°/220°"));
+        check("temp single rounds",
+                HaFmt.shortTemp("54.91", "°C").equals("55°C"));
+        check("temp null/unavailable",
+                HaFmt.shortTemp(null, "°C").equals("--")
+                && HaFmt.shortTemp("unknown", "°C").equals("--"));
+        check("temp garbage passthrough",
+                HaFmt.shortTemp("heating", "°C").equals("heating°C"));
+
+        // ---- v2.15.7 fixes 4+7: strand fixture geometry ----
+        check("garden 18 bulbs", HaFmt.STR_GARDEN.length == 36);
+        check("overhead runs 6+6",
+                HaFmt.STR_OVER_A.length == 12
+                && HaFmt.STR_OVER_B.length == 12);
+        check("pool 21 bulbs", HaFmt.STR_POOL.length == 42);
+        boolean overOk = true;
+        for (int i = 0; i < HaFmt.STR_OVER_A.length; i += 2) {
+            float x = HaFmt.STR_OVER_A[i], y = HaFmt.STR_OVER_A[i + 1];
+            // Far run inside the locked orange-line span, bulbs
+            // hanging just below the (0.564,0.600)-(0.658,0.600)
+            // wire; nothing over the shed roof (x < 0.56).
+            if (x < 0.560f || x > 0.660f || y < 0.598f || y > 0.620f)
+                overOk = false;
+        }
+        for (int i = 0; i < HaFmt.STR_OVER_B.length; i += 2) {
+            float x = HaFmt.STR_OVER_B[i], y = HaFmt.STR_OVER_B[i + 1];
+            if (x < 0.548f || x > 0.633f || y < 0.620f || y > 0.645f)
+                overOk = false;
+        }
+        check("overhead only in shed-gazebo gap", overOk);
+        boolean mono = true;
+        float[][] strands = {HaFmt.STR_GARDEN, HaFmt.STR_POOL};
+        for (float[] s : strands)
+            for (int i = 2; i < s.length; i += 2)
+                if (s[i] <= s[i - 2]) mono = false;
+        check("garden/pool x strictly increasing", mono);
+        boolean below = true;
+        // Every garden bulb hangs BELOW the old wire-line
+        // markup (v2.15.6 stroke y at same x was <= 0.737).
+        for (int i = 1; i < HaFmt.STR_GARDEN.length; i += 2)
+            if (HaFmt.STR_GARDEN[i] < 0.700f) below = false;
+        check("garden bulbs at fixture depth", below);
+
+        // ---- v2.15.7 fix 5: pub mask asset sizes ----
+        String resDir = "app/src/main/res/drawable-nodpi/";
+        String[] maskNames = {"mask_miller_lite", "mask_ic_light",
+                "mask_ic_bottle"};
+        long totalMaskBytes = 0;
+        boolean maskDimsOk = true;
+        for (int i = 0; i < maskNames.length; i++) {
+            for (String suf : new String[]{"", "_halo"}) {
+                java.awt.image.BufferedImage im = javax.imageio.ImageIO
+                        .read(new java.io.File(
+                                resDir + maskNames[i] + suf + ".png"));
+                check("mask png readable " + maskNames[i] + suf,
+                        im != null);
+                if (im == null) { maskDimsOk = false; continue; }
+                totalMaskBytes += HaFmt.decodedBytes(
+                        im.getWidth(), im.getHeight());
+                // <= ~2.3x the on-screen size at the Duet stage.
+                float mdw = HaFmt.MASK_RECTS[i + 1][2] * HaFmt.STAGE_W;
+                float mdh = HaFmt.MASK_RECTS[i + 1][3] * HaFmt.STAGE_H;
+                if (im.getWidth() > mdw * 2.3f + 8
+                        || im.getHeight() > mdh * 2.3f + 8)
+                    maskDimsOk = false;
+            }
+        }
+        check("mask assets <= ~2.3x display size", maskDimsOk);
+        check("mask decoded total < 3.5MB (was ~26MB)",
+                totalMaskBytes > 0 && totalMaskBytes < 3_500_000L);
+        check("mask decodedBytes math",
+                HaFmt.decodedBytes(100, 50) == 20000L);
+
+        // ---- v2.15.7 fix 3: sky masks exist + behave ----
+        String[] skyThemes = {"original", "frank_miller", "dr_seuss",
+                "minecraft", "christmas", "fortnite", "silkscreen",
+                "fallout", "giger", "borderlands"};
+        String[] skyPages = {"home", "climate", "backyard", "weather"};
+        boolean skyExist = true;
+        for (String t : skyThemes) for (String p : skyPages) {
+            java.io.File f = new java.io.File(
+                    resDir + "skymask_" + t + "_" + p + ".png");
+            if (!f.exists()) skyExist = false;
+        }
+        check("all 40 sky masks bundled", skyExist);
+        java.awt.image.BufferedImage homeMask = javax.imageio.ImageIO
+                .read(new java.io.File(resDir
+                        + "skymask_original_home.png"));
+        check("home sky mask 400x225", homeMask != null
+                && homeMask.getWidth() == 400
+                && homeMask.getHeight() == 225);
+        // Alpha sampler over the mask (ARGB int).
+        java.util.function.BiFunction<Float, Float, Integer> alphaAt =
+                (fx, fy) -> (homeMask.getRGB(
+                        Math.min(399, (int) (fx * 400)),
+                        Math.min(224, (int) (fy * 225))) >>> 24);
+        check("home mask: moon spot (0.86,0.11) is sky",
+                alphaAt.apply(0.86f, 0.11f) > 200);
+        check("home mask: tree canopy (0.28,0.15) is not sky",
+                alphaAt.apply(0.28f, 0.15f) < 60);
+        check("home mask: house body (0.30,0.60) is not sky",
+                alphaAt.apply(0.30f, 0.60f) < 60);
+        check("home mask: above gable (0.665,0.15) is sky",
+                alphaAt.apply(0.665f, 0.15f) > 200);
+        java.awt.image.BufferedImage cliMask = javax.imageio.ImageIO
+                .read(new java.io.File(resDir
+                        + "skymask_original_climate.png"));
+        int cliSky = (cliMask.getRGB(
+                (int) (0.75f * 400), (int) (0.15f * 225)) >>> 24);
+        int cliWall = (cliMask.getRGB(
+                (int) (0.10f * 400), (int) (0.11f * 225)) >>> 24);
+        check("climate mask: outdoor sky (0.75,0.15) is sky",
+                cliSky > 200);
+        check("climate mask: furnace wall (0.10,0.11) is not sky",
+                cliWall < 60);
+
+        // ---- v2.15.7 fix 8: addParams description overload ----
+        String[][] evParams = ShiftEntry.addParams("Party",
+                1767225600000L, 1767229200000L, "Home", "",
+                "kelly@example.com", true, "Bring cups");
+        boolean descOk = false, titleOk = false;
+        for (String[] kv : evParams) {
+            if (kv[0].equals("description")
+                    && kv[1].equals("Bring cups")) descOk = true;
+            if (kv[0].equals("title") && kv[1].equals("Party"))
+                titleOk = true;
+        }
+        check("addParams carries notes as description", descOk);
+        check("addParams keeps event title (no shift default)",
+                titleOk);
+        String[][] shParams = ShiftEntry.addParams("",
+                1767225600000L, 1767229200000L, "", "", "", false);
+        boolean shDesc = false;
+        for (String[] kv : shParams)
+            if (kv[0].equals("description")
+                    && kv[1].equals(ShiftEntry.DESCRIPTION)) shDesc = true;
+        check("addParams default description unchanged", shDesc);
 
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);

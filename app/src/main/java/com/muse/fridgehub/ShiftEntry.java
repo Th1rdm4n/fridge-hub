@@ -164,13 +164,27 @@ public final class ShiftEntry {
     public static String[][] addParams(String title, long startMs, long endMs,
                                        String location, String calendar,
                                        String inviteEmail, boolean sendInvites) {
+        return addParams(title, startMs, endMs, location, calendar,
+                inviteEmail, sendInvites, DESCRIPTION);
+    }
+
+    /** Same as above with a caller-supplied description (the
+     *  Calendar tab's Add Event notes, v2.15.7 fix 8). Blank
+     *  notes fall back to the standard DESCRIPTION line. The
+     *  script side (addShift_) already accepts description. */
+    public static String[][] addParams(String title, long startMs, long endMs,
+                                       String location, String calendar,
+                                       String inviteEmail, boolean sendInvites,
+                                       String description) {
         return new String[][]{
                 {"title", title == null || title.trim().length() == 0
                         ? DEFAULT_TITLE : title.trim()},
                 {"start", isoUtc(startMs)},
                 {"end", isoUtc(endMs)},
                 {"location", location == null ? "" : location.trim()},
-                {"description", DESCRIPTION},
+                {"description", description == null
+                        || description.trim().length() == 0
+                        ? DESCRIPTION : description.trim()},
                 {"calendar", calendar == null ? "" : calendar.trim()},
                 {"inviteEmail", inviteEmail == null ? "" : inviteEmail.trim()},
                 {"sendInvites", sendInvites ? "true" : "false"}};

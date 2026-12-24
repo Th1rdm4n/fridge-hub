@@ -2360,6 +2360,323 @@ public class MainActivity extends Activity {
         } });
     }
 
+    /** Add Event (v2.15.7 fix 8, Matthew Dec 24): the "+"
+     *  button in the Calendar TODAY box. Same form language and
+     *  the SAME Apps Script save path as Add Shift (addShift
+     *  action -> Google Calendar, Kelly invited the same way);
+     *  the notes field rides the event description. One screen
+     *  on the Duet: compact fields, wheels for times, ‹ ›
+     *  steppers for the date. */
+    private void showAddEvent(final long dayMs) {
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(0, dp(2), 0, dp(2));
+
+            final EditText titleF = new EditText(this);
+            titleF.setHint("Event title");
+            titleF.setTextSize(17);
+            titleF.setSingleLine(true);
+            styleFieldCompact(titleF);
+            box.addView(eyebrow("TITLE", Retro.FADED));
+            box.addView(titleF,
+                    new LinearLayout.LayoutParams(-1, -2));
+
+            // Date stepper row (the form opens on the focused
+            // calendar day; steppers move it a day at a time).
+            final long[] evDay = {startOfDay(dayMs)};
+            TextView dateLab = eyebrow("DATE", Retro.FADED);
+            dateLab.setPadding(0, dp(6), 0, 0);
+            box.addView(dateLab);
+            LinearLayout dateRow = new LinearLayout(this);
+            dateRow.setOrientation(LinearLayout.HORIZONTAL);
+            dateRow.setGravity(Gravity.CENTER_VERTICAL);
+            dateRow.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
+            dateRow.setPadding(dp(8), dp(4), dp(8), dp(4));
+            final TextView dateVal = text("", 18, Retro.CHOC, true);
+            dateVal.setGravity(Gravity.CENTER);
+            TextView prevD = text("‹", 30, Retro.ORANGE_DARK, true);
+            prevD.setGravity(Gravity.CENTER);
+            prevD.setClickable(true);
+            prevD.setPadding(dp(14), dp(2), dp(14), dp(2));
+            TextView nextD = text("›", 30, Retro.ORANGE_DARK, true);
+            nextD.setGravity(Gravity.CENTER);
+            nextD.setClickable(true);
+            nextD.setPadding(dp(14), dp(2), dp(14), dp(2));
+            dateRow.addView(prevD);
+            dateRow.addView(dateVal,
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            dateRow.addView(nextD);
+            box.addView(dateRow);
+
+            final EditText locF = new EditText(this);
+            locF.setHint("Location (optional)");
+            locF.setTextSize(17);
+            locF.setSingleLine(true);
+            styleFieldCompact(locF);
+            TextView locLab = eyebrow("LOCATION", Retro.FADED);
+            locLab.setPadding(0, dp(6), 0, 0);
+            box.addView(locLab);
+            box.addView(locF,
+                    new LinearLayout.LayoutParams(-1, -2));
+
+            final EditText notesF = new EditText(this);
+            notesF.setHint("Notes (optional)");
+            notesF.setTextSize(17);
+            notesF.setSingleLine(true);
+            styleFieldCompact(notesF);
+            TextView notesLab = eyebrow("NOTES", Retro.FADED);
+            notesLab.setPadding(0, dp(6), 0, 0);
+            box.addView(notesLab);
+            box.addView(notesF,
+                    new LinearLayout.LayoutParams(-1, -2));
+
+            String[] mins = {"00", "15", "30", "45"};
+            String[] ampm = {"AM", "PM"};
+            final NumberPicker sHour = wheel(1, 12, 6, null);
+            final NumberPicker sMin = wheel(0, 3, 0, mins);
+            final NumberPicker sAmPm = wheel(0, 1, 1, ampm);
+            final NumberPicker eHour = wheel(1, 12, 7, null);
+            final NumberPicker eMin = wheel(0, 3, 0, mins);
+            final NumberPicker eAmPm = wheel(0, 1, 1, ampm);
+
+            LinearLayout wheels = new LinearLayout(this);
+            wheels.setOrientation(LinearLayout.HORIZONTAL);
+            wheels.setGravity(Gravity.CENTER);
+            LinearLayout startCol = new LinearLayout(this);
+            startCol.setOrientation(LinearLayout.VERTICAL);
+            startCol.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
+            startCol.setPadding(dp(10), dp(6), dp(10), dp(6));
+            TextView sLab = eyebrow("START", Retro.ORANGE_DARK);
+            sLab.setGravity(Gravity.CENTER);
+            startCol.addView(sLab);
+            LinearLayout sRow = new LinearLayout(this);
+            sRow.setOrientation(LinearLayout.HORIZONTAL);
+            sRow.addView(wheelCol("Hour", sHour));
+            sRow.addView(wheelCol("Min", sMin));
+            sRow.addView(wheelCol("", sAmPm));
+            startCol.addView(sRow);
+            wheels.addView(startCol);
+            TextView arrow = text("  →  ", 26, Retro.CHOC, true);
+            wheels.addView(arrow);
+            LinearLayout endCol = new LinearLayout(this);
+            endCol.setOrientation(LinearLayout.VERTICAL);
+            endCol.setBackground(cellBg(Retro.CREAM, Retro.LINE_GREY, 1));
+            endCol.setPadding(dp(10), dp(6), dp(10), dp(6));
+            TextView eLab = eyebrow("END", Retro.ORANGE_DARK);
+            eLab.setGravity(Gravity.CENTER);
+            endCol.addView(eLab);
+            LinearLayout eRow = new LinearLayout(this);
+            eRow.setOrientation(LinearLayout.HORIZONTAL);
+            eRow.addView(wheelCol("Hour", eHour));
+            eRow.addView(wheelCol("Min", eMin));
+            eRow.addView(wheelCol("", eAmPm));
+            endCol.addView(eRow);
+            wheels.addView(endCol);
+            LinearLayout.LayoutParams wheelsLp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            wheelsLp.setMargins(0, dp(8), 0, dp(4));
+            box.addView(wheels, wheelsLp);
+
+            final TextView summary = text("", 19, Retro.CHOC, true);
+            summary.setGravity(Gravity.CENTER);
+            box.addView(summary);
+            final TextView status = text("", 15, Retro.DEEP_RED, false);
+            status.setGravity(Gravity.CENTER);
+            status.setVisibility(View.GONE);
+            box.addView(status);
+
+            final CheckBox invite = new CheckBox(this);
+            invite.setText("Invite Kelly (shows on her phone)");
+            styleCheck(invite);
+            invite.setChecked(true);
+            invite.setTextSize(16);
+            invite.setMinHeight(dp(40));
+            LinearLayout.LayoutParams invLp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            invLp.setMargins(0, dp(4), 0, 0);
+            box.addView(invite, invLp);
+            final EditText inviteF = new EditText(this);
+            inviteF.setText(prefs.getString("shift_invite_email", ""));
+            inviteF.setHint("Kelly's email");
+            inviteF.setTextSize(16);
+            inviteF.setSingleLine(true);
+            inviteF.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            styleFieldCompact(inviteF);
+            LinearLayout.LayoutParams emailLp =
+                    new LinearLayout.LayoutParams(-1, -2);
+            emailLp.setMargins(0, dp(2), 0, dp(2));
+            box.addView(inviteF, emailLp);
+
+            final Runnable refreshSummary = new Runnable() {
+                public void run() {
+                    dateVal.setText(new SimpleDateFormat(
+                            "EEEE, MMMM d, yyyy", Locale.US)
+                            .format(new Date(evDay[0])));
+                    ShiftEntry.Times t = ShiftEntry.buildTimes(evDay[0],
+                            sHour.getValue(), sMin.getValue() * 15,
+                            sAmPm.getValue() == 1,
+                            eHour.getValue(), eMin.getValue() * 15,
+                            eAmPm.getValue() == 1);
+                    summary.setText(ShiftEntry.summary(t));
+                    status.setText(t.error);
+                    status.setVisibility(t.error.length() > 0
+                            ? View.VISIBLE : View.GONE);
+                }
+            };
+            prevD.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    evDay[0] -= 86400000L; refreshSummary.run();
+                } });
+            nextD.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    evDay[0] += 86400000L; refreshSummary.run();
+                } });
+            NumberPicker.OnValueChangeListener wheelChanged =
+                    new NumberPicker.OnValueChangeListener() {
+                        public void onValueChange(NumberPicker p,
+                                                  int oldV, int newV) {
+                            refreshSummary.run();
+                        }
+                    };
+            sHour.setOnValueChangedListener(wheelChanged);
+            sMin.setOnValueChangedListener(wheelChanged);
+            sAmPm.setOnValueChangedListener(wheelChanged);
+            eHour.setOnValueChangedListener(wheelChanged);
+            eMin.setOnValueChangedListener(wheelChanged);
+            eAmPm.setOnValueChangedListener(wheelChanged);
+            refreshSummary.run();
+
+            ScrollView sv = new ScrollView(this);
+            sv.setClipChildren(true);
+            sv.setClipToPadding(true);
+            sv.setFillViewport(false);
+            box.setClipChildren(true);
+            sv.addView(box, new ScrollView.LayoutParams(-1, -2));
+            final FridgeDialog dlg = new FridgeDialog("Add event")
+                    .view(sv).tall()
+                    .widthFraction(narrow() ? 0.94 : 0.72)
+                    .button("Cancel", BTN_TEXT, null)
+                    .button("SAVE EVENT", BTN_PRIMARY, null, false);
+            final TextView save = dlg.primaryBtn;
+            // Not connected: say so IN the form and disable
+            // save, instead of failing silently (fix 8 spec).
+            final boolean connected = GoogleSheets.connected(this);
+            if (!connected) {
+                save.setEnabled(false);
+                status.setVisibility(View.VISIBLE);
+                status.setText("Google Sheet isn't connected — "
+                        + "⚙ Settings → SHARED GOOGLE SHEET → CONNECT. "
+                        + "Events save to the family calendar through "
+                        + "that connection.");
+            }
+            save.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            String title =
+                                    titleF.getText().toString().trim();
+                            if (title.length() == 0) {
+                                status.setVisibility(View.VISIBLE);
+                                status.setText("Give the event a title.");
+                                return;
+                            }
+                            ShiftEntry.Times t = ShiftEntry.buildTimes(
+                                    evDay[0],
+                                    sHour.getValue(), sMin.getValue() * 15,
+                                    sAmPm.getValue() == 1,
+                                    eHour.getValue(), eMin.getValue() * 15,
+                                    eAmPm.getValue() == 1);
+                            if (t.error.length() > 0) {
+                                status.setVisibility(View.VISIBLE);
+                                status.setText(t.error);
+                                return;
+                            }
+                            String inviteEmail =
+                                    inviteF.getText().toString().trim();
+                            if (invite.isChecked()
+                                    && !ShiftEntry.looksLikeEmail(inviteEmail)) {
+                                status.setVisibility(View.VISIBLE);
+                                status.setText("Enter Kelly's email to "
+                                        + "invite her, or uncheck the invite.");
+                                return;
+                            }
+                            if (!GoogleSheets.connected(MainActivity.this)) {
+                                status.setVisibility(View.VISIBLE);
+                                status.setText("Google Sheet isn't "
+                                        + "connected — ⚙ Settings → SHARED "
+                                        + "GOOGLE SHEET → CONNECT first.");
+                                return;
+                            }
+                            prefs.edit().putString("shift_invite_email",
+                                    inviteEmail).apply();
+                            save.setEnabled(false);
+                            save.setText("SAVING…");
+                            status.setText("");
+                            status.setVisibility(View.GONE);
+                            saveEvent(dlg, save, status, title,
+                                    locF.getText().toString(),
+                                    notesF.getText().toString(), t,
+                                    invite.isChecked() ? inviteEmail : "",
+                                    invite.isChecked());
+                        }
+                    });
+            dlg.show();
+        } catch (Exception e) {
+            Logg.log("add event dialog error: " + e);
+            toast("Couldn't open add-event: " + e.getMessage());
+        }
+    }
+
+    private void saveEvent(final FridgeDialog dlg, final TextView save,
+                           final TextView status, final String title,
+                           final String location, final String notes,
+                           final ShiftEntry.Times t,
+                           final String inviteEmail,
+                           final boolean sendInvites) {
+        final String calendar =
+                prefs.getString("keegan_calendar_target", "").trim();
+        bg(new Runnable() { public void run() {
+            try {
+                String body = GoogleSheets.addShift(MainActivity.this,
+                        title, t.startMs, t.endMs, location, calendar,
+                        inviteEmail, sendInvites,
+                        notes.trim().length() == 0
+                                ? ShiftEntry.DESCRIPTION
+                                : notes.trim() + "\n"
+                                        + ShiftEntry.DESCRIPTION);
+                final String calName = ShiftEntry.parseCalendarName(body);
+                ui(new Runnable() { public void run() {
+                    dlg.dismiss();
+                    toast("Event added to Google Calendar"
+                            + (calName.length() > 0
+                                    ? " (" + calName + ")" : "")
+                            + (sendInvites ? " — Kelly invited" : "")
+                            + ". The calendar feed may take a while "
+                            + "to catch up.");
+                    Logg.log("event added via add-event");
+                    refreshCalendar(true);
+                    render();
+                } });
+            } catch (final Exception e) {
+                Logg.log("add event failed: " + e.getMessage());
+                ui(new Runnable() { public void run() {
+                    save.setEnabled(true);
+                    save.setText("SAVE EVENT");
+                    status.setVisibility(View.VISIBLE);
+                    if (ShiftEntry.isUnknownAction(e.getMessage())) {
+                        status.setText("Apps Script needs the new "
+                                + "Code.gs — see the popup.");
+                        infoDialog("One-time Apps Script update",
+                                ShiftEntry.REDEPLOY_HELP, "OK");
+                    } else {
+                        status.setText("Couldn't add event: "
+                                + e.getMessage());
+                    }
+                } });
+            }
+        } });
+    }
+
     /** Tap an upcoming shift: details + delete. */
     private void showShiftOptions(final ICal.Event e) {
         try {
@@ -5311,7 +5628,27 @@ public class MainActivity extends Activity {
         // the page itself stays one screen.
         rail.addView(panelScroll(agenda),
                 new LinearLayout.LayoutParams(-1, 0, 1f));
-        body.addView(rail, railLp);
+        // v2.15.7 fix 8: Add Event icon in the bottom-right
+        // corner of the TODAY / selected-day box (Matthew
+        // Dec 24). Floats over the rail via a FrameLayout wrap;
+        // opens the add-event form for the focused day.
+        FrameLayout railWrap = new FrameLayout(this);
+        railWrap.addView(rail, new FrameLayout.LayoutParams(-1, -1));
+        final long evDay = focusDay;
+        TextView addEv = dtext("+", 30, Color.WHITE, true);
+        addEv.setGravity(Gravity.CENTER);
+        addEv.setBackground(rounded(Retro.ORANGE, 26));
+        addEv.setElevation(dp(6));
+        addEv.setClickable(true);
+        addEv.setContentDescription("Add event");
+        addEv.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showAddEvent(evDay); } });
+        FrameLayout.LayoutParams alp =
+                new FrameLayout.LayoutParams(dp(52), dp(52));
+        alp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+        alp.setMargins(0, 0, dp(14), dp(14));
+        railWrap.addView(addEv, alp);
+        body.addView(railWrap, railLp);
         page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
     }
 

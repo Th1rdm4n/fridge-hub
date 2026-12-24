@@ -541,6 +541,14 @@ public class Ha {
             TextView v = tv(value, 21, Color.WHITE, true);
             v.setSingleLine(true);
             v.setGravity(Gravity.CENTER);
+            // v2.15.7 fix 1: shrink-to-fit instead of clipping
+            // (ETA / nozzle temp were cut mid-value on the
+            // Printer row). Autosize is native on API 26+.
+            try {
+                v.setAutoSizeTextTypeUniformWithConfiguration(
+                        12, 21, 1,
+                        android.util.TypedValue.COMPLEX_UNIT_SP);
+            } catch (Exception e) { /* keep fixed 21sp */ }
             c.addView(v);
             return c;
         }
@@ -966,11 +974,55 @@ public class Ha {
             return R.drawable.ha_house;
         }
 
+        // Sky-silhouette masks (v2.15.7 fix 3): one 400x225
+        // alpha mask per theme x page, generated from the
+        // shipped plates (column skyline trace; themes whose
+        // art defeats the trace carry the Original silhouette,
+        // geometry is preserved across themes). Cached for the
+        // process lifetime; any failure yields null = the disc
+        // draws unclipped, exactly like v2.15.6.
+        private static final Map<String, android.graphics.Bitmap>
+                SKY_CACHE = new HashMap<String, android.graphics.Bitmap>();
+        private android.graphics.Bitmap skyMaskFor(String p) {
+            String key = (p.equals("Home") || p.equals("Test"))
+                    ? "home" : p.toLowerCase(Locale.US);
+            if (!(key.equals("home") || key.equals("climate")
+                    || key.equals("backyard")
+                    || key.equals("weather"))) return null;
+            String name = "skymask_" + theme.id + "_" + key;
+            if (SKY_CACHE.containsKey(name)) return SKY_CACHE.get(name);
+            android.graphics.Bitmap b = null;
+            try {
+                int id = getResources().getIdentifier(name,
+                        "drawable", act.getPackageName());
+                if (id == 0 && !theme.id.equals("original"))
+                    id = getResources().getIdentifier(
+                            "skymask_original_" + key, "drawable",
+                            act.getPackageName());
+                if (id != 0) b = android.graphics.BitmapFactory
+                        .decodeResource(getResources(), id);
+            } catch (Throwable t) { b = null; }
+            SKY_CACHE.put(name, b);
+            return b;
+        }
+
         private void render() {
             try {
                 setBackgroundColor(theme.bar);
                 bg.setImage(bgRes(page));
                 bg.beginFrame();
+                // v2.15.7 fix 5: decode the pub photo masks NOW,
+                // during page construction inside this try/catch
+                // -- never lazily in the draw pass (the v2.15.6
+                // Bar Lights #1 OOM crash). Failure just arms the
+                // neon fallback inside BgFrame.
+                if (page.equals("Pub Shed") || page.equals("Test")) {
+                    try { BgFrame.ensureMasks(getResources()); }
+                    catch (Throwable t) { /* neon fallback */ }
+                }
+                // v2.15.7 fix 3: per-page sky-silhouette mask
+                // for the sun/moon disc (null = unclipped).
+                bg.skyMask = skyMaskFor(page);
                 if (page.equals("Home") || page.equals("Backyard")
                         || page.equals("Weather")) {
                     bg.skyBodies = true;
@@ -1331,10 +1383,12 @@ public class Ha {
                 bg.strand("pool", STR_POOL, on);
             } else {
                 float neon = (Integer) st[12] == 1 ? 1f : 0f;
-                bg.photoGlow("bar1a", 1, 0.3244f, 0.1689f, 0.0756f,
-                        0.1000f, neon, -1f, -1f);
-                bg.photoGlow("bar1b", 2, 0.4538f, 0.0789f, 0.1031f,
-                        0.1267f, neon, 0.1111f, -1f);
+                bg.photoGlow("bar1a", 1, HaFmt.MASK_RECTS[1][0],
+                        HaFmt.MASK_RECTS[1][1], HaFmt.MASK_RECTS[1][2],
+                        HaFmt.MASK_RECTS[1][3], neon, -1f, -1f);
+                bg.photoGlow("bar1b", 2, HaFmt.MASK_RECTS[2][0],
+                        HaFmt.MASK_RECTS[2][1], HaFmt.MASK_RECTS[2][2],
+                        HaFmt.MASK_RECTS[2][3], neon, 0.1111f, -1f);
                 bg.photoGlow("bar2", 3, 0.6875f, 0.1778f, 0.0300f,
                         0.1700f, neon, -1f, 0.7175f);
                 bg.strand("pubover", STR_PUB_EAVE,
@@ -1515,9 +1569,9 @@ public class Ha {
                 public void onClick(View v) { go("Backyard"); }
             });
             LinearLayout master = glassCard();
+            // Title only -- the "Window dark" subtitle is gone
+            // (Matthew Dec 24, v2.15.7 fix 6).
             master.addView(tv("Master Bedroom", 18, Color.WHITE, true));
-            master.addView(tv("Window dark", 14,
-                    Color.argb(190, 255, 255, 255), false));
             if (absolutePage()) {
                 place(backyard, 0.06f, 0.15f, 0.18f, 0.10f, 0.68f);
                 place(master, 0.20f, 0.23f, 0.18f, 0.28f, 0.52f);
@@ -1735,7 +1789,9 @@ public class Ha {
                     fanCard,
                     menuCell("Status", action.length() == 0
                             ? "--" : action));
-            if (absolutePage()) place(climateRow, 0.04f, 0.85f, 0.92f);
+            // Full-bleed like the Printer row (v2.15.7 fix 2:
+            // the old place(..., 0.92f) stopped short right).
+            if (absolutePage()) placeFull(climateRow, 0.85f);
             else body.addView(climateRow);
         }
 
@@ -1855,15 +1911,18 @@ public class Ha {
                 bg.spoolColors[i - 1] = col;
             }
             bg.spoolsSet = true;
+            // v2.15.7 fix 1: ETA drops the "/ total" part and
+            // seconds, temps round to whole degrees (current /
+            // target) -- the raw strings clipped mid-value.
             LinearLayout printerRow = menuBar(
                     menuCell("Progress", num(state(
                             "sensor.ad5x_progreso_impresion"), "%")),
-                    menuCell("ETA", num(state(
-                            "sensor.ad5x_tiempo_de_impresion"), "")),
+                    menuCell("ETA", HaFmt.shortEta(state(
+                            "sensor.ad5x_tiempo_de_impresion"))),
                     menuCell("Filament type", fil),
-                    menuCell("Nozzle temp", num(state(
+                    menuCell("Nozzle temp", HaFmt.shortTemp(state(
                             "sensor.ad5x_temperatura_extrusor"), "°C")),
-                    menuCell("Bed temp", num(state(
+                    menuCell("Bed temp", HaFmt.shortTemp(state(
                             "sensor.ad5x_temperatura_cama"), "°C")),
                     menuCell("Status", statusP == null ? "--" : statusP));
             if (absolutePage()) {
@@ -2070,35 +2129,21 @@ public class Ha {
         private void strand(String key, String id, float[] pts) {
             bg.strand(key, pts, isOn(id) ? 1f : 0f);
         }
-        // Bulb centers extracted from the plate pixels
-        // (visual-grounding detection on the blessed base +
-        // composite proof eyeballed bulb-by-bulb, Dec 23
-        // v2.15.4). drawStrands lights EACH point exactly --
-        // no arc interpolation, no hang offset, sway capped
-        // at 1.5px -- so lit bulbs seat on the dark bulbs.
-        // v2.15.6: backyard paths REPLACED by Matthew's own
-        // markup strokes (Dec 23 11:18 PM, color-classified
-        // extraction from his annotated plate, 1:1 coords):
-        // purple = Garden, blue = Overhead (two runs),
-        // yellow = Pool (starts x .826 per his stroke; the
-        // unmarked stretch toward the gazebo stays dark).
-        private static final float[] STR_GARDEN = {
-            0.201f,0.736f, 0.218f,0.737f, 0.234f,0.739f, 0.251f,0.738f,
-            0.267f,0.737f, 0.284f,0.737f, 0.300f,0.736f, 0.317f,0.736f,
-            0.334f,0.736f, 0.350f,0.735f, 0.367f,0.733f, 0.383f,0.729f,
-            0.400f,0.729f, 0.415f,0.724f, 0.432f,0.723f, 0.448f,0.721f,
-            0.464f,0.712f, 0.480f,0.706f, 0.495f,0.700f, 0.511f,0.694f,
-            0.527f,0.687f, 0.543f,0.684f};
-        private static final float[] STR_OVER_A = {
-            0.550f,0.612f, 0.567f,0.614f, 0.574f,0.619f, 0.579f,0.615f,
-            0.587f,0.620f, 0.605f,0.614f, 0.610f,0.613f, 0.632f,0.616f};
-        private static final float[] STR_OVER_B = {
-            0.569f,0.622f, 0.579f,0.629f, 0.589f,0.631f,
-            0.598f,0.633f, 0.608f,0.634f, 0.619f,0.633f};
-        private static final float[] STR_POOL = {
-            0.826f,0.630f, 0.844f,0.638f, 0.861f,0.646f, 0.878f,0.654f,
-            0.895f,0.662f, 0.913f,0.669f, 0.930f,0.677f, 0.947f,0.685f,
-            0.965f,0.693f, 0.982f,0.701f, 0.999f,0.709f};
+        // Bulb FIXTURE centers extracted from the current
+        // plate (original-backyard-v6) by visual grounding,
+        // Dec 24 v2.15.7 -- see HaFmt for the arrays. The
+        // v2.15.6 arrays were Matthew's markup STROKE samples:
+        // they rode the wire, so the orbs lit the line while
+        // the real bulbs hung dark below it (his Dec 24
+        // close-ups). drawStrands lights EACH point exactly --
+        // no arc interpolation, sway capped at 1.5px.
+        // Overhead = ONLY the two locked orange-line runs in
+        // the shed-gazebo gap, 6 bulbs each (fix 7 regression:
+        // v2.15.6 points drifted back over the shed top).
+        private static final float[] STR_GARDEN = HaFmt.STR_GARDEN;
+        private static final float[] STR_OVER_A = HaFmt.STR_OVER_A;
+        private static final float[] STR_OVER_B = HaFmt.STR_OVER_B;
+        private static final float[] STR_POOL = HaFmt.STR_POOL;
         // Pub overhead v2.15.6: ONLY the plate's real roof-edge
         // (eave) strand lights -- bulb centers read off the
         // cleaned plate top band. The old corner-sag overlay
@@ -2170,11 +2215,17 @@ public class Ha {
             // Miller full sign incl. underline swoosh; I.C.
             // Light clipped by the door frame at top; bottle
             // clipped by the door frame at right.
-            bg.photoGlow("bar1a", 1, 0.3244f, 0.1689f, 0.0756f, 0.1000f,
+            bg.photoGlow("bar1a", 1, HaFmt.MASK_RECTS[1][0],
+                    HaFmt.MASK_RECTS[1][1], HaFmt.MASK_RECTS[1][2],
+                    HaFmt.MASK_RECTS[1][3],
                     isOn(BAR1) ? 1f : 0f, -1f, -1f);
-            bg.photoGlow("bar1b", 2, 0.4538f, 0.0789f, 0.1031f, 0.1267f,
+            bg.photoGlow("bar1b", 2, HaFmt.MASK_RECTS[2][0],
+                    HaFmt.MASK_RECTS[2][1], HaFmt.MASK_RECTS[2][2],
+                    HaFmt.MASK_RECTS[2][3],
                     isOn(BAR1) ? 1f : 0f, 0.1111f, -1f);
-            bg.photoGlow("bar2", 3, 0.6875f, 0.1778f, 0.0300f, 0.1700f,
+            bg.photoGlow("bar2", 3, HaFmt.MASK_RECTS[3][0],
+                    HaFmt.MASK_RECTS[3][1], HaFmt.MASK_RECTS[3][2],
+                    HaFmt.MASK_RECTS[3][3],
                     isOn(BAR2) ? 1f : 0f, -1f, 0.7175f);
             strand("pubover", FENCE_OVER, STR_PUB_EAVE);
             // RGB strip under TV shelf: animated flow in HA color.
@@ -2454,23 +2505,58 @@ public class Ha {
         }
         // Photo-mask bitmaps + premultiplied-blur halos, decoded
         // once (v2.15.6 pub signs from Matthew's lit photos).
+        // v2.15.7 fix 5: v2.15.6 decoded ~26MB of mask PNGs
+        // lazily INSIDE dispatchDraw the first time Bar Lights
+        // #1 lit -- OutOfMemoryError is an Error, not an
+        // Exception, so nothing caught it and the app closed
+        // (and crash-looped on Pub entry while #1 stayed on).
+        // Now: assets are downscaled to ~2x display size
+        // (~2.2MB total decoded), decode happens up front in
+        // ensureMasks (called from render(), inside its
+        // try/catch), every failure path catches Throwable,
+        // and a failed decode permanently falls back to the
+        // pre-v2.15.6 kind-2 neon glow for that sign.
         private static android.graphics.Bitmap[] maskBmp;
         private static android.graphics.Bitmap[] maskHalo;
-        private void loadMasks() {
-            if (maskBmp != null) return;
-            int[] core = {0, R.drawable.mask_miller_lite,
-                    R.drawable.mask_ic_light, R.drawable.mask_ic_bottle};
-            int[] halo = {0, R.drawable.mask_miller_lite_halo,
-                    R.drawable.mask_ic_light_halo,
-                    R.drawable.mask_ic_bottle_halo};
-            maskBmp = new android.graphics.Bitmap[4];
-            maskHalo = new android.graphics.Bitmap[4];
-            for (int i = 1; i <= 3; i++) {
-                maskBmp[i] = android.graphics.BitmapFactory.decodeResource(
-                        getResources(), core[i]);
-                maskHalo[i] = android.graphics.BitmapFactory.decodeResource(
-                        getResources(), halo[i]);
+        private static boolean maskFailed;
+        static boolean ensureMasks(android.content.res.Resources res) {
+            if (maskBmp != null) return true;
+            if (maskFailed) return false;
+            try {
+                int[] core = {0, R.drawable.mask_miller_lite,
+                        R.drawable.mask_ic_light,
+                        R.drawable.mask_ic_bottle};
+                int[] halo = {0, R.drawable.mask_miller_lite_halo,
+                        R.drawable.mask_ic_light_halo,
+                        R.drawable.mask_ic_bottle_halo};
+                android.graphics.Bitmap[] b =
+                        new android.graphics.Bitmap[4];
+                android.graphics.Bitmap[] h =
+                        new android.graphics.Bitmap[4];
+                for (int i = 1; i <= 3; i++) {
+                    b[i] = android.graphics.BitmapFactory
+                            .decodeResource(res, core[i]);
+                    h[i] = android.graphics.BitmapFactory
+                            .decodeResource(res, halo[i]);
+                    if (b[i] == null) throw new IllegalStateException(
+                            "mask decode returned null: " + i);
+                }
+                maskBmp = b; maskHalo = h;
+                return true;
+            } catch (Throwable t) {
+                maskBmp = null; maskHalo = null;
+                maskFailed = true;
+                return false;
             }
+        }
+        private void loadMasks() { ensureMasks(getResources()); }
+        /** Pre-v2.15.6 neon colors per mask id, used only if a
+         *  photo mask can never load: 1 Miller blue, 2 IC Light
+         *  yellow, 3 bottle yellow-orange. */
+        private static int maskFallbackColor(int mask) {
+            if (mask == 1) return Color.rgb(90, 150, 255);
+            if (mask == 3) return Color.rgb(255, 160, 50);
+            return Color.rgb(255, 205, 60);
         }
         static class StrandFx {
             String key; float[] pts; float target;
@@ -2490,6 +2576,9 @@ public class Ha {
         // (Matthew Dec 23: moon was persistent on all pages).
         boolean skyBodies = false;
         float moonFx = 0.86f;
+        // Sky-silhouette alpha mask for this page (v2.15.7
+        // fix 3); set by HaView.render(), null = unclipped.
+        android.graphics.Bitmap skyMask;
         float windMph = 0f, gustMph = 0f, windDir = 0f;
         float rgbTarget = 0f; int rgbBase = Color.rgb(255, 0, 180);
         final int[] spoolColors = new int[4];
@@ -2647,33 +2736,60 @@ public class Ha {
                     // Photo mask: premultiplied-blur halo layer
                     // (expanded, dimmer) + core cutout, with
                     // door-frame clipping -- mockup v2-v5 method.
-                    loadMasks();
-                    android.graphics.Bitmap core =
-                            f.mask >= 1 && f.mask <= 3
-                                    ? maskBmp[f.mask] : null;
-                    if (core == null) continue;
-                    android.graphics.Bitmap halo = maskHalo[f.mask];
-                    float x0 = mapX(f.x, w, h), y0 = mapY(f.y, w, h);
-                    float x1 = mapX(f.x + f.w, w, h);
-                    float y1 = mapY(f.y + f.h, w, h);
-                    canvas.save();
-                    float cl = 0f, ct = 0f, cr = w, cb = h;
-                    if (f.clipTop > 0f) ct = mapY(f.clipTop, w, h);
-                    if (f.clipRight > 0f) cr = mapX(f.clipRight, w, h);
-                    canvas.clipRect(cl, ct, cr, cb);
-                    if (halo != null) {
-                        float ex = (x1 - x0) * 0.10f;
-                        float ey = (y1 - y0) * 0.10f;
-                        paint.setAlpha((int) (Math.min(1f, a)
-                                * 0.55f * 255));
-                        canvas.drawBitmap(halo, null, new RectF(
-                                x0 - ex, y0 - ey, x1 + ex, y1 + ey), paint);
+                    // v2.15.7 fix 5: the whole block is guarded
+                    // by catch (Throwable) -- a decode/draw Error
+                    // here must NEVER kill the process again; it
+                    // disables photo masks and falls back to the
+                    // kind-2 neon glow for this sign.
+                    boolean drawn = false;
+                    try {
+                        loadMasks();
+                        android.graphics.Bitmap core =
+                                !maskFailed && maskBmp != null
+                                        && f.mask >= 1 && f.mask <= 3
+                                        ? maskBmp[f.mask] : null;
+                        if (core != null) {
+                            android.graphics.Bitmap halo =
+                                    maskHalo[f.mask];
+                            float x0 = mapX(f.x, w, h),
+                                    y0 = mapY(f.y, w, h);
+                            float x1 = mapX(f.x + f.w, w, h);
+                            float y1 = mapY(f.y + f.h, w, h);
+                            canvas.save();
+                            float cl = 0f, ct = 0f, cr = w, cb = h;
+                            if (f.clipTop > 0f)
+                                ct = mapY(f.clipTop, w, h);
+                            if (f.clipRight > 0f)
+                                cr = mapX(f.clipRight, w, h);
+                            canvas.clipRect(cl, ct, cr, cb);
+                            if (halo != null) {
+                                float ex = (x1 - x0) * 0.10f;
+                                float ey = (y1 - y0) * 0.10f;
+                                paint.setAlpha((int) (Math.min(1f, a)
+                                        * 0.55f * 255));
+                                canvas.drawBitmap(halo, null,
+                                        new RectF(x0 - ex, y0 - ey,
+                                                x1 + ex, y1 + ey), paint);
+                            }
+                            paint.setAlpha((int) (Math.min(1f, a)
+                                    * 255));
+                            canvas.drawBitmap(core, null,
+                                    new RectF(x0, y0, x1, y1), paint);
+                            paint.setAlpha(255);
+                            canvas.restore();
+                            drawn = true;
+                        }
+                    } catch (Throwable t) {
+                        maskFailed = true;
+                        try { canvas.restore(); }
+                        catch (Throwable t2) { /* no save pending */ }
                     }
-                    paint.setAlpha((int) (Math.min(1f, a) * 255));
-                    canvas.drawBitmap(core, null,
-                            new RectF(x0, y0, x1, y1), paint);
-                    paint.setAlpha(255);
-                    canvas.restore();
+                    if (!drawn) {
+                        Fx fb = new Fx();
+                        fb.x = f.x; fb.y = f.y; fb.w = f.w; fb.h = f.h;
+                        fb.color = maskFallbackColor(f.mask);
+                        drawNeon(canvas, fb, a, w, h);
+                    }
                 } else if (f.kind == 0) {
                     float cx = mapX(f.x, w, h), cy = mapY(f.y, w, h);
                     float r = f.w * dispW(w, h);
@@ -2688,39 +2804,7 @@ public class Ha {
                     canvas.drawCircle(cx, cy, Math.max(2.5f, w * 0.004f),
                             paint);
                 } else if (f.kind == 2) {
-                    // Neon: tube-hugging elliptical radial falloff
-                    // only -- NO rect fill, NO outline stroke (boxy
-                    // blue/yellow masks, Matthew Dec 23).
-                    float x0 = mapX(f.x, w, h), y0 = mapY(f.y, w, h);
-                    float x1 = mapX(f.x + f.w, w, h);
-                    float y1 = mapY(f.y + f.h, w, h);
-                    float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
-                    float rx = Math.max(8f, (x1 - x0) * 0.58f);
-                    float ry = Math.max(8f, (y1 - y0) * 0.58f);
-                    for (int i = 0; i < 3; i++) {
-                        float bx = x0 + (x1 - x0) * (0.22f + 0.28f * i);
-                        canvas.save();
-                        canvas.translate(bx, cy);
-                        canvas.scale(1f, ry / rx);
-                        paint.setShader(new RadialGradient(0, 0, rx,
-                                withAlpha(f.color, a * 0.40f),
-                                Color.TRANSPARENT,
-                                Shader.TileMode.CLAMP));
-                        paint.setStyle(Paint.Style.FILL);
-                        canvas.drawCircle(0, 0, rx, paint);
-                        canvas.restore();
-                    }
-                    paint.setShader(null);
-                    // Hot tube core: soft white center wash.
-                    canvas.save();
-                    canvas.translate(cx, cy);
-                    canvas.scale(1f, (ry * 0.45f) / (rx * 0.8f));
-                    paint.setShader(new RadialGradient(0, 0, rx * 0.8f,
-                            withAlpha(Color.WHITE, a * 0.20f),
-                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
-                    canvas.drawCircle(0, 0, rx * 0.8f, paint);
-                    canvas.restore();
-                    paint.setShader(null);
+                    drawNeon(canvas, f, a, w, h);
                 } else {
                     // Feathered rect fill: layered insets, no hard
                     // rectangle edge ever (mask complaint).
@@ -2837,6 +2921,43 @@ public class Ha {
                 paint.setStyle(Paint.Style.FILL);
             }
         }
+        /** Neon glow (kind 2): tube-hugging elliptical radial
+         *  falloff only -- NO rect fill, NO outline stroke
+         *  (boxy blue/yellow masks, Matthew Dec 23). Also the
+         *  fallback when a kind-3 photo mask can't load. */
+        private void drawNeon(Canvas canvas, Fx f, float a,
+                int w, int h) {
+            float x0 = mapX(f.x, w, h), y0 = mapY(f.y, w, h);
+            float x1 = mapX(f.x + f.w, w, h);
+            float y1 = mapY(f.y + f.h, w, h);
+            float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
+            float rx = Math.max(8f, (x1 - x0) * 0.58f);
+            float ry = Math.max(8f, (y1 - y0) * 0.58f);
+            for (int i = 0; i < 3; i++) {
+                float bx = x0 + (x1 - x0) * (0.22f + 0.28f * i);
+                canvas.save();
+                canvas.translate(bx, cy);
+                canvas.scale(1f, ry / rx);
+                paint.setShader(new RadialGradient(0, 0, rx,
+                        withAlpha(f.color, a * 0.40f),
+                        Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP));
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(0, 0, rx, paint);
+                canvas.restore();
+            }
+            paint.setShader(null);
+            // Hot tube core: soft white center wash.
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(1f, (ry * 0.45f) / (rx * 0.8f));
+            paint.setShader(new RadialGradient(0, 0, rx * 0.8f,
+                    withAlpha(Color.WHITE, a * 0.20f),
+                    Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawCircle(0, 0, rx * 0.8f, paint);
+            canvas.restore();
+            paint.setShader(null);
+        }
         private float neonFlicker(String key, long now) {
             Long since = onSince.get(key);
             if (since == null) return 0.97f
@@ -2851,43 +2972,91 @@ public class Ha {
         }
         private void drawSunMoon(Canvas canvas, int w, int h) {
             if (!skyBodies) return;
-            // Sun disc by azimuth/elevation when up; moon at night
-            // with phase shadow. Subtle, top of frame.
+            // Sun disc by azimuth/elevation when up; moon at
+            // night with phase shadow. Subtle, top of frame.
+            // v2.15.7 fix 3: the disc is clipped to the page's
+            // sky silhouette (skyMask) so it passes BEHIND the
+            // tree canopy, rooflines and chimneys instead of
+            // floating over them; the daytime disc is now a
+            // warm golden sun (it read as a pale moon).
             paint.setStyle(Paint.Style.FILL);
-            if (sunElev > -1f) {
+            boolean sun = sunElev > -1f;
+            boolean moon = !sun && sunElev < -6f;
+            if (!sun && !moon) return;
+            float cx, cy, r, haloR;
+            if (sun) {
                 float fx = Math.max(0.06f, Math.min(0.94f,
                         (sunAzim - 60f) / 240f));
                 float fy = Math.max(0.05f,
                         0.34f - sunElev / 130f);
-                float r = w * 0.020f;
-                paint.setShader(new RadialGradient(fx * w, fy * h,
-                        r * 3.2f, withAlpha(Color.rgb(255, 220, 150),
+                cx = fx * w; cy = fy * h; r = w * 0.020f;
+                haloR = r * 3.2f;
+            } else {
+                cx = moonFx * w; cy = 0.11f * h; r = w * 0.016f;
+                haloR = r * 2.6f;
+            }
+            if (skyMask == null) {
+                drawDisc(canvas, w, h, sun, cx, cy, r);
+                return;
+            }
+            try {
+                RectF box = new RectF(cx - haloR, cy - haloR,
+                        cx + haloR, cy + haloR);
+                int saved = canvas.saveLayer(box, null);
+                drawDisc(canvas, w, h, sun, cx, cy, r);
+                Paint mp = new Paint();
+                mp.setXfermode(new android.graphics.PorterDuffXfermode(
+                        android.graphics.PorterDuff.Mode.DST_IN));
+                canvas.drawBitmap(skyMask, null, new RectF(
+                        mapX(0f, w, h), mapY(0f, w, h),
+                        mapX(1f, w, h), mapY(1f, w, h)), mp);
+                canvas.restoreToCount(saved);
+            } catch (Throwable t) {
+                // Mask path must never break the frame: fall
+                // back to the unclipped disc.
+                try { drawDisc(canvas, w, h, sun, cx, cy, r); }
+                catch (Throwable t2) { /* give up quietly */ }
+            }
+        }
+        private void drawDisc(Canvas canvas, int w, int h,
+                boolean sun, float cx, float cy, float r) {
+            paint.setStyle(Paint.Style.FILL);
+            if (sun) {
+                // Warm golden halo + hot core with a golden
+                // rim -- unmistakably the sun (v2.15.7 fix 3;
+                // the old pale cream disc read as the moon).
+                paint.setShader(new RadialGradient(cx, cy,
+                        r * 3.2f, withAlpha(Color.rgb(255, 196, 92),
                                 0.55f), Color.TRANSPARENT,
                         Shader.TileMode.CLAMP));
-                canvas.drawCircle(fx * w, fy * h, r * 3.2f, paint);
+                canvas.drawCircle(cx, cy, r * 3.2f, paint);
                 paint.setShader(null);
-                paint.setColor(withAlpha(Color.rgb(255, 240, 200), 0.9f));
-                canvas.drawCircle(fx * w, fy * h, r, paint);
-            } else if (sunElev < -6f) {
-                float fx = moonFx, fy = 0.11f, r = w * 0.016f;
-                paint.setShader(new RadialGradient(fx * w, fy * h,
+                paint.setShader(new RadialGradient(
+                        cx - r * 0.25f, cy - r * 0.25f, r * 1.45f,
+                        withAlpha(Color.rgb(255, 246, 205), 0.98f),
+                        withAlpha(Color.rgb(255, 183, 64), 0.98f),
+                        Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, r, paint);
+                paint.setShader(null);
+            } else {
+                paint.setShader(new RadialGradient(cx, cy,
                         r * 2.6f, withAlpha(Color.rgb(200, 215, 255),
                                 0.35f), Color.TRANSPARENT,
                         Shader.TileMode.CLAMP));
-                canvas.drawCircle(fx * w, fy * h, r * 2.6f, paint);
+                canvas.drawCircle(cx, cy, r * 2.6f, paint);
                 paint.setShader(null);
                 // Textured disc: limb shading + craters (flat
                 // white disc complaint, Matthew Dec 23).
                 paint.setShader(new RadialGradient(
-                        fx * w - r * 0.35f, fy * h - r * 0.35f, r * 1.5f,
+                        cx - r * 0.35f, cy - r * 0.35f, r * 1.5f,
                         withAlpha(Color.rgb(245, 248, 255), 0.96f),
                         withAlpha(Color.rgb(168, 180, 205), 0.96f),
                         Shader.TileMode.CLAMP));
-                canvas.drawCircle(fx * w, fy * h, r, paint);
+                canvas.drawCircle(cx, cy, r, paint);
                 paint.setShader(null);
                 canvas.save();
                 Path clip = new Path();
-                clip.addCircle(fx * w, fy * h, r, Path.Direction.CW);
+                clip.addCircle(cx, cy, r, Path.Direction.CW);
                 canvas.clipPath(clip);
                 float[][] craters = {
                     {-0.35f,-0.20f,0.20f},{0.15f,-0.42f,0.14f},
@@ -2897,11 +3066,11 @@ public class Ha {
                 for (float[] cr : craters) {
                     paint.setColor(withAlpha(
                             Color.rgb(150, 162, 190), 0.38f));
-                    canvas.drawCircle(fx * w + cr[0] * r,
-                            fy * h + cr[1] * r, cr[2] * r, paint);
+                    canvas.drawCircle(cx + cr[0] * r,
+                            cy + cr[1] * r, cr[2] * r, paint);
                     paint.setColor(withAlpha(Color.WHITE, 0.20f));
-                    canvas.drawCircle(fx * w + cr[0] * r - cr[2] * r * 0.3f,
-                            fy * h + cr[1] * r - cr[2] * r * 0.3f,
+                    canvas.drawCircle(cx + cr[0] * r - cr[2] * r * 0.3f,
+                            cy + cr[1] * r - cr[2] * r * 0.3f,
                             cr[2] * r * 0.55f, paint);
                 }
                 canvas.restore();
@@ -2915,9 +3084,9 @@ public class Ha {
                         paint.setColor(withAlpha(
                                 Color.rgb(18, 26, 54), 0.30f));
                         canvas.drawCircle(
-                                fx * w + dir * off * r * 1.15f
+                                cx + dir * off * r * 1.15f
                                         + dir * i * r * 0.05f,
-                                fy * h, r * 0.96f, paint);
+                                cy, r * 0.96f, paint);
                     }
                 }
             }

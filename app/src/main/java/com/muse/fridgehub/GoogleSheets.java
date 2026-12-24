@@ -296,9 +296,21 @@ public final class GoogleSheets {
                                   long endMs, String location, String calendar,
                                   String inviteEmail, boolean sendInvites)
             throws Exception {
+        return addShift(c, title, startMs, endMs, location, calendar,
+                inviteEmail, sendInvites, ShiftEntry.DESCRIPTION);
+    }
+
+    /** Add Event (v2.15.7 fix 8): same addShift action and
+     *  calendar/invite handling, with the caller's notes as the
+     *  event description. */
+    public static String addShift(Context c, String title, long startMs,
+                                  long endMs, String location, String calendar,
+                                  String inviteEmail, boolean sendInvites,
+                                  String description)
+            throws Exception {
         JSONObject j = mutate(c, "addShift", ShiftEntry.addParams(
                 title, startMs, endMs, location, calendar,
-                inviteEmail, sendInvites));
+                inviteEmail, sendInvites, description));
         return j.toString();
     }
 

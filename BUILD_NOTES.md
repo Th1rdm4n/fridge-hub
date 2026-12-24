@@ -1170,3 +1170,84 @@ Proofs: alignment-proof/pub-v2156-lit.png,
 backyard-v2156-lit.png. Tests 553/554 (1 pre-existing
 date-expired NWS fixture, same as v2.15.3 baseline).
 NOT on-device confirmed.
+
+## v2.15.7/code51 — Dec 24 on-device fix pass (Dec 24, 2026)
+
+All 8 items from Matthew's Duet tap-test of v2.15.6:
+
+1. PRINTER ROW CROPPED: values were raw state strings in
+   fixed 6-across cells. New pure-logic HaFmt: shortEta
+   ("02h 21m 25s / 04h 00m 56s" -> "02h 21m"), shortTemp
+   ("220.12 / 220.0" -> "220°/220°", single "54.91" -> "55°C");
+   menuCell values now native-autosize shrink-to-fit
+   (12-21sp) so nothing truncates at Duet width.
+2. CLIMATE ROW: was place()d at 0.92 width starting x~0.005
+   (stopped ~7.5% short right). Now placeFull() full-bleed,
+   identical treatment to the Printer row; FAN buttons live
+   inside the row view, still tappable.
+3. SUN/MOON SKY MASK: 40 per-theme x per-page silhouette
+   masks (skymask_<theme>_<page>.png, 400x225, ~100KB total)
+   for Home/Climate/Backyard/Weather, segmented from each
+   plate (skyline walk); themes whose segmentation diverged
+   fall back to the Original mask. drawSunMoon renders the
+   disc into a saveLayer and DST_IN-clips it with the mask
+   mapped through the same cover-crop transform, so the
+   disc passes BEHIND canopy/roofline/chimney; any failure
+   falls back to the unclipped disc. Daytime disc redrawn
+   as a warm golden sun (255,246,205 core -> 255,183,64 rim,
+   255,196,92 halo); the pale cream disc read as a moon.
+   NOTE: Climate's moon spot (fx 0.10) is over the indoor
+   furnace wall on that plate, so the moon is now masked
+   out there; Climate sun shows only when azimuth puts it
+   over the right-side outdoor sky.
+4+7. BACKYARD STRANDS: v2.15.6 points were Matthew's
+   markup STROKE samples (evenly spaced, riding the wire) --
+   that's why orbs sat on the line. Re-extracted per-bulb
+   hanging-fixture centers (glass head at socket-drop
+   bottom) from original-backyard-v6.webp via visual
+   grounding; now in HaFmt: Garden 18, Pool 21
+   (perspective-spaced), Overhead far 6 + near 6 seated in
+   the shed-gazebo gap at eave height (locked v2.15.5 runs:
+   far (0.564,0.600)->(0.658,0.600), near
+   (0.548,0.620)->(0.626,0.633)) -- nothing lit across the
+   shed top. Proofs: alignment-proof/backyard-v2157-lit.png
+   + overhead/garden/pool crops, eyeballed: every orb on a
+   fixture.
+5. PUB SHED CRASH (Bar Lights #1): BgFrame decoded ~26MB
+   of mask PNGs lazily mid-draw; OOM is an Error and escaped
+   render()'s Exception catch -> process death + crash loop
+   on re-entry. Masks downscaled to ~2x display size
+   (miller 322x254, ic_light 440x346, ic_bottle 128x415,
+   +halos): decoded total 25.9MB -> 2.19MB. ensureMasks()
+   decodes during render() construction inside its
+   try/catch, catches Throwable, sets maskFailed; kind-3
+   draw wrapped in catch(Throwable) -> permanent fallback
+   to the pre-v2.15.6 kind-2 neon glow (drawNeon extracted,
+   shared). Settings TEST cycle uses the same guarded path.
+   Bar Lights #2 appearance untouched (same mask, smaller
+   decode). No uncaught Error can escape the draw pass now.
+6. MASTER BEDROOM card: "Window dark" subtitle removed;
+   title only. Glow behavior unchanged.
+8. CALENDAR ADD EVENT (fridge side): orange "+" FAB
+   (bottom-right of the TODAY/selected-day box, FrameLayout
+   wrap around the rail). Form (FridgeDialog, add-shift
+   styling): title (required, no shift default), date
+   steppers, location, notes, start/end wheels, Invite
+   Kelly checkbox + email (shared shift_invite_email pref).
+   Saves through the SAME addShift Apps Script action
+   (ShiftEntry/GoogleSheets addParams overload carries the
+   notes as description; Code.gs unchanged -- addShift_
+   already accepted description). Target calendar = the
+   shift calendar pref. Not-connected state shows an inline
+   message in the form and disables SAVE.
+
+Locked areas untouched: Home art/glows, RGB strip,
+EcoFlow, Weather layout, HA bottom menu, pub plates,
+Bar #2 appearance, fridge screens except the + button.
+Tests: TestFridge 589/589 (554 baseline incl. the NWS
+fixture passing today + 35 new: HaFmt formatting, strand
+geometry/monotonicity/gap bounds, mask PNG dims + decoded
+total < 3.5MB, all 40 sky masks + alpha samples, addParams
+description overload) + Code.gs 70/70. Manual pipeline,
+apksigner OK, badging 2.15.7/code51, APK 23,155,668 bytes.
+NOT on-device confirmed.
