@@ -1138,3 +1138,35 @@ backyard-original-lit-v2155.png. Locked untouched: garden/
 pool strands, windows, RGB, neon dial, decoupled toggles,
 spools, moon, menus, savers, Weather, EcoFlow, Fallout.
 Tests 554/554. NOT on-device confirmed.
+
+## v2.15.6/code50 photo-mask pub signs + markup backyard (Dec 23, 2026 late night)
+Matthew approved pub mockup v5 ("Looks like a winner") and the
+backyard markup mockup ("Backyard looks good too, shed front
+looks tolerable"). (1) PUB: lit signs are now PHOTO MASKS cut
+from his own lit-sign photos (mask PNGs + premultiplied-blur
+halos bundled as drawables, BgFrame kind 3): Miller Lite FULL
+sign incl. underline swoosh at his blue-trace bbox
+(.324,.169,.076x.100); I.C. Light at yellow marks, clipped by
+door frame at top (y>=.111); bottle at green marks, clipped
+by door frame at right (x<=.7175). Neon strike flicker kept.
+(2) Pub plates: diagonal festoon strands (unused) removed on
+all 10 -- Original = approved cleaned preview + nitpick polish
+(left post-top smudge, right sky specks), base
+original-pubshed-v3.webp; themes = gradient/detail band fill
+(fallout left corner wholesale sky/canopy patch). Pub overhead
+overlay = ONLY the plate's real roof-edge eave strand
+(STR_PUB_EAVE, 25 centers read off cleaned plate); corner-sag
+overlays STR_PUB_L/R deleted. (3) BACKYARD: strand paths from
+Matthew's markup extraction (his annotated plate, color-class
+1:1): Garden purple 22 bulbs x.201-.543 y.736->.684; Overhead
+blue two runs 8+6 in shed-gazebo gap; Pool yellow 11 bulbs
+from x.826 (unmarked gazebo stretch stays dark). Green-box
+shed front now PLATE-LEVEL on all 10 backyard plates: each
+theme's own pub facade warped into the quad, brightness +
+softness matched, feathered (base original-backyard-v6.webp).
+Home plate/windows/glows untouched; RGB, spools, moon, menus,
+Weather, EcoFlow, Fallout label, fridge side locked.
+Proofs: alignment-proof/pub-v2156-lit.png,
+backyard-v2156-lit.png. Tests 553/554 (1 pre-existing
+date-expired NWS fixture, same as v2.15.3 baseline).
+NOT on-device confirmed.

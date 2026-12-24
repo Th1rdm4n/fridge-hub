@@ -1331,15 +1331,13 @@ public class Ha {
                 bg.strand("pool", STR_POOL, on);
             } else {
                 float neon = (Integer) st[12] == 1 ? 1f : 0f;
-                bg.neonGlow("bar1a", 0.290f, 0.155f, 0.100f, 0.100f,
-                        Color.rgb(70, 150, 255), neon);
-                bg.neonGlow("bar1b", 0.385f, 0.105f, 0.150f, 0.145f,
-                        Color.rgb(255, 190, 60), neon);
-                bg.neonGlow("bar2", 0.688f, 0.170f, 0.028f, 0.170f,
-                        Color.rgb(255, 165, 40), neon);
-                bg.strand("puboverL", STR_PUB_L,
-                        (Integer) st[11] == 1 ? 1f : 0f);
-                bg.strand("puboverR", STR_PUB_R,
+                bg.photoGlow("bar1a", 1, 0.3244f, 0.1689f, 0.0756f,
+                        0.1000f, neon, -1f, -1f);
+                bg.photoGlow("bar1b", 2, 0.4538f, 0.0789f, 0.1031f,
+                        0.1267f, neon, 0.1111f, -1f);
+                bg.photoGlow("bar2", 3, 0.6875f, 0.1778f, 0.0300f,
+                        0.1700f, neon, -1f, 0.7175f);
+                bg.strand("pubover", STR_PUB_EAVE,
                         (Integer) st[11] == 1 ? 1f : 0f);
                 bg.rgbStrip((Integer) st[13] == 1 ? 1f : 0f,
                         Color.rgb(255, 0, 180), 0.330f, 0.460f, 0.710f);
@@ -2078,37 +2076,41 @@ public class Ha {
         // v2.15.4). drawStrands lights EACH point exactly --
         // no arc interpolation, no hang offset, sway capped
         // at 1.5px -- so lit bulbs seat on the dark bulbs.
-        // Overhead dark strand redrawn on all backyard
-        // plates as TWO corner-to-corner runs (shed corners
-        // -> gazebo corners); old single sag erased.
+        // v2.15.6: backyard paths REPLACED by Matthew's own
+        // markup strokes (Dec 23 11:18 PM, color-classified
+        // extraction from his annotated plate, 1:1 coords):
+        // purple = Garden, blue = Overhead (two runs),
+        // yellow = Pool (starts x .826 per his stroke; the
+        // unmarked stretch toward the gazebo stays dark).
         private static final float[] STR_GARDEN = {
-            0.219f,0.778f, 0.258f,0.777f, 0.289f,0.773f, 0.316f,0.770f,
-            0.339f,0.766f, 0.360f,0.763f, 0.380f,0.759f, 0.397f,0.755f,
-            0.413f,0.751f, 0.429f,0.747f, 0.444f,0.743f, 0.458f,0.739f,
-            0.471f,0.735f, 0.484f,0.730f, 0.494f,0.726f, 0.505f,0.721f,
-            0.515f,0.717f, 0.525f,0.712f, 0.534f,0.708f, 0.542f,0.703f,
-            0.550f,0.699f, 0.557f,0.695f, 0.564f,0.691f, 0.570f,0.687f};
-        // Overhead corrected Dec 23 v2.15.5 per Matthew's
-        // orange-line annotation: two SHORT runs in the gap
-        // between shed and gazebo at eave height (far run A,
-        // near run B), NOT above the roofs.
+            0.201f,0.736f, 0.218f,0.737f, 0.234f,0.739f, 0.251f,0.738f,
+            0.267f,0.737f, 0.284f,0.737f, 0.300f,0.736f, 0.317f,0.736f,
+            0.334f,0.736f, 0.350f,0.735f, 0.367f,0.733f, 0.383f,0.729f,
+            0.400f,0.729f, 0.415f,0.724f, 0.432f,0.723f, 0.448f,0.721f,
+            0.464f,0.712f, 0.480f,0.706f, 0.495f,0.700f, 0.511f,0.694f,
+            0.527f,0.687f, 0.543f,0.684f};
         private static final float[] STR_OVER_A = {
-            0.572f,0.602f, 0.587f,0.605f, 0.603f,0.607f,
-            0.619f,0.607f, 0.635f,0.605f, 0.650f,0.602f};
+            0.550f,0.612f, 0.567f,0.614f, 0.574f,0.619f, 0.579f,0.615f,
+            0.587f,0.620f, 0.605f,0.614f, 0.610f,0.613f, 0.632f,0.616f};
         private static final float[] STR_OVER_B = {
-            0.554f,0.623f, 0.568f,0.628f, 0.581f,0.632f,
-            0.594f,0.634f, 0.607f,0.635f, 0.619f,0.634f};
+            0.569f,0.622f, 0.579f,0.629f, 0.589f,0.631f,
+            0.598f,0.633f, 0.608f,0.634f, 0.619f,0.633f};
         private static final float[] STR_POOL = {
-            0.822f,0.658f, 0.830f,0.661f, 0.838f,0.665f, 0.846f,0.669f,
-            0.854f,0.673f, 0.862f,0.678f, 0.870f,0.683f, 0.879f,0.688f,
-            0.888f,0.694f, 0.897f,0.700f, 0.907f,0.707f, 0.921f,0.718f,
-            0.938f,0.728f, 0.959f,0.741f, 0.986f,0.760f};
-        private static final float[] STR_PUB_L = {
-            0.030f,0.077f, 0.062f,0.103f, 0.100f,0.110f, 0.118f,0.119f,
-            0.139f,0.114f, 0.164f,0.100f, 0.181f,0.075f};
-        private static final float[] STR_PUB_R = {
-            0.860f,0.081f, 0.876f,0.106f, 0.897f,0.116f, 0.920f,0.118f,
-            0.943f,0.111f, 0.983f,0.088f};
+            0.826f,0.630f, 0.844f,0.638f, 0.861f,0.646f, 0.878f,0.654f,
+            0.895f,0.662f, 0.913f,0.669f, 0.930f,0.677f, 0.947f,0.685f,
+            0.965f,0.693f, 0.982f,0.701f, 0.999f,0.709f};
+        // Pub overhead v2.15.6: ONLY the plate's real roof-edge
+        // (eave) strand lights -- bulb centers read off the
+        // cleaned plate top band. The old corner-sag overlay
+        // strands (STR_PUB_L/R) lit the diagonal festoons that
+        // Matthew had removed from the plate art; deleted.
+        private static final float[] STR_PUB_EAVE = {
+            0.009f,0.037f, 0.066f,0.040f, 0.117f,0.038f, 0.150f,0.033f,
+            0.170f,0.037f, 0.194f,0.039f, 0.220f,0.036f, 0.280f,0.030f,
+            0.340f,0.030f, 0.400f,0.030f, 0.460f,0.030f, 0.520f,0.030f,
+            0.580f,0.030f, 0.640f,0.030f, 0.700f,0.030f, 0.760f,0.030f,
+            0.767f,0.036f, 0.800f,0.040f, 0.826f,0.038f, 0.853f,0.036f,
+            0.889f,0.040f, 0.931f,0.037f, 0.988f,0.033f};
 
         private void pageBackyard(LinearLayout body) {
             strand("garden", FENCE_GARDEN, STR_GARDEN);
@@ -2162,16 +2164,19 @@ public class Ha {
         }
 
         private void pagePub(LinearLayout body) {
-            // New plate: neons are dark unlit tubes, RGB strip and
-            // TV dark. Overlay-only glow with neon strike flicker.
-            bg.neonGlow("bar1a", 0.290f, 0.155f, 0.100f, 0.100f,
-                    Color.rgb(70, 150, 255), isOn(BAR1) ? 1f : 0f);
-            bg.neonGlow("bar1b", 0.385f, 0.105f, 0.150f, 0.145f,
-                    Color.rgb(255, 190, 60), isOn(BAR1) ? 1f : 0f);
-            bg.neonGlow("bar2", 0.688f, 0.170f, 0.028f, 0.170f,
-                    Color.rgb(255, 165, 40), isOn(BAR2) ? 1f : 0f);
-            strand("puboverL", FENCE_OVER, STR_PUB_L);
-            strand("puboverR", FENCE_OVER, STR_PUB_R);
+            // v2.15.6: lit signs are PHOTO MASKS extracted from
+            // Matthew's own lit-sign photos, placed at his
+            // markup-measured coords (mockups v2-v5 approved).
+            // Miller full sign incl. underline swoosh; I.C.
+            // Light clipped by the door frame at top; bottle
+            // clipped by the door frame at right.
+            bg.photoGlow("bar1a", 1, 0.3244f, 0.1689f, 0.0756f, 0.1000f,
+                    isOn(BAR1) ? 1f : 0f, -1f, -1f);
+            bg.photoGlow("bar1b", 2, 0.4538f, 0.0789f, 0.1031f, 0.1267f,
+                    isOn(BAR1) ? 1f : 0f, 0.1111f, -1f);
+            bg.photoGlow("bar2", 3, 0.6875f, 0.1778f, 0.0300f, 0.1700f,
+                    isOn(BAR2) ? 1f : 0f, -1f, 0.7175f);
+            strand("pubover", FENCE_OVER, STR_PUB_EAVE);
             // RGB strip under TV shelf: animated flow in HA color.
             JSONArray rgb = attrs(BAR_RGB).optJSONArray("rgb_color");
             int base = (rgb != null && rgb.length() == 3)
@@ -2441,9 +2446,31 @@ public class Ha {
      *  flows, sky/precip/fog follow the weather routine. */
     static class BgFrame extends FrameLayout {
         static class Fx {
-            String key; int kind; // 0 point 1 window 2 neon
+            String key; int kind; // 0 point 1 window 2 neon 3 photo mask
             float x, y, w, h, target;
             int color;
+            int mask; // photo mask id (kind 3): 1 Miller 2 IC 3 bottle
+            float clipTop = -1f, clipRight = -1f; // plate-normalized
+        }
+        // Photo-mask bitmaps + premultiplied-blur halos, decoded
+        // once (v2.15.6 pub signs from Matthew's lit photos).
+        private static android.graphics.Bitmap[] maskBmp;
+        private static android.graphics.Bitmap[] maskHalo;
+        private void loadMasks() {
+            if (maskBmp != null) return;
+            int[] core = {0, R.drawable.mask_miller_lite,
+                    R.drawable.mask_ic_light, R.drawable.mask_ic_bottle};
+            int[] halo = {0, R.drawable.mask_miller_lite_halo,
+                    R.drawable.mask_ic_light_halo,
+                    R.drawable.mask_ic_bottle_halo};
+            maskBmp = new android.graphics.Bitmap[4];
+            maskHalo = new android.graphics.Bitmap[4];
+            for (int i = 1; i <= 3; i++) {
+                maskBmp[i] = android.graphics.BitmapFactory.decodeResource(
+                        getResources(), core[i]);
+                maskHalo[i] = android.graphics.BitmapFactory.decodeResource(
+                        getResources(), halo[i]);
+            }
         }
         static class StrandFx {
             String key; float[] pts; float target;
@@ -2529,6 +2556,19 @@ public class Ha {
                 int color, float target) {
             addFx(key, 2, x, y, w, h, color, target);
         }
+        /** Photo-mask lit sign (v2.15.6): real lit-sign photo
+         *  cutout at plate coords, optional door-frame clip
+         *  (clipTop = min plate y, clipRight = max plate x). */
+        void photoGlow(String key, int mask, float x, float y,
+                float w, float h, float target, float clipTop,
+                float clipRight) {
+            Fx f = new Fx();
+            f.key = key; f.kind = 3; f.x = x; f.y = y; f.w = w;
+            f.h = h; f.target = target; f.mask = mask;
+            f.clipTop = clipTop; f.clipRight = clipRight;
+            fxs.add(f);
+            if (!anim.containsKey(key)) anim.put(key, 0f);
+        }
         void strand(String key, float[] pts, float target) {
             StrandFx st = new StrandFx();
             st.key = key; st.pts = pts; st.target = target;
@@ -2597,12 +2637,44 @@ public class Ha {
             // Glows.
             for (Fx f : fxs) {
                 float a = step(f.key, f.target, dt,
-                        f.kind == 2 ? 7f : 3.2f)
+                        f.kind == 2 || f.kind == 3 ? 7f : 3.2f)
                         * theme.glowScale;
                 if (a <= 0.01f) continue;
-                if (f.kind == 2) a *= neonFlicker(f.key, now);
+                if (f.kind == 2 || f.kind == 3)
+                    a *= neonFlicker(f.key, now);
                 if (a <= 0.01f) continue;
-                if (f.kind == 0) {
+                if (f.kind == 3) {
+                    // Photo mask: premultiplied-blur halo layer
+                    // (expanded, dimmer) + core cutout, with
+                    // door-frame clipping -- mockup v2-v5 method.
+                    loadMasks();
+                    android.graphics.Bitmap core =
+                            f.mask >= 1 && f.mask <= 3
+                                    ? maskBmp[f.mask] : null;
+                    if (core == null) continue;
+                    android.graphics.Bitmap halo = maskHalo[f.mask];
+                    float x0 = mapX(f.x, w, h), y0 = mapY(f.y, w, h);
+                    float x1 = mapX(f.x + f.w, w, h);
+                    float y1 = mapY(f.y + f.h, w, h);
+                    canvas.save();
+                    float cl = 0f, ct = 0f, cr = w, cb = h;
+                    if (f.clipTop > 0f) ct = mapY(f.clipTop, w, h);
+                    if (f.clipRight > 0f) cr = mapX(f.clipRight, w, h);
+                    canvas.clipRect(cl, ct, cr, cb);
+                    if (halo != null) {
+                        float ex = (x1 - x0) * 0.10f;
+                        float ey = (y1 - y0) * 0.10f;
+                        paint.setAlpha((int) (Math.min(1f, a)
+                                * 0.55f * 255));
+                        canvas.drawBitmap(halo, null, new RectF(
+                                x0 - ex, y0 - ey, x1 + ex, y1 + ey), paint);
+                    }
+                    paint.setAlpha((int) (Math.min(1f, a) * 255));
+                    canvas.drawBitmap(core, null,
+                            new RectF(x0, y0, x1, y1), paint);
+                    paint.setAlpha(255);
+                    canvas.restore();
+                } else if (f.kind == 0) {
                     float cx = mapX(f.x, w, h), cy = mapY(f.y, w, h);
                     float r = f.w * dispW(w, h);
                     paint.setShader(new RadialGradient(cx, cy, r,
