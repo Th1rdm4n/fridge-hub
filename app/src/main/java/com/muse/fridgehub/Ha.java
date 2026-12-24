@@ -857,6 +857,13 @@ public class Ha {
         private void place(View v, float x, float y, float w) {
             place(v, x, y, w, -1, -1);
         }
+        /** Full-bleed row: spans the entire screen width
+         *  (Matthew Dec 23: printer row must cross the whole
+         *  screen, no cropping). y is a plate fraction. */
+        private void placeFull(View v, float y) {
+            stage.addFloater(v, 0f,
+                    Math.max(0.005f, Math.min(py(y), 0.97f)), 1.0f);
+        }
 
         class Stage extends FrameLayout {
             class Entry { View v; float x, y, w; }
@@ -948,8 +955,28 @@ public class Ha {
                 bg.setImage(bgRes(page));
                 bg.beginFrame();
                 if (page.equals("Home") || page.equals("Backyard")
-                        || page.equals("Weather"))
+                        || page.equals("Weather")) {
+                    bg.skyBodies = true;
                     applyWeatherRoutine();
+                } else if (page.equals("Climate")) {
+                    // Moon stays on Climate, moved left clear of
+                    // the outdoor temp (Matthew Dec 23).
+                    bg.skyBodies = true;
+                    bg.moonFx = 0.10f;
+                    double elev = attrs("sun.sun")
+                            .optDouble("elevation", Double.NaN);
+                    if (Double.isNaN(elev)) {
+                        int hh = new Date().getHours();
+                        elev = (hh >= 8 && hh < 17) ? 25
+                                : (hh == 7 || hh == 17) ? 0 : -15;
+                    }
+                    bg.sunElev = (float) elev;
+                    bg.sunAzim = (float) attrs("sun.sun")
+                            .optDouble("azimuth", 180);
+                    bg.moonAge = moonAgeDays();
+                } else if (page.equals("Test")) {
+                    bg.skyBodies = true;
+                }
                 if (!page.equals("Test"))
                     handler.removeCallbacks(testTick);
                 overlay.removeAllViews();
@@ -1282,16 +1309,17 @@ public class Ha {
             } else if (plate == 1) {
                 float on = (Integer) st[11] == 1 ? 1f : 0f;
                 bg.strand("garden", STR_GARDEN, on);
-                bg.strand("overhead", STR_OVER, on);
+                bg.strand("overheadA", STR_OVER_A, on);
+                bg.strand("overheadB", STR_OVER_B, on);
                 bg.strand("pool", STR_POOL, on);
             } else {
                 float neon = (Integer) st[12] == 1 ? 1f : 0f;
-                bg.neonGlow("bar1a", 0.318f, 0.165f, 0.082f, 0.105f,
-                        Color.rgb(90, 170, 255), neon);
-                bg.neonGlow("bar1b", 0.428f, 0.108f, 0.104f, 0.058f,
+                bg.neonGlow("bar1a", 0.290f, 0.155f, 0.100f, 0.100f,
+                        Color.rgb(70, 150, 255), neon);
+                bg.neonGlow("bar1b", 0.385f, 0.105f, 0.150f, 0.145f,
                         Color.rgb(255, 190, 60), neon);
-                bg.neonGlow("bar2", 0.668f, 0.165f, 0.036f, 0.160f,
-                        Color.rgb(70, 130, 255), neon);
+                bg.neonGlow("bar2", 0.670f, 0.155f, 0.040f, 0.160f,
+                        Color.rgb(255, 165, 40), neon);
                 bg.strand("puboverL", STR_PUB_L,
                         (Integer) st[11] == 1 ? 1f : 0f);
                 bg.strand("puboverR", STR_PUB_R,
@@ -1484,7 +1512,7 @@ public class Ha {
                         0.66f, 0.19f, 0.19f, 0.764f, 0.55f);
                 place(sensiCard(false), 0.80f, 0.40f, 0.20f,
                         0.59f, 0.50f);
-                place(summaryRow(), 0.07f, 0.86f, 0.86f);
+                placeFull(summaryRow(), 0.86f);
                 return;
             }
             body.addView(rowOf(backyard, master,
@@ -1496,24 +1524,28 @@ public class Ha {
             body.addView(spacer, new LinearLayout.LayoutParams(-1, dp(70)));
             body.addView(summaryRow());
         }
-        /** Home summary strip; each card opens its page (v2.14.1 —
-         *  Printer card previously fell through to Fridge tabs). */
+        /** Home summary menu row like the bottom bar
+         *  (Matthew Dec 23); each cell opens its page. */
         private LinearLayout summaryRow() {
-            LinearLayout lights = statCard("Lights on",
+            LinearLayout lights = menuCell("Lights on",
                     String.valueOf(countOn()));
+            lights.setClickable(true);
             lights.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { go("Lights"); }
             });
-            LinearLayout eco = statCard("EcoFlow",
+            LinearLayout eco = menuCell("EcoFlow",
                     num(ecoState("battery_level"), "%"));
+            eco.setClickable(true);
             eco.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { go("EcoFlow"); }
             });
-            LinearLayout printer = statCard("Printer", printerStatus());
+            LinearLayout printer = menuCell("Printer",
+                    printerStatus());
+            printer.setClickable(true);
             printer.setOnClickListener(new OnClickListener() {
                 public void onClick(View v) { go("Printer"); }
             });
-            return rowOf(lights, eco, printer);
+            return menuBar(lights, eco, printer);
         }
         private int countOn() {
             String[] ids = {LIVING, DINING, LOCHLAN, KEEGAN, GAME_F,
@@ -1781,14 +1813,22 @@ public class Ha {
                         camera));
                 body.addView(rowOf(fileCard, layerCard, etaCard));
             }
-            // Filament type ONLY (no color text); spool art tinted
-            // from IFS color attributes (verified live Dec 23:
-            // sensor.ad5x_ifs_slot_N attrs color=#RRGGBB).
-            StringBuilder fil = new StringBuilder();
+            // Filament type = ONLY the material currently in
+            // use/loaded (Matthew Dec 23), from
+            // sensor.ad5x_ifs_material_en_impresion
+            // ("Slot 2  /  PLA  /  #FFFFFF", verified live).
+            // Spool art tinted from IFS color attributes.
+            String fil = "--";
+            String active = state(
+                    "sensor.ad5x_ifs_material_en_impresion");
+            if (active != null) {
+                String[] parts = active.split("/");
+                if (parts.length >= 2
+                        && parts[1].trim().length() > 0)
+                    fil = parts[1].trim();
+            }
             for (int i = 1; i <= 4; i++) {
                 String s = state("sensor.ad5x_ifs_slot_" + i);
-                if (i > 1) fil.append(" · ");
-                fil.append(s == null ? "--" : s);
                 String hex = attrs("sensor.ad5x_ifs_slot_" + i)
                         .optString("color", "");
                 int col = 0;
@@ -1805,7 +1845,7 @@ public class Ha {
                             "sensor.ad5x_progreso_impresion"), "%")),
                     menuCell("ETA", num(state(
                             "sensor.ad5x_tiempo_de_impresion"), "")),
-                    menuCell("Filament type", fil.toString()),
+                    menuCell("Filament type", fil),
                     menuCell("Nozzle temp", num(state(
                             "sensor.ad5x_temperatura_extrusor"), "°C")),
                     menuCell("Bed temp", num(state(
@@ -1821,7 +1861,7 @@ public class Ha {
                 place(layerCard, 0.82f, 0.40f, 0.17f, 0.43f, 0.46f);
                 // Long file card lower-left, leader to the bed.
                 place(fileCard, 0.07f, 0.64f, 0.42f, 0.43f, 0.47f);
-                place(printerRow, 0.04f, 0.86f, 0.92f);
+                placeFull(printerRow, 0.86f);
             } else body.addView(printerRow);
         }
 
@@ -2015,37 +2055,43 @@ public class Ha {
         private void strand(String key, String id, float[] pts) {
             bg.strand(key, pts, isOn(id) ? 1f : 0f);
         }
-        // Physical runs traced on blessed backyard v3 plate.
-        // Traced on the dark bulbs of blessed backyard v3 plate
-        // (plate-normalized; BgFrame maps through CENTER_CROP).
+        // Physical runs re-traced on the dark bulbs of the
+        // blessed plates with a labeled grid overlay + composite
+        // check (Dec 23 walkthrough: lit rows floated above the
+        // dark bulbs on every strand). Plate-normalized;
+        // BgFrame maps through CENTER_CROP.
         private static final float[] STR_GARDEN = {
-            0.215f,0.685f, 0.255f,0.685f, 0.290f,0.680f,
-            0.325f,0.675f, 0.360f,0.665f, 0.395f,0.655f,
-            0.430f,0.645f, 0.465f,0.635f, 0.500f,0.625f,
-            0.535f,0.615f, 0.565f,0.605f};
-        // Overhead: shed-to-pavilion sag behind/above the pool.
-        private static final float[] STR_OVER = {
-            0.445f,0.475f, 0.480f,0.500f, 0.515f,0.515f,
-            0.550f,0.522f, 0.585f,0.520f, 0.620f,0.510f,
-            0.650f,0.495f, 0.680f,0.470f, 0.705f,0.440f};
+            0.195f,0.773f, 0.235f,0.773f, 0.275f,0.773f,
+            0.315f,0.773f, 0.355f,0.768f, 0.385f,0.750f,
+            0.415f,0.737f, 0.445f,0.725f, 0.475f,0.715f,
+            0.505f,0.705f, 0.535f,0.695f, 0.560f,0.685f};
+        // Overhead: TWO runs, shed corners -> gazebo corners
+        // (Matthew Dec 23). Endpoints anchor on the structure
+        // corners; arcs bow up over the patio between them.
+        private static final float[] STR_OVER_A = {
+            0.385f,0.570f, 0.425f,0.552f, 0.465f,0.543f,
+            0.505f,0.545f, 0.545f,0.562f, 0.585f,0.595f};
+        private static final float[] STR_OVER_B = {
+            0.520f,0.565f, 0.565f,0.548f, 0.610f,0.540f,
+            0.655f,0.545f, 0.695f,0.565f, 0.730f,0.595f};
         private static final float[] STR_POOL = {
-            0.815f,0.600f, 0.845f,0.615f, 0.875f,0.630f,
-            0.905f,0.645f, 0.935f,0.660f, 0.965f,0.675f,
-            0.990f,0.690f};
-        // Pub shed overhead: TWO separate edge segments on the
-        // plate wire. Never one polyline across the top -- that
-        // interpolated bulbs across the entire shed face
-        // (Matthew repeated complaint Dec 23).
+            0.800f,0.672f, 0.825f,0.685f, 0.850f,0.700f,
+            0.875f,0.715f, 0.900f,0.730f, 0.925f,0.745f,
+            0.950f,0.760f, 0.975f,0.775f, 0.995f,0.785f};
+        // Pub shed overhead: TWO separate edge segments seated
+        // on the plate's black strand (proper location per
+        // Matthew). Never one polyline across the top.
         private static final float[] STR_PUB_L = {
-            0.000f,0.045f, 0.040f,0.060f, 0.080f,0.070f,
-            0.120f,0.075f, 0.160f,0.070f};
+            0.000f,0.092f, 0.035f,0.104f, 0.070f,0.107f,
+            0.105f,0.102f, 0.135f,0.087f, 0.160f,0.062f};
         private static final float[] STR_PUB_R = {
-            0.840f,0.055f, 0.880f,0.070f, 0.920f,0.085f,
-            0.960f,0.095f, 1.000f,0.100f};
+            0.845f,0.047f, 0.875f,0.072f, 0.905f,0.092f,
+            0.935f,0.102f, 0.965f,0.104f, 1.000f,0.100f};
 
         private void pageBackyard(LinearLayout body) {
             strand("garden", FENCE_GARDEN, STR_GARDEN);
-            strand("overhead", FENCE_OVER, STR_OVER);
+            strand("overheadA", FENCE_OVER, STR_OVER_A);
+            strand("overheadB", FENCE_OVER, STR_OVER_B);
             strand("pool", FENCE_POOL, STR_POOL);
             // Temp + moon plain text upper-right, no card.
             TextView t = tv(num(wxState("temperature"), "°F")
@@ -2096,12 +2142,12 @@ public class Ha {
         private void pagePub(LinearLayout body) {
             // New plate: neons are dark unlit tubes, RGB strip and
             // TV dark. Overlay-only glow with neon strike flicker.
-            bg.neonGlow("bar1a", 0.318f, 0.165f, 0.082f, 0.105f,
-                    Color.rgb(90, 170, 255), isOn(BAR1) ? 1f : 0f);
-            bg.neonGlow("bar1b", 0.428f, 0.108f, 0.104f, 0.058f,
+            bg.neonGlow("bar1a", 0.290f, 0.155f, 0.100f, 0.100f,
+                    Color.rgb(70, 150, 255), isOn(BAR1) ? 1f : 0f);
+            bg.neonGlow("bar1b", 0.385f, 0.105f, 0.150f, 0.145f,
                     Color.rgb(255, 190, 60), isOn(BAR1) ? 1f : 0f);
-            bg.neonGlow("bar2", 0.668f, 0.165f, 0.036f, 0.160f,
-                    Color.rgb(70, 130, 255), isOn(BAR2) ? 1f : 0f);
+            bg.neonGlow("bar2", 0.670f, 0.155f, 0.040f, 0.160f,
+                    Color.rgb(255, 165, 40), isOn(BAR2) ? 1f : 0f);
             strand("puboverL", FENCE_OVER, STR_PUB_L);
             strand("puboverR", FENCE_OVER, STR_PUB_R);
             // RGB strip under TV shelf: animated flow in HA color.
@@ -2391,6 +2437,10 @@ public class Ha {
         int precip = 0; float precipRate = 0f, fog = 0f;
         boolean storm = false, scanBed = false;
         float sunElev = -20f, sunAzim = 180f, moonAge = 14.8f;
+        // Sun/moon only on Climate/Home/Backyard/Weather
+        // (Matthew Dec 23: moon was persistent on all pages).
+        boolean skyBodies = false;
+        float moonFx = 0.86f;
         float windMph = 0f, gustMph = 0f, windDir = 0f;
         float rgbTarget = 0f; int rgbBase = Color.rgb(255, 0, 180);
         final int[] spoolColors = new int[4];
@@ -2418,6 +2468,7 @@ public class Ha {
             darkOverlay = 0f; tintAlpha = 0f; precip = 0;
             precipRate = 0f; fog = 0f; storm = false; scanBed = false;
             rgbTarget = 0f; spoolsSet = false;
+            skyBodies = false; moonFx = 0.86f;
         }
         // Plate-normalized -> view px through CENTER_CROP of the
         // 16:9 plate, so glow coords land on the art at any stage
@@ -2550,15 +2601,15 @@ public class Ha {
                     float x1 = mapX(f.x + f.w, w, h);
                     float y1 = mapY(f.y + f.h, w, h);
                     float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
-                    float rx = Math.max(8f, (x1 - x0) * 0.72f);
-                    float ry = Math.max(8f, (y1 - y0) * 0.72f);
+                    float rx = Math.max(8f, (x1 - x0) * 0.85f);
+                    float ry = Math.max(8f, (y1 - y0) * 0.85f);
                     for (int i = 0; i < 3; i++) {
                         float bx = x0 + (x1 - x0) * (0.22f + 0.28f * i);
                         canvas.save();
                         canvas.translate(bx, cy);
                         canvas.scale(1f, ry / rx);
                         paint.setShader(new RadialGradient(0, 0, rx,
-                                withAlpha(f.color, a * 0.50f),
+                                withAlpha(f.color, a * 0.88f),
                                 Color.TRANSPARENT,
                                 Shader.TileMode.CLAMP));
                         paint.setStyle(Paint.Style.FILL);
@@ -2571,7 +2622,7 @@ public class Ha {
                     canvas.translate(cx, cy);
                     canvas.scale(1f, (ry * 0.45f) / (rx * 0.8f));
                     paint.setShader(new RadialGradient(0, 0, rx * 0.8f,
-                            withAlpha(Color.WHITE, a * 0.28f),
+                            withAlpha(Color.WHITE, a * 0.45f),
                             Color.TRANSPARENT, Shader.TileMode.CLAMP));
                     canvas.drawCircle(0, 0, rx * 0.8f, paint);
                     canvas.restore();
@@ -2651,15 +2702,18 @@ public class Ha {
         /** Tint printer spool windings to loaded filament colors.
          *  Slots 1-4 CCW from upper left on the plate. */
         private void drawSpools(Canvas canvas, int w, int h) {
+            // Slots 1-4 CCW from upper left, seated on the
+            // winding bands (grid-traced; plate windings are
+            // neutral grey/white so the tint IS the color).
             float[][] pos = {
-                {0.468f, 0.335f}, {0.468f, 0.475f},
-                {0.528f, 0.432f}, {0.528f, 0.302f}};
+                {0.470f, 0.365f}, {0.470f, 0.485f},
+                {0.550f, 0.460f}, {0.550f, 0.345f}};
             float dw = dispW(w, h), dh = dispH(w, h);
             for (int i = 0; i < 4; i++) {
                 int col = spoolColors[i];
                 float cx = mapX(pos[i][0], w, h);
                 float cy = mapY(pos[i][1], w, h);
-                float rx = dw * 0.019f, ry = dh * 0.052f;
+                float rx = dw * 0.024f, ry = dh * 0.060f;
                 paint.setStyle(Paint.Style.FILL);
                 if (col == 0) { // empty slot: dark hub shadow
                     paint.setColor(Color.argb(120, 10, 10, 12));
@@ -2667,7 +2721,7 @@ public class Ha {
                             cx + rx, cy + ry), paint);
                     continue;
                 }
-                paint.setColor(withAlpha(col, 0.72f));
+                paint.setColor(withAlpha(col, 0.82f));
                 canvas.drawOval(new RectF(cx - rx, cy - ry,
                         cx + rx, cy + ry), paint);
                 // Winding ridges: darker arcs for texture.
@@ -2702,6 +2756,7 @@ public class Ha {
             return i < pat.length ? pat[i] : 1f;
         }
         private void drawSunMoon(Canvas canvas, int w, int h) {
+            if (!skyBodies) return;
             // Sun disc by azimuth/elevation when up; moon at night
             // with phase shadow. Subtle, top of frame.
             paint.setStyle(Paint.Style.FILL);
@@ -2720,7 +2775,7 @@ public class Ha {
                 paint.setColor(withAlpha(Color.rgb(255, 240, 200), 0.9f));
                 canvas.drawCircle(fx * w, fy * h, r, paint);
             } else if (sunElev < -6f) {
-                float fx = 0.86f, fy = 0.11f, r = w * 0.016f;
+                float fx = moonFx, fy = 0.11f, r = w * 0.016f;
                 paint.setShader(new RadialGradient(fx * w, fy * h,
                         r * 2.6f, withAlpha(Color.rgb(200, 215, 255),
                                 0.35f), Color.TRANSPARENT,

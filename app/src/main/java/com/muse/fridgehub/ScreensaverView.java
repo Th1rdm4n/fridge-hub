@@ -219,9 +219,9 @@ public class ScreensaverView extends View {
         c.drawColor(Color.rgb(12, 12, 12));
         float pad = w * 0.035f;
         mono(c, "HIRTZ HOUSE  \u00b7  DEPARTURES", pad, h * 0.10f,
-                u() * 4.2f, Color.rgb(255, 190, 0), true,
+                w / 160f * 4.2f, Color.rgb(255, 190, 0), true,
                 Paint.Align.LEFT);
-        mono(c, timeAmPm(), w - pad, h * 0.10f, u() * 4.2f,
+        mono(c, timeAmPm(), w - pad, h * 0.10f, w / 160f * 4.2f,
                 Color.rgb(255, 190, 0), true, Paint.Align.RIGHT);
         List<String[]> rows = flapRows;
         if (rows.isEmpty()) {
@@ -230,10 +230,11 @@ public class ScreensaverView extends View {
                     Locale.US), "", ""});
         }
         float[][] cols = Screensaver.FLAP_COLS;
-        float[] sizes = {u() * Screensaver.FLAP_TIME_U,
-                u() * Screensaver.FLAP_TITLE_U,
-                u() * Screensaver.FLAP_LOC_U,
-                u() * Screensaver.FLAP_STATUS_U};
+        float fu = w / 160f; // width-based unit (see Screensaver)
+        float[] sizes = {fu * Screensaver.FLAP_TIME_U,
+                fu * Screensaver.FLAP_TITLE_U,
+                fu * Screensaver.FLAP_LOC_U,
+                fu * Screensaver.FLAP_STATUS_U};
         int[] colors = {Color.rgb(255, 190, 0),
                 Color.rgb(235, 235, 235), Color.rgb(165, 165, 165),
                 Color.rgb(90, 220, 120)};

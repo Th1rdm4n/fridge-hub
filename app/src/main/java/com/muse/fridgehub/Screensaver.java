@@ -95,12 +95,16 @@ public final class Screensaver {
     // photo: title/location/status drawn at fixed x with no
     // width limit collided and ran off the right edge.
     public static final float[][] FLAP_COLS = {
-        {0.050f, 0.165f}, {0.235f, 0.345f},
-        {0.600f, 0.235f}, {0.855f, 0.095f}};
-    // Font sizes as multiples of u = min(w,h)/100.
-    public static final float FLAP_TIME_U = 4.8f,
-            FLAP_TITLE_U = 4.0f, FLAP_LOC_U = 3.3f,
-            FLAP_STATUS_U = 3.6f;
+        {0.045f, 0.185f}, {0.245f, 0.330f},
+        {0.590f, 0.255f}, {0.860f, 0.095f}};
+    // Font sizes as multiples of u = w/160 (width-based so
+    // columns fit in portrait too). Sized so full times
+    // (WED 16:30), titles (DRAGONS FUTSAL PRACTICE) and
+    // locations (WALMART PITTSBURGH MILLS) fit untruncated
+    // (Matthew Dec 23 photo).
+    public static final float FLAP_TIME_U = 4.3f,
+            FLAP_TITLE_U = 3.5f, FLAP_LOC_U = 2.7f,
+            FLAP_STATUS_U = 3.2f;
     public static float flapRowH(float h, int rows) {
         int n = Math.max(1, rows);
         return Math.min(h * 0.12f,

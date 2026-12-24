@@ -1745,7 +1745,7 @@ public class TestFridge {
                 Screensaver.FLAP_TITLE_U, Screensaver.FLAP_LOC_U,
                 Screensaver.FLAP_STATUS_U};
         for (int[] dim : new int[][]{{1920, 1124}, {1080, 675}}) {
-            float u = Math.min(dim[0], dim[1]) / 100f;
+            float u = dim[0] / 160f;
             for (String[] row : flapPhoto)
                 for (int col = 0; col < 4; col++) {
                     float colW = cols[col][1] * dim[0];
@@ -1765,10 +1765,21 @@ public class TestFridge {
         check("flap title full at duet px",
                 Screensaver.flapFit("DRAGONS FUTSAL PRACTICE",
                         cols[1][1] * 1920,
-                        11.24f * Screensaver.FLAP_TITLE_U)
+                        12f * Screensaver.FLAP_TITLE_U)
                         .equals("DRAGONS FUTSAL PRACTICE"));
-        check("flap truncates with ellipsis",
+        check("flap time full at duet px",
+                Screensaver.flapFit("WED 16:30",
+                        cols[0][1] * 1920,
+                        12f * Screensaver.FLAP_TIME_U)
+                        .equals("WED 16:30"));
+        check("flap location full at duet px",
                 Screensaver.flapFit("WALMART PITTSBURGH MILLS",
+                        cols[2][1] * 1920,
+                        12f * Screensaver.FLAP_LOC_U)
+                        .equals("WALMART PITTSBURGH MILLS"));
+        check("flap truncates with ellipsis",
+                Screensaver.flapFit(
+                        "WALMART PITTSBURGH MILLS SUPER CENTER",
                         cols[2][1] * 1080,
                         6.75f * Screensaver.FLAP_LOC_U)
                         .endsWith("\u2026"));

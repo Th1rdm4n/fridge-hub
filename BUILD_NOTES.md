@@ -1064,3 +1064,32 @@ bottom margin removed, bringToFront above HA side.
 Frank Miller/Dr Seuss unreadable); layout unchanged.
 EcoFlow plate + HA bottom menu untouched. Tests 552/552.
 Not on-device confirmed.
+
+## v2.15.3/code47 walkthrough fix pass 2 (Dec 23, 2026 evening)
+Matthew walked v2.15.2, "Build away!". (1) Strands re-traced on
+dark bulbs with labeled grid + composite verify: garden/pool lit
+bulbs seated on dark bulb centers (were floating above fence
+rails); overhead = TWO runs shed corners -> gazebo corners
+(endpoints on structure corners, arcs over patio; plate dark
+strand is a single sag between trees -- overlay follows physical
+truth, plate unchanged); pub top edge strands seated on black
+strand, extent unchanged. (2) Neon glow cranked (radial alpha
+0.50->0.88, core 0.28->0.45, radius 0.72->0.85), coords
+grid-traced, colors: Miller Lite blue, IC Light yellow (shield +
+LIGHT), bottle yellow-orange (was blue). No boxes. (3) Moon/sun
+only Climate/Home/Backyard/Weather (+TEST); Climate moon moved
+left (fx 0.10). Root cause: sunElev persisted across pages.
+(4) Printer plates all 10 themes: spool windings neutralized
+grey/white (feathered ellipse grayscale+lift), tint seated on
+bands slots 1-4 CCW upper left, alpha 0.82. (5) Printer menu
+row full-bleed entire screen width (placeFull); Filament type =
+active material only via sensor.ad5x_ifs_material_en_impresion
+("Slot 2 / PLA / #FFFFFF" verified live). (6) Home Lights on /
+EcoFlow / Printer summary -> menu row like bottom bar, full
+width, cells still navigate. (7) Split-Flap columns/fonts
+rebalanced (width-based u=w/160): full WED 16:30, DRAGONS
+FUTSAL PRACTICE, WALMART PITTSBURGH MILLS fit untruncated.
+Locked untouched: window glows, RGB strip, savers full-screen,
+EcoFlow plate, Weather layout, HA bottom menu. Tests 553/554
+(1 pre-existing date-expired NWS fixture). Not on-device
+confirmed.
