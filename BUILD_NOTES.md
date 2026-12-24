@@ -5,7 +5,55 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.15.8 (versionCode 52), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.15.9 (versionCode 53), minSdk 26, targetSdk 34.
+- v2.15.9 HA Home Bronco card + popup (Dec 24, 2026, Matthew
+  approved the home-bronco mockups then "Good build away"):
+  HA side only, fridge pages untouched. (1) Sensi card on the
+  Home page moved from upper-right to the lower-left lawn
+  (plate 0.035,0.636 w 0.26, no leader, per mockup); content
+  and controls unchanged. (2) New Bronco card mirroring it
+  lower-right (0.753,0.686 w 0.212): "2025 Ford Bronco",
+  status dot + line ("Parked · Home" / "Parked · Away" /
+  "Driving"), › chevron. Driving = ignition status ON or
+  speed > 0; Home/Away from the device_tracker state. Card
+  renders ONLY when FordPass entities exist in the HA states
+  list; otherwise Home is exactly as before (Sensi still
+  moved). (3) Tap opens a dashboard-width popup matching
+  bronco-popup-mockup: header + status pill, live map
+  (OpenStreetMap tiles z15, 4x2 grid composited at runtime,
+  orange pin at the exact GPS position, attribution drawn
+  in; coords from the tracker entity's latitude/longitude
+  attributes, fallback the GPS sensor's dict-style state
+  parsed by Bronco.parseLatLon; no fix/no network -> dark
+  "Location unavailable" panel, never a crash), stat grid
+  (Fuel %, Range mi, Odometer mi w/ thousands separators,
+  Oil life %, 12V battery %, Tires NORMAL_OPERATION ->
+  "Normal", Doors, Lock), controls row: Lock/Unlock button
+  (lock.lock / lock.unlock on the discovered lock entity,
+  label reflects current state) + Remote Start ToggleView
+  (switch.turn_on / turn_off on the discovered ignition
+  switch, status text from the remote-start-status sensor);
+  both fire via the existing HA call() path and dismiss the
+  popup (the 700ms refetch refreshes the Home card).
+  ENTITY DISCOVERY: marq24 ha-fordpass ids embed the VIN
+  (sensor.fordpass_<vin>_fuel) -- the VIN is NEVER hardcoded
+  in code/tests/repo; new pure-Java Bronco class discovers by
+  domain + ".fordpass_" marker + exact suffix from the
+  states map the Home page already polls (no new poller).
+  Tests use a TESTVIN placeholder. Locked areas untouched:
+  plates/glows, Master/Living/Dining cards + floaters,
+  summary bar, HA bottom nav, every other HA page, all
+  fridge-side pages. Sensi/Bronco rects crop-checked on
+  Original + Fallout + Minecraft + Frank Miller plates:
+  lawn/bed only, no art collision. Desktop tests 628/628
+  (28 new Bronco: discovery incl. domain split + suffix
+  exactness + lookalike rejection, present/absent, status
+  parked/driving/home/away/no-tracker, pct/miles/tires/
+  doors/lock formatting incl. unlocked-before-locked trap,
+  GPS dict + JSON parse + range rejection, tile URL) +
+  Code.gs 70/70 unchanged. Manual pipeline, apksigner OK,
+  badging 2.15.9/code53, APK 23,163,860 bytes. NOT
+  on-device confirmed.
 - v2.15.8 Calendar header fridge stats (Dec 24, 2026, Matthew:
   "add fridge temp, freezer temp water filter life, energy
   draw beside PREV on the main calendar page in just plain

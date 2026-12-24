@@ -59,6 +59,9 @@ import java.util.Locale;
  * screensaver (Duet only; front-camera face/motion wake,
  * selectable styles incl. real flight/weather radar, ISS,
  * constellation, Pittsburgh Game Mode; settings regrouped).
+ * v2.15.9: HA Home Bronco card + popup (FordPass discovered by
+ * suffix at runtime, VIN never hardcoded; live OSM map, stat
+ * grid, lock + remote start; Sensi card moved lower-left).
  * v2.15.8: plain-text Samsung fridge stats (fridge/freezer temp,
  * filter life left, watts) beside the Calendar header's Prev
  * button, polled from HA every 60s while the Calendar page

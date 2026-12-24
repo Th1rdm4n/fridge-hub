@@ -3,6 +3,8 @@ package com.muse.fridgehub;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -1579,8 +1581,13 @@ public class Ha {
                         0.42f, 0.19f, 0.20f, 0.51f, 0.55f);
                 place(controlCard(DINING, "Dining Room", true, false),
                         0.66f, 0.19f, 0.19f, 0.764f, 0.55f);
-                place(sensiCard(false), 0.80f, 0.40f, 0.20f,
-                        0.59f, 0.50f);
+                // v2.15.9: Sensi moved to the lower-left lawn;
+                // the Bronco card mirrors it on the lower
+                // right (Matthew's approved mockup, Dec 24).
+                // No leader lines on either, per the mockup.
+                place(sensiCard(false), 0.035f, 0.636f, 0.26f);
+                if (Bronco.present(states.keySet()))
+                    place(broncoCard(), 0.753f, 0.686f, 0.212f);
                 placeFull(summaryRow(), 0.86f);
                 return;
             }
@@ -1589,10 +1596,430 @@ public class Ha {
             body.addView(rowOf(
                     controlCard(DINING, "Dining Room", true, false),
                     sensiCard(false)));
+            if (Bronco.present(states.keySet()))
+                body.addView(rowOf(broncoCard()));
             View spacer = new View(act);
             body.addView(spacer, new LinearLayout.LayoutParams(-1, dp(70)));
             body.addView(summaryRow());
         }
+        // ---------- Bronco (v2.15.9, Matthew Dec 24) ----------
+        // FordPass entity ids embed the VIN; they are
+        // discovered at runtime by domain + suffix via
+        // Bronco.find -- the VIN is never hardcoded. No
+        // fordpass entities -> no card, Home page unchanged
+        // apart from the Sensi move.
+        private String fordId(String domain, String suffix) {
+            return Bronco.find(states.keySet(), domain, suffix);
+        }
+        private String fordState(String domain, String suffix) {
+            String id = fordId(domain, suffix);
+            return id == null ? null : state(id);
+        }
+        private String broncoStatus() {
+            String trk = fordId("device_tracker.", Bronco.TRACKER);
+            return Bronco.status(
+                    fordState("sensor.", Bronco.IGNITIONSTATUS),
+                    fordState("sensor.", Bronco.SPEED),
+                    trk == null ? null : state(trk));
+        }
+        private double[] broncoLatLon() {
+            String trk = fordId("device_tracker.", Bronco.TRACKER);
+            if (trk != null) {
+                JSONObject a = attrs(trk);
+                double la = a.optDouble("latitude", Double.NaN);
+                double lo = a.optDouble("longitude", Double.NaN);
+                if (!Double.isNaN(la) && !Double.isNaN(lo))
+                    return new double[]{la, lo};
+            }
+            return Bronco.parseLatLon(
+                    fordState("sensor.", Bronco.GPS));
+        }
+
+        /** Home-page Bronco card: title, live status line,
+         *  chevron tap hint (approved mockup). Tap opens the
+         *  Bronco popup. */
+        private LinearLayout broncoCard() {
+            LinearLayout c = glassCard();
+            LinearLayout head = new LinearLayout(act);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(tv("2025 Ford Bronco", 18, Color.WHITE, true),
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            head.addView(tv("›", 26,
+                    Color.argb(200, 255, 255, 255), true));
+            c.addView(head);
+            String status = broncoStatus();
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(tv("●", 13, status.startsWith("Driving")
+                    ? theme.accent : Color.rgb(52, 199, 123), false));
+            row.addView(tv("  " + status, 15,
+                    Color.argb(210, 255, 255, 255), false));
+            LinearLayout.LayoutParams rlp =
+                    new LinearLayout.LayoutParams(-2, -2);
+            rlp.setMargins(0, dp(6), 0, 0);
+            c.addView(row, rlp);
+            c.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { broncoDialog(); }
+            });
+            return c;
+        }
+
+        /** One popup stat cell: small caps label + big value
+         *  (statCard styling without the nested card). */
+        private LinearLayout broncoStat(String label, String value) {
+            LinearLayout c = new LinearLayout(act);
+            c.setOrientation(LinearLayout.VERTICAL);
+            TextView lab = tv(label, 12.5f,
+                    Color.argb(200, 255, 255, 255), true);
+            lab.setLetterSpacing(0.08f);
+            c.addView(lab);
+            TextView v = tv(value, 25, Color.WHITE, true);
+            v.setSingleLine(true);
+            try {
+                v.setAutoSizeTextTypeUniformWithConfiguration(
+                        13, 25, 1,
+                        android.util.TypedValue.COMPLEX_UNIT_SP);
+            } catch (Exception e) { /* keep fixed 25sp */ }
+            c.addView(v);
+            return c;
+        }
+        private LinearLayout broncoStatRow(String[][] cells) {
+            LinearLayout r = new LinearLayout(act);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (String[] cell : cells) {
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, -2, 1f);
+                lp.setMargins(0, dp(5), dp(8), dp(5));
+                r.addView(broncoStat(cell[0], cell[1]), lp);
+            }
+            return r;
+        }
+
+        /** Bronco popup (approved mockup): header + status
+         *  pill, live OSM map pinned on the truck, stat grid,
+         *  Lock/Unlock + Remote Start controls. */
+        private void broncoDialog() {
+            try {
+                final Dialog d = new Dialog(act);
+                LinearLayout box = new LinearLayout(act);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setBackground(glassBg());
+                box.setPadding(dp(24), dp(20), dp(24), dp(20));
+                // header: title + status pill
+                LinearLayout head = new LinearLayout(act);
+                head.setOrientation(LinearLayout.HORIZONTAL);
+                head.setGravity(Gravity.CENTER_VERTICAL);
+                head.addView(tv("2025 Ford Bronco", 24,
+                        Color.WHITE, true),
+                        new LinearLayout.LayoutParams(0, -2, 1f));
+                String status = broncoStatus();
+                TextView pillTv = tv("●  " + status, 15,
+                        Color.WHITE, true);
+                GradientDrawable pg = new GradientDrawable();
+                pg.setCornerRadius(dp(20));
+                pg.setColor(Color.argb(40, Color.red(theme.text),
+                        Color.green(theme.text),
+                        Color.blue(theme.text)));
+                pg.setStroke(dp(1), status.startsWith("Driving")
+                        ? theme.accent : Color.rgb(52, 199, 123));
+                pillTv.setBackground(pg);
+                pillTv.setPadding(dp(14), dp(7), dp(14), dp(7));
+                head.addView(pillTv);
+                box.addView(head);
+                // map (loads on open; placeholder if no fix)
+                BroncoMapView map = new BroncoMapView(act,
+                        broncoLatLon());
+                LinearLayout.LayoutParams mlp =
+                        new LinearLayout.LayoutParams(-1, dp(290));
+                mlp.setMargins(0, dp(14), 0, dp(12));
+                box.addView(map, mlp);
+                // stat grid, live values, mockup order
+                final String lockId = fordId("lock.", Bronco.DOORLOCK);
+                final String lockState = lockId == null ? null
+                        : state(lockId);
+                final String lockSensor = fordState("sensor.",
+                        Bronco.DOORLOCK);
+                box.addView(broncoStatRow(new String[][]{
+                    {"FUEL", Bronco.pct(fordState("sensor.",
+                            Bronco.FUEL))},
+                    {"RANGE", Bronco.miles(fordState("sensor.",
+                            Bronco.FUELRANGE))},
+                    {"ODOMETER", Bronco.miles(fordState("sensor.",
+                            Bronco.ODOMETER))},
+                    {"OIL LIFE", Bronco.pct(fordState("sensor.",
+                            Bronco.OIL))}}));
+                box.addView(broncoStatRow(new String[][]{
+                    {"12V BATTERY", Bronco.pct(fordState("sensor.",
+                            Bronco.BATTERY))},
+                    {"TIRES", Bronco.tires(fordState("sensor.",
+                            Bronco.TIREPRESSURE))},
+                    {"DOORS", Bronco.doors(fordState("sensor.",
+                            Bronco.DOORSTATUS))},
+                    {"LOCK", Bronco.lockLabel(lockState,
+                            lockSensor)}}));
+                // controls: Lock/Unlock + Remote Start
+                View div = new View(act);
+                div.setBackgroundColor(Color.argb(45,
+                        Color.red(theme.text), Color.green(theme.text),
+                        Color.blue(theme.text)));
+                LinearLayout.LayoutParams dlp =
+                        new LinearLayout.LayoutParams(-1, dp(1));
+                dlp.setMargins(0, dp(12), 0, dp(14));
+                box.addView(div, dlp);
+                LinearLayout controls = new LinearLayout(act);
+                controls.setOrientation(LinearLayout.HORIZONTAL);
+                controls.setGravity(Gravity.CENTER_VERTICAL);
+                final boolean lockedNow = Bronco.locked(lockState,
+                        lockSensor);
+                Button lockBtn = pill(lockedNow ? "Unlock" : "Lock",
+                        true);
+                lockBtn.setTextSize(17);
+                lockBtn.setOnClickListener(new OnClickListener() {
+                    public void onClick(View v) {
+                        if (lockId == null) {
+                            toast("Lock control not available");
+                            return;
+                        }
+                        call("lock", lockedNow ? "unlock" : "lock",
+                                ent(lockId));
+                        d.dismiss();
+                    }
+                });
+                controls.addView(lockBtn, new LinearLayout.LayoutParams(
+                        0, dp(54), 1.1f));
+                final String ignId = fordId("switch.", Bronco.IGNITION);
+                final boolean ignOn = ignId != null
+                        && isOn(ignId);
+                TextView rsLab = tv("   Remote Start", 17,
+                        Color.WHITE, false);
+                controls.addView(rsLab);
+                ToggleView rsTog = new ToggleView(ignOn,
+                        ignOn ? "On" : "Off");
+                rsTog.setOnClickListener(new OnClickListener() {
+                    public void onClick(View v) {
+                        if (ignId == null) {
+                            toast("Remote start not available");
+                            return;
+                        }
+                        call("switch", ignOn ? "turn_off" : "turn_on",
+                                ent(ignId));
+                        d.dismiss();
+                    }
+                });
+                LinearLayout.LayoutParams tlp =
+                        new LinearLayout.LayoutParams(dp(72), dp(40));
+                tlp.setMargins(dp(12), 0, 0, 0);
+                controls.addView(rsTog, tlp);
+                String rs = fordState("sensor.",
+                        Bronco.REMOTESTARTSTATUS);
+                if (rs == null || rs.equals("unavailable")
+                        || rs.equals("unknown"))
+                    rs = ignOn ? "Active" : "Inactive";
+                TextView rsState = tv("  " + rs, 15,
+                        Color.argb(200, 255, 255, 255), false);
+                controls.addView(rsState, new LinearLayout.LayoutParams(
+                        0, -2, 1f));
+                box.addView(controls);
+                Button close = pill("Close", false);
+                close.setOnClickListener(new OnClickListener() {
+                    public void onClick(View v) { d.dismiss(); }
+                });
+                LinearLayout.LayoutParams clp =
+                        new LinearLayout.LayoutParams(-1, dp(48));
+                clp.setMargins(0, dp(14), 0, 0);
+                box.addView(close, clp);
+                d.setContentView(box);
+                if (d.getWindow() != null)
+                    d.getWindow().setBackgroundDrawable(
+                            new android.graphics.drawable.ColorDrawable(
+                                    Color.TRANSPARENT));
+                d.show();
+                // Dashboard-width popup, not a form-width one.
+                if (d.getWindow() != null) {
+                    int w = (int) (getResources().getDisplayMetrics()
+                            .widthPixels * 0.86f);
+                    d.getWindow().setLayout(w,
+                            android.view.WindowManager.LayoutParams
+                                    .WRAP_CONTENT);
+                }
+            } catch (Exception e) {
+                toast("Bronco popup failed: " + e.getMessage());
+            }
+        }
+
+        /** Live map for the Bronco popup: OpenStreetMap tiles
+         *  at zoom 15 composited around the truck's GPS fix,
+         *  orange pin at the exact position. Any failure
+         *  (no fix, no network, bad tile) degrades to a
+         *  "Location unavailable" panel -- never a crash. */
+        class BroncoMapView extends View {
+            private final double[] ll; // {lat, lon} or null
+            private Bitmap bmp;
+            private float pinX = -1, pinY = -1;
+            private boolean started = false, failed = false;
+            BroncoMapView(Activity a, double[] latLon) {
+                super(a);
+                ll = latLon;
+                setClickable(true);
+            }
+            private void startLoad() {
+                if (started) return;
+                started = true;
+                if (ll == null) { failed = true; return; }
+                new Thread(new Runnable() {
+                    public void run() {
+                        Bitmap comp = null;
+                        try {
+                            final int Z = 15, COLS = 4, ROWS = 2;
+                            double[] f = Screensaver.tileXY(
+                                    ll[0], ll[1], Z);
+                            final int x0 = (int) Math.round(f[0]
+                                    - COLS / 2.0);
+                            final int y0 = (int) Math.round(f[1]
+                                    - ROWS / 2.0);
+                            comp = Bitmap.createBitmap(COLS * 256,
+                                    ROWS * 256,
+                                    Bitmap.Config.ARGB_8888);
+                            Canvas cv = new Canvas(comp);
+                            cv.drawColor(Color.rgb(226, 226, 220));
+                            Paint bp = new Paint(
+                                    Paint.FILTER_BITMAP_FLAG);
+                            int got = 0, maxTile = (1 << Z) - 1;
+                            for (int cx = 0; cx < COLS; cx++) {
+                                for (int cy = 0; cy < ROWS; cy++) {
+                                    int tx = ((x0 + cx) % (maxTile + 1)
+                                            + maxTile + 1)
+                                            % (maxTile + 1);
+                                    int ty = y0 + cy;
+                                    if (ty < 0 || ty > maxTile)
+                                        continue;
+                                    Bitmap t = null;
+                                    try {
+                                        HttpURLConnection cn =
+                                                (HttpURLConnection)
+                                                new URL(Bronco.tileUrl(
+                                                        Z, tx, ty))
+                                                        .openConnection();
+                                        cn.setConnectTimeout(6000);
+                                        cn.setReadTimeout(8000);
+                                        cn.setRequestProperty(
+                                                "User-Agent",
+                                                "FridgeHub/2.15.9"
+                                                + " (home dashboard)");
+                                        InputStream in =
+                                                cn.getInputStream();
+                                        t = BitmapFactory
+                                                .decodeStream(in);
+                                        in.close();
+                                    } catch (Exception e) {
+                                        t = null;
+                                    }
+                                    if (t != null) {
+                                        cv.drawBitmap(t, cx * 256,
+                                                cy * 256, bp);
+                                        got++;
+                                    }
+                                }
+                            }
+                            if (got == 0) comp = null;
+                            else {
+                                pinX = (float) ((f[0] - x0) * 256);
+                                pinY = (float) ((f[1] - y0) * 256);
+                            }
+                        } catch (Throwable t) {
+                            comp = null;
+                        }
+                        final Bitmap done = comp;
+                        post(new Runnable() {
+                            public void run() {
+                                bmp = done;
+                                failed = done == null;
+                                invalidate();
+                            }
+                        });
+                    }
+                }).start();
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                if (!started) startLoad();
+                int W = getWidth(), H = getHeight();
+                if (W == 0 || H == 0) return;
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                Path clip = new Path();
+                RectF all = new RectF(0, 0, W, H);
+                clip.addRoundRect(all, dp(14), dp(14),
+                        Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(clip);
+                if (bmp != null) {
+                    float scale = Math.max(W / (float) bmp.getWidth(),
+                            H / (float) bmp.getHeight());
+                    float dx = (W - bmp.getWidth() * scale) / 2f;
+                    float dy = (H - bmp.getHeight() * scale) / 2f;
+                    canvas.translate(dx, dy);
+                    canvas.scale(scale, scale);
+                    canvas.drawBitmap(bmp, 0, 0,
+                            new Paint(Paint.FILTER_BITMAP_FLAG));
+                    canvas.restore();
+                    canvas.save();
+                    canvas.clipPath(clip);
+                    // pin at exact GPS position, screen-sized
+                    float sx = dx + pinX * scale;
+                    float sy = dy + pinY * scale;
+                    float r = dp(13);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(Color.argb(90, 0, 0, 0));
+                    canvas.drawCircle(sx, sy + dp(2), r, p);
+                    Path tip = new Path();
+                    tip.moveTo(sx - r * 0.62f, sy + r * 0.55f);
+                    tip.lineTo(sx + r * 0.62f, sy + r * 0.55f);
+                    tip.lineTo(sx, sy + r + dp(9));
+                    tip.close();
+                    p.setColor(Color.rgb(245, 124, 32));
+                    canvas.drawPath(tip, p);
+                    canvas.drawCircle(sx, sy, r, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(3));
+                    p.setColor(Color.WHITE);
+                    canvas.drawCircle(sx, sy, r, p);
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(sx, sy, dp(6), p);
+                    // OSM attribution, bottom-right
+                    p.setTextSize(dp(10));
+                    p.setTypeface(android.graphics.Typeface
+                            .DEFAULT);
+                    String attr = "© OpenStreetMap contributors";
+                    float tw = p.measureText(attr);
+                    p.setColor(Color.argb(170, 255, 255, 255));
+                    canvas.drawRect(W - tw - dp(12), H - dp(18),
+                            W, H, p);
+                    p.setColor(Color.rgb(40, 40, 40));
+                    canvas.drawText(attr, W - tw - dp(6),
+                            H - dp(6), p);
+                } else {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(Color.rgb(16, 28, 44));
+                    canvas.drawRect(all, p);
+                    p.setColor(Color.argb(210, 255, 255, 255));
+                    p.setTextSize(dp(16));
+                    p.setTypeface(android.graphics.Typeface
+                            .DEFAULT_BOLD);
+                    p.setTextAlign(Paint.Align.CENTER);
+                    canvas.drawText(failed
+                            ? "Location unavailable" : "Loading map…",
+                            W / 2f, H / 2f + dp(6), p);
+                    p.setTextAlign(Paint.Align.LEFT);
+                }
+                canvas.restore();
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1));
+                p.setColor(Color.argb(90, 255, 255, 255));
+                canvas.drawRoundRect(all, dp(14), dp(14), p);
+            }
+        }
+
         /** Home summary menu row like the bottom bar
          *  (Matthew Dec 23); each cell opens its page. */
         private LinearLayout summaryRow() {

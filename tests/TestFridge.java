@@ -1994,6 +1994,150 @@ public class TestFridge {
                 && FridgeStats.POWER.equals(
                         "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_power"));
 
+        // ---- Bronco / FordPass (v2.15.9) ----
+        // Entity ids embed a VIN in production; tests use the
+        // TESTVIN placeholder only -- never a real VIN.
+        java.util.List<String> fids = java.util.Arrays.asList(
+                "sensor.fordpass_TESTVIN_fuel",
+                "sensor.fordpass_TESTVIN_fuelrange",
+                "sensor.fordpass_TESTVIN_odometer",
+                "sensor.fordpass_TESTVIN_oil",
+                "sensor.fordpass_TESTVIN_battery",
+                "sensor.fordpass_TESTVIN_tirepressure",
+                "sensor.fordpass_TESTVIN_doorstatus",
+                "sensor.fordpass_TESTVIN_doorlock",
+                "sensor.fordpass_TESTVIN_alarm",
+                "sensor.fordpass_TESTVIN_ignitionstatus",
+                "sensor.fordpass_TESTVIN_speed",
+                "sensor.fordpass_TESTVIN_gps",
+                "lock.fordpass_TESTVIN_doorlock",
+                "switch.fordpass_TESTVIN_ignition",
+                "device_tracker.fordpass_TESTVIN_tracker",
+                "climate.sensi_thermostat",
+                "light.living_room_living_room_main_lights");
+        check("bronco present with fordpass entities",
+                Bronco.present(fids));
+        check("bronco absent without fordpass entities",
+                !Bronco.present(java.util.Arrays.asList(
+                        "climate.sensi_thermostat",
+                        "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_power"))
+                && !Bronco.present(java.util.Collections
+                        .<String>emptyList())
+                && !Bronco.present(null));
+        check("bronco find fuel exact (not fuelrange)",
+                "sensor.fordpass_TESTVIN_fuel".equals(
+                        Bronco.find(fids, "sensor.", Bronco.FUEL)));
+        check("bronco find fuelrange",
+                "sensor.fordpass_TESTVIN_fuelrange".equals(
+                        Bronco.find(fids, "sensor.", Bronco.FUELRANGE)));
+        check("bronco find lock by domain",
+                "lock.fordpass_TESTVIN_doorlock".equals(
+                        Bronco.find(fids, "lock.", Bronco.DOORLOCK)));
+        check("bronco find doorlock sensor by domain",
+                "sensor.fordpass_TESTVIN_doorlock".equals(
+                        Bronco.find(fids, "sensor.", Bronco.DOORLOCK)));
+        check("bronco find ignition switch vs status sensor",
+                "switch.fordpass_TESTVIN_ignition".equals(
+                        Bronco.find(fids, "switch.", Bronco.IGNITION))
+                && "sensor.fordpass_TESTVIN_ignitionstatus".equals(
+                        Bronco.find(fids, "sensor.",
+                                Bronco.IGNITIONSTATUS)));
+        check("bronco find tracker + gps",
+                "device_tracker.fordpass_TESTVIN_tracker".equals(
+                        Bronco.find(fids, "device_tracker.",
+                                Bronco.TRACKER))
+                && "sensor.fordpass_TESTVIN_gps".equals(
+                        Bronco.find(fids, "sensor.", Bronco.GPS)));
+        check("bronco find missing suffix/domain -> null",
+                Bronco.find(fids, "sensor.", "_fluxcapacitor") == null
+                && Bronco.find(fids, "binary_sensor.", Bronco.FUEL)
+                        == null
+                && Bronco.find(null, "sensor.", Bronco.FUEL) == null);
+        check("bronco find ignores non-fordpass lookalikes",
+                Bronco.find(java.util.Arrays.asList(
+                        "sensor.someother_fuel"), "sensor.",
+                        Bronco.FUEL) == null);
+        // status derivation
+        check("bronco status parked home",
+                Bronco.status("OFF", "0.0", "home")
+                        .equals("Parked · Home"));
+        check("bronco status parked away (not_home)",
+                Bronco.status("OFF", "0", "not_home")
+                        .equals("Parked · Away"));
+        check("bronco status parked away (other zone)",
+                Bronco.status("off", "0.0", "Work")
+                        .equals("Parked · Away"));
+        check("bronco status parked no tracker",
+                Bronco.status("OFF", "0.0", null).equals("Parked"));
+        check("bronco status driving by ignition",
+                Bronco.status("ON", "0.0", "home").equals("Driving")
+                && Bronco.status("on", null, null).equals("Driving"));
+        check("bronco status driving by speed",
+                Bronco.status("OFF", "12.5", "home")
+                        .equals("Driving"));
+        check("bronco status unknown ignition+speed -> parked",
+                Bronco.status("unavailable", "unknown", "home")
+                        .equals("Parked · Home")
+                && Bronco.status(null, null, null).equals("Parked"));
+        // stat formatting (mockup values)
+        check("bronco pct",
+                Bronco.pct("34").equals("34%")
+                && Bronco.pct("47.0").equals("47%")
+                && Bronco.pct("73.4").equals("73%")
+                && Bronco.pct("unavailable").equals("--")
+                && Bronco.pct(null).equals("--"));
+        check("bronco miles range + odometer separators",
+                Bronco.miles("135.458919907739").equals("135 mi")
+                && Bronco.miles("9262.78036268194")
+                        .equals("9,263 mi")
+                && Bronco.miles("0").equals("0 mi")
+                && Bronco.miles("unknown").equals("--")
+                && Bronco.miles(null).equals("--"));
+        check("bronco tires NORMAL_OPERATION -> Normal",
+                Bronco.tires("NORMAL_OPERATION").equals("Normal")
+                && Bronco.tires("LOW_PRESSURE").equals("Low pressure")
+                && Bronco.tires("Normal").equals("Normal")
+                && Bronco.tires("unavailable").equals("--")
+                && Bronco.tires(null).equals("--"));
+        check("bronco doors passthrough",
+                Bronco.doors("Closed").equals("Closed")
+                && Bronco.doors("Open").equals("Open")
+                && Bronco.doors("unknown").equals("--")
+                && Bronco.doors(null).equals("--"));
+        check("bronco lock label lock-entity first",
+                Bronco.lockLabel("locked", null).equals("Locked")
+                && Bronco.lockLabel("unlocked", "LOCKED")
+                        .equals("Unlocked"));
+        check("bronco lock label sensor fallback",
+                Bronco.lockLabel(null, "LOCKED").equals("Locked")
+                && Bronco.lockLabel("unavailable", "UNLOCKED")
+                        .equals("Unlocked")
+                && Bronco.lockLabel(null, null).equals("--"));
+        check("bronco locked() un- checked before locked",
+                Bronco.locked("unlocked", null) == false
+                && Bronco.locked("locked", null) == true
+                && Bronco.locked(null, "UNLOCKED") == false);
+        // GPS state parsing (dict-style + JSON), no real coords
+        double[] gp = Bronco.parseLatLon(
+                "{'lat': 40.5001, 'lon': -79.9002, 'alt': 290.0}");
+        check("bronco gps dict-style parse",
+                gp != null && Math.abs(gp[0] - 40.5001) < 1e-9
+                        && Math.abs(gp[1] - -79.9002) < 1e-9);
+        double[] gj = Bronco.parseLatLon(
+                "{\"lat\": 41.25, \"lon\": -80.5}");
+        check("bronco gps json parse",
+                gj != null && Math.abs(gj[0] - 41.25) < 1e-9
+                        && Math.abs(gj[1] - -80.5) < 1e-9);
+        check("bronco gps junk -> null",
+                Bronco.parseLatLon(null) == null
+                && Bronco.parseLatLon("unavailable") == null
+                && Bronco.parseLatLon("{'lat': 999, 'lon': 0}")
+                        == null
+                && Bronco.parseLatLon("") == null);
+        check("bronco tile url",
+                Bronco.tileUrl(15, 9900, 12345).equals(
+                        "https://tile.openstreetmap.org/15/9900/12345.png"));
+
         System.out.println(pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
