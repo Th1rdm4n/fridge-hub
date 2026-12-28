@@ -5,7 +5,46 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.15.9 (versionCode 53), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.16.0 (versionCode 54), minSdk 26, targetSdk 34.
+- v2.16.0 fridge-side reskin "Ice Cards" (Dec 27, 2026, Matthew
+  brainstormed + locked the direction in the main chat, then
+  "Give it another polish pass or two and build away"): THEME
+  ONLY — no layout, behavior, navigation or data changes, and
+  the hidden HA side is untouched (Ha.java reads zero Retro
+  tokens and was not modified). Palette from the Fridge Hub
+  badge: deep-teal ground (vertical gradient #0D474E -> #062A2F
+  on both shell roots), ice cards #EEF5F2 floating on 6dp
+  elevation shadows with 24dp radii and NO outline strokes
+  (cardBg/duetPanel/heroBg/FridgeDialog), ink #0B353B,
+  secondary #476E66 (brief's #5B7F7A measured 4.0:1 on ice;
+  darkened one step in the polish pass for AA small text),
+  on-ground text ice #EEF5F2 / muted #9CC2BA (headers, page
+  titles, fridge-stats line, Duet header incl. analog clock
+  switched to its dark variant), orange #F26B1D rationed via
+  tokens (ORANGE_DARK #C2410C kept for small text + the
+  primary gradient), hairlines #BFD5CC, dark panels (Keegan /
+  Futsal / Weather heroes + rails) now deep teal #07323A with
+  their white/amber text unchanged, ticker band near-black
+  teal #04222A, phone wave band teal with orange crest, Duet
+  6dp orange strip recolored into the ground (zero pixel
+  movement). Tab bars: frosted-glass treatment — Duet bar is
+  translucent ice over the teal ground with a white hairline
+  (no backdrop blur exists in a plain view hierarchy; the
+  translucency is the approximation), selected tab = solid
+  ice pill + ink text on both shells, old indicator views stay
+  in their cells unpainted so layout is byte-identical.
+  Type: Inter bundled (assets/fonts/inter_regular.ttf +
+  inter_bold.ttf, OFL — see THIRD_PARTY_NOTICES.md), loaded by
+  Retro.init() in onCreate with sans-serif fallback; framework
+  widgets (checkbox/picker tints) keep the theme font. build.sh
+  gained `aapt -A assets` (first assets the app has shipped;
+  without it aapt silently dropped the fonts — caught by an
+  unchanged APK byte count). Tests: TestFridge 627/628 — the
+  one failure ("nws alert segment dedupe") is the pre-existing
+  date-expired fixture (alerts end Dec 22, 2026), identical
+  before and after the reskin; Code.gs 70/70. Manual pipeline,
+  apksigner OK, badging 2.16.0/code54, APK 23,475,305 bytes.
+  NOT on-device confirmed.
 - v2.15.9 HA Home Bronco card + popup (Dec 24, 2026, Matthew
   approved the home-bronco mockups then "Good build away"):
   HA side only, fridge pages untouched. (1) Sensi card on the

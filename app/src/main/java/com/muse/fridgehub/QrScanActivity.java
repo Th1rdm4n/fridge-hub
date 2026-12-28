@@ -86,17 +86,17 @@ public class QrScanActivity extends Activity {
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
-        top.setBackgroundColor(0xCC263238); // Retro.INK at 80%
+        top.setBackgroundColor(0xCC0B353B); // Retro.INK at 80%
         top.setPadding(dp(20), dp(16), dp(20), dp(16));
         TextView title = new TextView(this);
         title.setText("Scan setup QR");
-        title.setTextColor(0xFFFAF7F2); // Retro.PAPER
+        title.setTextColor(0xFFEEF5F2); // Retro.PAPER
         title.setTextSize(20);
         top.addView(title);
         hint = new TextView(this);
         hint.setText("Point the camera at the QR code on the connected "
                 + "device (Settings → SHARE SETUP).");
-        hint.setTextColor(0xFFFFEDD5); // Retro.ORANGE_SOFT
+        hint.setTextColor(0xFFFDEBD8); // Retro.ORANGE_SOFT
         hint.setTextSize(15);
         hint.setPadding(0, dp(4), 0, 0);
         top.addView(hint);

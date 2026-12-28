@@ -176,6 +176,7 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         prefs = GoogleSheets.prefs(this);
         Logg.log("Fridge Hub start");
+        Retro.init(this); // v2.16.0: bundled Inter, before any view
         buildShell();
         hideSystemBars();
         applyKeepOn();
@@ -340,11 +341,20 @@ public class MainActivity extends Activity {
     private boolean narrow() { return Responsive.narrow(widthDp()); }
     private boolean compact() { return Responsive.compact(widthDp()); }
 
+    /** v2.16.0: the deep-teal ground — subtle vertical gradient,
+     *  top #0D474E -> bottom #062A2F (badge palette). */
+    private GradientDrawable bgGradient() {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Retro.BG_TOP, Retro.BG_BOT});
+        return g;
+    }
+
     private void buildShell() {
         if (duet()) { buildDuetShell(); return; }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Retro.CREAM_PANEL);
+        root.setBackground(bgGradient());
 
         // orange wave accent band (wall-calendar inspiration);
         // slimmer on phones so content starts higher (v2.8.1:
@@ -363,7 +373,7 @@ public class MainActivity extends Activity {
             header.setOrientation(LinearLayout.HORIZONTAL);
             header.setGravity(Gravity.CENTER_VERTICAL);
             header.setPadding(dp(20), dp(4), dp(20), dp(0));
-            TextView title = text("FRIDGE HUB", 25, Retro.ORANGE_DARK, true);
+            TextView title = text("FRIDGE HUB", 25, Retro.ORANGE, true);
             title.setLetterSpacing(0.08f);
             title.setGravity(Gravity.CENTER_VERTICAL);
             title.setSingleLine(true);
@@ -371,16 +381,16 @@ public class MainActivity extends Activity {
             LinearLayout mid = new LinearLayout(this);
             mid.setOrientation(LinearLayout.VERTICAL);
             mid.setGravity(Gravity.CENTER);
-            clockView = text("", 32, Retro.CHOC, true);
+            clockView = text("", 32, Retro.ON_BG, true);
             clockView.setGravity(Gravity.CENTER);
             clockView.setSingleLine(true);
-            dateView = text("", 15, Retro.FADED, false);
+            dateView = text("", 15, Retro.ON_BG_MUTED, false);
             dateView.setGravity(Gravity.CENTER);
             dateView.setSingleLine(true);
             mid.addView(clockView);
             mid.addView(dateView);
             header.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
-            statusView = text("", 15, Retro.FADED, false);
+            statusView = text("", 15, Retro.ON_BG_MUTED, false);
             statusView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             statusView.setLineSpacing(0, 1.15f);
             header.addView(statusView, new LinearLayout.LayoutParams(dp(200), -2));
@@ -394,11 +404,11 @@ public class MainActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = text("FRIDGE HUB", compact ? 20 : 22,
-                    Retro.ORANGE_DARK, true);
+                    Retro.ORANGE, true);
             title.setLetterSpacing(0.06f);
             title.setSingleLine(true);
             row.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-            clockView = text("", compact ? 22 : 24, Retro.CHOC, true);
+            clockView = text("", compact ? 22 : 24, Retro.ON_BG, true);
             clockView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             clockView.setSingleLine(true);
             row.addView(clockView);
@@ -410,11 +420,11 @@ public class MainActivity extends Activity {
             LinearLayout row2 = new LinearLayout(this);
             row2.setOrientation(LinearLayout.HORIZONTAL);
             row2.setGravity(Gravity.CENTER_VERTICAL);
-            dateView = text("", 13, Retro.FADED, false);
+            dateView = text("", 13, Retro.ON_BG_MUTED, false);
             dateView.setSingleLine(true);
             dateView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row2.addView(dateView, new LinearLayout.LayoutParams(0, -2, 1f));
-            statusView = text("", 13, Retro.FADED, false);
+            statusView = text("", 13, Retro.ON_BG_MUTED, false);
             statusView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             statusView.setSingleLine(true);
             statusView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -482,24 +492,29 @@ public class MainActivity extends Activity {
         hideSystemBars();
     }
 
-    /** Duet shell: orange strip, one-screen content, bottom tabs. */
+    /** Duet shell: teal ground, one-screen content, bottom tabs. */
     private void buildDuetShell() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Retro.PAPER);
+        root.setBackground(bgGradient());
+        // v2.16.0: the old 6dp orange strip is recolored to the
+        // gradient's top tone — it disappears into the ground
+        // without moving anything by a pixel.
         View strip = new View(this);
-        strip.setBackgroundColor(Retro.ORANGE);
+        strip.setBackgroundColor(Retro.BG_TOP);
         root.addView(strip, new LinearLayout.LayoutParams(-1, dp(6)));
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         // v2.15.0: slim tab bar like the HA bottom menu Matthew
-        // liked -- solid bar, hairline top, text tabs, orange
-        // indicator over selected. No chunky buttons.
+        // liked. v2.16.0: frosted glass — translucent ice over the
+        // teal ground (no backdrop blur in a plain view hierarchy;
+        // the translucency + hairline reads as frost), selected tab
+        // carries a solid ice pill (see showTab).
         LinearLayout tabWrap = new LinearLayout(this);
         tabWrap.setOrientation(LinearLayout.VERTICAL);
-        tabWrap.setBackgroundColor(Color.WHITE);
+        tabWrap.setBackgroundColor(Retro.FROST);
         View hair = new View(this);
-        hair.setBackgroundColor(Retro.LINE_GREY);
+        hair.setBackgroundColor(Retro.FROST_LINE);
         tabWrap.addView(hair, new LinearLayout.LayoutParams(-1, dp(1)));
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -598,15 +613,20 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabButtons.length; i++) {
             boolean sel = i == t || (duet() && i == TAB_DINNER
                     && t == TAB_SHOP);
-            // Slim style (v2.15.0): plain text, orange indicator
-            // over the selected tab, like the HA bottom menu.
-            tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
+            // v2.16.0 Ice Cards: selected tab is a solid ice pill
+            // with ink text; the rest are quiet ice-on-teal labels.
+            // The indicator view stays in the cell (layout is
+            // unchanged) but no longer paints.
+            if (sel) {
+                tabButtons[i].setBackground(rounded(Retro.SURFACE, 20));
+                tabButtons[i].setTextColor(Retro.INK);
+            } else {
+                tabButtons[i].setBackgroundColor(Color.TRANSPARENT);
+                tabButtons[i].setTextColor(Retro.TAB_OFF);
+            }
             tabButtons[i].setElevation(0);
-            tabButtons[i].setTextColor(sel ? Retro.ORANGE_DEEP
-                    : Retro.MUTED);
             if (tabIndicators[i] != null)
-                tabIndicators[i].setBackgroundColor(
-                        sel ? Retro.ORANGE : Color.TRANSPARENT);
+                tabIndicators[i].setBackgroundColor(Color.TRANSPARENT);
         }
         if (tabScroll != null && t != TAB_SET) {
             final Button selBtn = tabButtons[t];
@@ -801,9 +821,10 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable cardBg() {
-        GradientDrawable g = rounded(Retro.CARD, 16);
-        g.setStroke(dp(1), Retro.LINE_GREY);
-        return g;
+        // v2.16.0: ice card, generous radius, NO outline — the
+        // card is defined by its elevation shadow on the teal
+        // ground, Apple-style.
+        return rounded(Retro.CARD, 24);
     }
 
     private GradientDrawable cellBg(int fill, int strokeColor, int strokeDp) {
@@ -812,12 +833,14 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    // ---------- design system (v2.7.0) ----------
-    // Radii: cards/heroes/dialogs 16-20, buttons/cells 12, chips 9,
-    // pills fully round. Buttons: primary = filled orange gradient,
-    // secondary = orange-outline on white, destructive = muted-red
-    // outline (never a filled red slab). Every tappable surface
-    // ripples; cards lift 2dp, heroes 4dp. Touch targets >= 48dp.
+    // ---------- design system (v2.7.0; reskinned v2.16.0) ----------
+    // Radii: cards/heroes/dialogs 24, buttons/cells 12, chips 9,
+    // pills fully round. Ice Cards: no outline strokes anywhere —
+    // cards are ice fills floating on 6dp elevation shadows over
+    // the deep-teal ground. Buttons: primary = filled orange
+    // gradient, secondary = orange-outline on ice, destructive =
+    // muted-red outline (never a filled red slab). Every tappable
+    // surface ripples. Touch targets >= 48dp.
 
     /** Wrap a background so taps ripple inside its rounded shape. */
     private Drawable pressable(Drawable content, int radiusDp, int ripple) {
@@ -839,7 +862,7 @@ public class MainActivity extends Activity {
     private GradientDrawable heroBg(int dark, int light) {
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR, new int[]{light, dark});
-        g.setCornerRadius(dp(16));
+        g.setCornerRadius(dp(24));
         return g;
     }
 
@@ -847,7 +870,7 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(cardBg());
-        c.setElevation(dp(2));
+        c.setElevation(dp(6));
         c.setPadding(dp(18), dp(14), dp(18), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(5), 0, dp(5));
@@ -862,9 +885,10 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Page title, same on every tab. */
+    /** Page title, same on every tab. Sits on the teal ground,
+     *  so it takes the on-ground ice color (v2.16.0). */
     private TextView pageTitle(String s) {
-        TextView t = text(s, 24, Retro.ORANGE_DARK, true);
+        TextView t = text(s, 24, Retro.ON_BG, true);
         t.setLetterSpacing(0.02f);
         t.setPadding(0, 0, 0, dp(2));
         return t;
@@ -912,7 +936,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    /** Secondary action: white, orange border + text. */
+    /** Secondary action: ice, orange border + text. */
     private Button secondaryButton(String label) {
         Button b = baseButton(label);
         b.setTag("secondary");
@@ -935,7 +959,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Compact orange-outline pill (dinner EDIT / NOTES): white fill,
+     * Compact orange-outline pill (dinner EDIT / NOTES): ice fill,
      * orange text + border, 48dp tall for fridge-distance tapping.
      * filled = soft-orange tint (a note exists on that day).
      */
@@ -959,7 +983,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    /** One input style everywhere: white, visible border, 56dp.
+    /** One input style everywhere: ice, visible border, 56dp.
      *  (Settings fields were white-on-white with no border.) */
     private void styleField(EditText e) {
         GradientDrawable bg = rounded(Retro.SURFACE, 12);
@@ -1074,11 +1098,12 @@ public class MainActivity extends Activity {
                     android.R.style.Theme_Translucent_NoTitleBar);
             card = new LinearLayout(MainActivity.this);
             card.setOrientation(LinearLayout.VERTICAL);
-            // v2.10.6: popups must read as popups -- warm orange-
-            // tinted stroke + real elevation shadow over a dimmed
-            // scrim (dinner/notes blended into the page panels).
-            GradientDrawable cardBg = rounded(Retro.PAPER, 20);
-            cardBg.setStroke(dp(2), Color.rgb(0xE8, 0xC9, 0xA8));
+            // v2.10.6: popups must read as popups -- real
+            // elevation shadow over a dimmed scrim (dinner/notes
+            // blended into the page panels). v2.16.0: the warm
+            // tinted stroke is gone with the rest of the outlines;
+            // ice fill + shadow carries it.
+            GradientDrawable cardBg = rounded(Retro.PAPER, 24);
             card.setBackground(cardBg);
             card.setElevation(dp(24));
             card.setPadding(dp(24), dp(20), dp(24), dp(16));
@@ -1573,18 +1598,18 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView monthTitle = text(monthNames[calMonth].toUpperCase(Locale.US),
                 narrow() ? 28 : 38,
-                Retro.INK, true);
+                Retro.ON_BG, true);
         monthTitle.setLetterSpacing(0.02f);
         head.addView(monthTitle);
         TextView yearTitle = text("  " + calYear, narrow() ? 28 : 38,
-                Retro.ORANGE_DARK, true);
+                Retro.ORANGE, true);
         head.addView(yearTitle);
         View spacer = new View(this);
         head.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         // v2.15.8: fridge stats, plain text only (no card/bg),
         // beside Prev. Empty until/unless HA answers.
         fridgeStatsView = text(fridgeStatsText, narrow() ? 12 : 15,
-                Retro.MUTED, false);
+                Retro.ON_BG_MUTED, false);
         fridgeStatsView.setGravity(Gravity.RIGHT
                 | Gravity.CENTER_VERTICAL);
         fridgeStatsView.setEllipsize(
@@ -1677,7 +1702,7 @@ public class MainActivity extends Activity {
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setPadding(dp(narrow() ? 5 : 8), dp(5),
                         dp(narrow() ? 5 : 8), dp(5));
-                int fill = inMonth ? Color.WHITE : Retro.CREAM;
+                int fill = inMonth ? Retro.SURFACE : Retro.CREAM;
                 if (isToday) {
                     cell.setBackground(pressable(primaryBg(12), 12,
                             Color.argb(70, 255, 255, 255)));
@@ -1940,7 +1965,7 @@ public class MainActivity extends Activity {
             boolean inProgress = now >= next.startMs && now < next.endMs;
             LinearLayout hero = card();
             hero.setBackground(heroBg(Retro.PANEL_DARK,
-                    Color.rgb(0x2E, 0x3B, 0x45)));
+                    Color.rgb(0x1D, 0x4A, 0x52)));
             hero.setElevation(dp(4));
             hero.setPadding(dp(20), dp(14), dp(20), dp(14));
             hero.addView(eyebrow(inProgress ? "ON SHIFT NOW" : "NEXT SHIFT",
@@ -2099,7 +2124,7 @@ public class MainActivity extends Activity {
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setPadding(dp(8), dp(5), dp(8), dp(5));
-                int fill = inMonth ? Color.WHITE : Retro.CREAM;
+                int fill = inMonth ? Retro.SURFACE : Retro.CREAM;
                 if (isToday) {
                     cell.setBackground(pressable(primaryBg(12), 12,
                             Color.argb(70, 255, 255, 255)));
@@ -3452,7 +3477,7 @@ public class MainActivity extends Activity {
         page.addView(text(GoogleSheets.connected(this)
                 ? "Synced with the shared Google Sheet (Dinner tab). EDIT adds/removes dishes (a day can hold several); NOTES holds cooking instructions. Tap a 📖 dish to open its recipe."
                 : "Stored on this tablet only. Connect the shared Google Sheet in ⚙ to sync. EDIT adds/removes dishes (a day can hold several); NOTES holds cooking instructions. Tap a 📖 dish to open its recipe.",
-                15, Retro.FADED, false));
+                15, Retro.ON_BG_MUTED, false));
         boolean showDemo = dinnerNeverSaved()
                 && !GoogleSheets.connected(this);
         int todayIdx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7; // Mon=0
@@ -3645,7 +3670,7 @@ public class MainActivity extends Activity {
                 + "Planning a recipe for a day that already has dishes adds to it — nothing is replaced. "
                 + "These Mon–Sun slots stay put week to week — nothing auto-clears on Monday; "
                 + "edit days as you plan, or CLEAR WEEK for a fresh start.",
-                14, Retro.FADED, false));
+                14, Retro.ON_BG_MUTED, false));
     }
 
     /**
@@ -4698,7 +4723,7 @@ public class MainActivity extends Activity {
         spCol.addView(spHead);
         LinearLayout spCard = card();
         spCard.setBackground(heroBg(Retro.PANEL_DARK,
-                Color.rgb(0x2E, 0x3B, 0x45)));
+                Color.rgb(0x1D, 0x4A, 0x52)));
         spCard.setElevation(dp(4));
         spCard.addView(eyebrow("NEXT GAME", Retro.HARVEST_GOLD));
         spCard.addView(text(sportsNext.length() > 0 ? sportsNext : "Unavailable",
@@ -5214,7 +5239,7 @@ public class MainActivity extends Activity {
     private LinearLayout buildTickerBand() {
         LinearLayout band = new LinearLayout(this);
         band.setOrientation(LinearLayout.VERTICAL);
-        band.setBackgroundColor(Color.BLACK);
+        band.setBackgroundColor(Retro.TICKER_BG);
         View rule = new View(this);
         rule.setBackgroundColor(Retro.ORANGE);
         band.addView(rule, new LinearLayout.LayoutParams(-1, dp(3)));
@@ -5222,7 +5247,7 @@ public class MainActivity extends Activity {
         tickerNewsView = new TickerView(this, 16, 38);
         band.addView(tickerRow("SCORES", tickerScoresView));
         View div = new View(this);
-        div.setBackgroundColor(Color.rgb(0x33, 0x33, 0x33));
+        div.setBackgroundColor(Retro.TICKER_DIV);
         band.addView(div, new LinearLayout.LayoutParams(-1, dp(1)));
         band.addView(tickerRow("NEWS", tickerNewsView));
         // Tap band: pause/resume both rows.
@@ -5254,7 +5279,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundColor(Color.BLACK);
+        row.setBackgroundColor(Retro.TICKER_BG);
         TextView lab = text(label, 14, Retro.ORANGE, true);
         lab.setGravity(Gravity.CENTER);
         lab.setSingleLine(true);
@@ -5409,10 +5434,11 @@ public class MainActivity extends Activity {
     private LinearLayout duetPanel(int fill) {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = rounded(fill, 18);
-        bg.setStroke(dp(1), Retro.LINE_GREY);
+        // v2.16.0: same Ice Cards treatment as cardBg() — big
+        // radius, no outline stroke, shadow does the defining.
+        GradientDrawable bg = rounded(fill, 24);
         p.setBackground(bg);
-        p.setElevation(dp(2));
+        p.setElevation(dp(6));
         p.setPadding(dp(16), dp(12), dp(16), dp(12));
         return p;
     }
@@ -5435,20 +5461,20 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(2), dp(4), dp(4));
-        TextView logo = dtext("▣", 26, Retro.ORANGE_DARK, true);
+        TextView logo = dtext("▣", 26, Retro.ORANGE, true);
         head.addView(logo);
-        TextView brand = dtext(" Fridge Hub", 16, Retro.INK, true);
+        TextView brand = dtext(" Fridge Hub", 16, Retro.ON_BG, true);
         brand.setSingleLine(true);
         head.addView(brand);
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setPadding(dp(22), 0, 0, 0);
-        TextView tt = dtext(title, 28, Retro.INK, true);
+        TextView tt = dtext(title, 28, Retro.ON_BG, true);
         tt.setSingleLine(true);
         tt.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mid.addView(tt);
         if (subtitle.length() > 0) {
-            TextView st = dtext(subtitle, 14, Retro.MUTED, false);
+            TextView st = dtext(subtitle, 14, Retro.ON_BG_MUTED, false);
             st.setSingleLine(true);
             st.setEllipsize(android.text.TextUtils.TruncateAt.END);
             mid.addView(st);
@@ -5460,18 +5486,18 @@ public class MainActivity extends Activity {
             if (tab != TAB_CAL) head.addView(haButton());
             return head;
         }
-        head.addView(new AnalogClockView(this, false),
+        head.addView(new AnalogClockView(this, true),
                 new LinearLayout.LayoutParams(dp(58), dp(58)));
         LinearLayout clk = new LinearLayout(this);
         clk.setOrientation(LinearLayout.VERTICAL);
         clk.setPadding(dp(10), 0, 0, 0);
         Date now = new Date();
         clk.addView(dtext(new SimpleDateFormat("h:mm a", Locale.US).format(now),
-                28, Retro.INK, true));
+                28, Retro.ON_BG, true));
         String sub = new SimpleDateFormat("EEE MMM d", Locale.US).format(now);
         if (station != null && station.hasData())
             sub += "  •  Backyard " + Math.round(station.tempF) + "°F";
-        clk.addView(dtext(sub, 14, Retro.MUTED, false));
+        clk.addView(dtext(sub, 14, Retro.ON_BG_MUTED, false));
         head.addView(clk);
         // v2.13.0: HA logo top-right, clock nudged left of it.
         LinearLayout.LayoutParams haLp =
@@ -5538,7 +5564,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { shiftCalMonth(1); } });
         // v2.15.8: fridge stats, plain text only (no card/bg),
         // beside Prev. Empty until/unless HA answers.
-        fridgeStatsView = dtext(fridgeStatsText, 16, Retro.MUTED, false);
+        fridgeStatsView = dtext(fridgeStatsText, 16, Retro.ON_BG_MUTED, false);
         fridgeStatsView.setSingleLine(true);
         fridgeStatsView.setEllipsize(
                 android.text.TextUtils.TruncateAt.END);
@@ -5596,7 +5622,7 @@ public class MainActivity extends Activity {
                 cell.setOrientation(LinearLayout.VERTICAL);
                 int fill = isToday ? Retro.ORANGE
                         : !inMonth ? Retro.CREAM
-                        : weekend ? Retro.ORANGE_SOFT : Color.WHITE;
+                        : weekend ? Retro.ORANGE_SOFT : Retro.SURFACE;
                 GradientDrawable bg = rounded(fill, 12);
                 bg.setStroke(dp(dayMs == selectedDayMs && !isToday ? 2 : 1),
                         dayMs == selectedDayMs ? Retro.ORANGE_DARK : Retro.LINE_GREY);
@@ -5661,7 +5687,7 @@ public class MainActivity extends Activity {
         // events. TONIGHT/TOMORROW/COMING UP multi-day sections
         // removed; they crowded the rail and truncated titles.
         // Default selection is today; tapping a day re-renders.
-        LinearLayout rail = duetPanel(Color.WHITE);
+        LinearLayout rail = duetPanel(Retro.SURFACE);
         LinearLayout.LayoutParams railLp =
                 new LinearLayout.LayoutParams(0, -1, 1f);
         railLp.setMargins(dp(12), 0, 0, 0);
@@ -5793,7 +5819,7 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
 
-        LinearLayout main = duetPanel(Color.WHITE);
+        LinearLayout main = duetPanel(Retro.SURFACE);
         LinearLayout mainHead = new LinearLayout(this);
         mainHead.setOrientation(LinearLayout.HORIZONTAL);
         mainHead.addView(eyebrow("UPCOMING SHIFTS", Retro.ORANGE_DARK),
@@ -6023,7 +6049,7 @@ public class MainActivity extends Activity {
                 return Long.compare(a.startMs, b.startMs); } });
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout main = duetPanel(Color.WHITE);
+        LinearLayout main = duetPanel(Retro.SURFACE);
         LinearLayout mainHead = new LinearLayout(this);
         mainHead.setOrientation(LinearLayout.HORIZONTAL);
         mainHead.addView(eyebrow("UPCOMING", Retro.ORANGE_DARK),
@@ -6199,7 +6225,7 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
 
-        LinearLayout dinnerPanel = duetPanel(Color.WHITE);
+        LinearLayout dinnerPanel = duetPanel(Retro.SURFACE);
         LinearLayout dHead = new LinearLayout(this);
         dHead.setOrientation(LinearLayout.HORIZONTAL);
         dHead.setGravity(Gravity.CENTER_VERTICAL);
@@ -6292,7 +6318,7 @@ public class MainActivity extends Activity {
         }
         body.addView(dinnerPanel, new LinearLayout.LayoutParams(0, -1, 1.55f));
 
-        LinearLayout shopPanel = duetPanel(Color.WHITE);
+        LinearLayout shopPanel = duetPanel(Retro.SURFACE);
         LinearLayout.LayoutParams shopLp =
                 new LinearLayout.LayoutParams(0, -1, 1f);
         shopLp.setMargins(dp(12), 0, 0, 0);
@@ -6438,7 +6464,7 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < 2; i++) {
                     LinearLayout cell = new LinearLayout(this);
                     cell.setOrientation(LinearLayout.VERTICAL);
-                    cell.setBackground(rounded(Color.rgb(0x2E, 0x3B, 0x45), 12));
+                    cell.setBackground(rounded(Color.rgb(0x14, 0x50, 0x5A), 12));
                     cell.setPadding(dp(14), dp(8), dp(14), dp(8));
                     cell.addView(eyebrow(metrics[r * 2 + i][0],
                             Color.rgb(0xFB, 0xBF, 0x24)));

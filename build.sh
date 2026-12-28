@@ -23,9 +23,12 @@ rm -rf "$BUILD/classes" "$BUILD/dex" "$BUILD/gen"
 mkdir -p "$BUILD/classes" "$BUILD/dex" "$BUILD/gen"
 
 echo "== aapt: package resources + generate R.java =="
+# -A assets: v2.16.0 bundles the Inter fonts (first assets the app
+# has ever shipped; without the flag aapt silently drops them).
 "$BT/aapt" package -f \
     -M "$SRC/AndroidManifest.xml" \
     -S "$SRC/res" \
+    -A "$SRC/assets" \
     -I "$AJAR" \
     -J "$BUILD/gen" \
     -F "$BUILD/unsigned.apk"

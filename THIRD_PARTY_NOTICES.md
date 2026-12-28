@@ -1,5 +1,17 @@
 # Third-party notices
 
+## Inter (font)
+
+Fridge Hub bundles the Inter typeface (`app/src/main/assets/fonts/
+inter_regular.ttf`, `inter_bold.ttf`) as the fridge-side UI font
+(v2.16.0).
+
+Inter is Copyright © 2016-2024 The Inter Project Authors
+(https://github.com/rsms/inter) and is licensed under the SIL
+Open Font License, Version 1.1 — free for use, modification and
+redistribution with attribution; the fonts may not be sold on
+their own. License text: https://openfontlicense.org
+
 ## ZXing core 3.5.3
 
 Fridge Hub bundles `libs/zxing-core-3.5.3.jar`

@@ -64,7 +64,7 @@ public class TickerView extends View {
         dotPaint.setTextSize(textSizeSp * scaled);
         speedPxPerSec = speedDpPerSec * density;
         sepWidth = dotPaint.measureText("  ●  ");
-        setBackgroundColor(Color.BLACK);
+        setBackgroundColor(Retro.TICKER_BG);
     }
 
     public void setSegments(List<String> segs) {

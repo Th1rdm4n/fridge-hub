@@ -6,15 +6,16 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.View;
 
-/** Orange wave accent band, after the wall-calendar inspiration:
- *  a soft paper-colored swell with a vivid orange crest line. */
+/** Wave accent band, after the wall-calendar inspiration:
+ *  a soft teal swell with a vivid orange crest line (v2.16.0:
+ *  the swell is one lift above the deep-teal ground). */
 public class WaveView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crest = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public WaveView(Context ctx) {
         super(ctx);
-        fill.setColor(Retro.ORANGE_SOFT);
+        fill.setColor(Retro.WAVE_FILL);
         fill.setStyle(Paint.Style.FILL);
         crest.setColor(Retro.ORANGE);
         crest.setStyle(Paint.Style.STROKE);

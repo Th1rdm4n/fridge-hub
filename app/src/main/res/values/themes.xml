@@ -3,9 +3,12 @@
     <!-- v2.7.0: one type family (sans-serif, matching Retro.HEAD/BODY;
          the old sans-serif-condensed made dialogs/inputs clash with
          programmatic text), text-orange accent for framework widgets
-         (checkboxes, pickers, dialog buttons before code styling). -->
+         (checkboxes, pickers, dialog buttons before code styling).
+         v2.16.0: window background is the deep end of the teal
+         ground so first paint never flashes the old paper color;
+         programmatic text uses bundled Inter via Retro. -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FAF7F2</item>
+        <item name="android:windowBackground">#062A2F</item>
         <item name="android:colorAccent">#C2410C</item>
         <item name="android:textColorPrimary">#263238</item>
         <item name="android:textColorSecondary">#525D68</item>
