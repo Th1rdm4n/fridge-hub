@@ -5,7 +5,7 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.16.0 (versionCode 54), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.16.1 (versionCode 55), minSdk 26, targetSdk 34.
 - v2.16.0 fridge-side reskin "Ice Cards" (Dec 27, 2026, Matthew
   brainstormed + locked the direction in the main chat, then
   "Give it another polish pass or two and build away"): THEME
@@ -45,6 +45,32 @@ Sideload the APK; no root/unlock needed.
   before and after the reskin; Code.gs 70/70. Manual pipeline,
   apksigner OK, badging 2.16.0/code54, APK 23,475,305 bytes.
   NOT on-device confirmed.
+- v2.16.1 day-chip aesthetic fix (Dec 27, 2026, Matthew:
+  "Follow the design aesthetic for the day chips, if it's
+  better" — judged better, shipped): the red/orange weekend
+  treatment left over from Kelly's red-weekends spec retired
+  from every fridge-side calendar grid. Day-of-week header
+  chips are now uniform on all four grids (main calendar,
+  Duet calendar, Keegan's Work grid, mini-month card): ice
+  SURFACE fill with MUTED #476E66 labels; the mini-month's
+  labels were already plain muted text on their card, so only
+  their red weekend labels changed. Weekend day numbers are
+  INK #0B353B, same as weekdays (were RED on the main /
+  Keegan / mini grids, ORANGE_DARK on the Duet grid). KEPT:
+  the Duet grid's soft-peach ORANGE_SOFT weekend cell fill —
+  a subtle tint that preserves the at-a-glance weekend scan
+  the red spec was for. Chip geometry (size, padding,
+  margins, radius) unchanged; colors only. One note: the
+  filled grids' chips sit on the teal ground / dark panels,
+  not on an ice card, so the labels ride on an ice chip fill
+  to land as "#476E66 on ice" exactly as specified — muted
+  text straight on the ground would have been ~1.6:1. No
+  layout, behavior or data changes; HA side untouched
+  (Ha.java unmodified). Tests: TestFridge 627/628 (same
+  pre-existing date-expired NWS fixture failure as v2.16.0)
+  + Code.gs 70/70. Manual pipeline, apksigner OK, badging
+  2.16.1/code55, APK 23,475,305 bytes. NOT on-device
+  confirmed.
 - v2.15.9 HA Home Bronco card + popup (Dec 24, 2026, Matthew
   approved the home-bronco mockups then "Good build away"):
   HA side only, fridge pages untouched. (1) Sensi card on the

@@ -1667,10 +1667,12 @@ public class MainActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
-            TextView chip = text(dow[i], narrow() ? 13 : 16, Color.WHITE, true);
+            // v2.16.1: uniform ice chips, muted labels — the red
+            // weekend chips retired (fought the Ice Cards palette).
+            TextView chip = text(dow[i], narrow() ? 13 : 16, Retro.MUTED, true);
             chip.setGravity(Gravity.CENTER);
             chip.setLetterSpacing(0.08f);
-            chip.setBackground(rounded(i == 0 || i == 6 ? Retro.RED : Retro.ORANGE_DARK, 9));
+            chip.setBackground(rounded(Retro.SURFACE, 9));
             chip.setPadding(0, dp(6), 0, dp(6));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
             clp.setMargins(dp(2), dp(2), dp(2), dp(4));
@@ -1717,8 +1719,7 @@ public class MainActivity extends Activity {
                 }
                 TextView num = text(String.valueOf(dayNum), 19,
                         isToday ? Color.WHITE
-                                : (!inMonth ? Retro.GREY
-                                : (weekend ? Retro.RED : Retro.INK)), true);
+                                : (!inMonth ? Retro.GREY : Retro.INK), true);
                 cell.addView(num);
                 List<ICal.Event> dayEvents = eventsOnDay(dayMs);
                 int shown = Math.min(maxTitles, dayEvents.size());
@@ -1817,8 +1818,7 @@ public class MainActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
-            TextView chip = text(dow[i], 12,
-                    i == 0 || i == 6 ? Retro.RED : Retro.MUTED, true);
+            TextView chip = text(dow[i], 12, Retro.MUTED, true);
             chip.setGravity(Gravity.CENTER);
             chips.addView(chip, new LinearLayout.LayoutParams(0, -2, 1f));
         }
@@ -1840,9 +1840,7 @@ public class MainActivity extends Activity {
                 dc.setTimeInMillis(dayMs);
                 TextView n = text(inMonth
                         ? String.valueOf(dc.get(Calendar.DAY_OF_MONTH)) : "",
-                        14, dayMs == today ? Color.WHITE
-                                : (col == 0 || col == 6
-                                        ? Retro.RED : Retro.INK),
+                        14, dayMs == today ? Color.WHITE : Retro.INK,
                         dayMs == today);
                 n.setGravity(Gravity.CENTER);
                 n.setPadding(0, dp(2), 0, dp(2));
@@ -2091,11 +2089,10 @@ public class MainActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
-            TextView chip = text(dow[i], 13, Color.WHITE, true);
+            TextView chip = text(dow[i], 13, Retro.MUTED, true);
             chip.setGravity(Gravity.CENTER);
             chip.setLetterSpacing(0.08f);
-            chip.setBackground(rounded(
-                    i == 0 || i == 6 ? Retro.RED : Retro.ORANGE_DARK, 9));
+            chip.setBackground(rounded(Retro.SURFACE, 9));
             chip.setPadding(0, dp(5), 0, dp(5));
             LinearLayout.LayoutParams clp =
                     new LinearLayout.LayoutParams(0, -2, 1f);
@@ -2137,8 +2134,7 @@ public class MainActivity extends Activity {
                 cell.addView(text(String.valueOf(
                         dc.get(Calendar.DAY_OF_MONTH)), 18,
                         isToday ? Color.WHITE
-                                : (!inMonth ? Retro.GREY
-                                : (weekend ? Retro.RED : Retro.INK)), true));
+                                : (!inMonth ? Retro.GREY : Retro.INK), true));
                 if (!dayShifts.isEmpty()) {
                     String label = "● " + hourFmt.format(
                             new Date(dayShifts.get(0).startMs));
@@ -5596,10 +5592,11 @@ public class MainActivity extends Activity {
         LinearLayout dowRow = new LinearLayout(this);
         dowRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
-            TextView chip = dtext(dow[i], 13, Color.WHITE, true);
+            // v2.16.1: uniform ice chips, muted labels — the
+            // orange weekend chips retired with the red ones.
+            TextView chip = dtext(dow[i], 13, Retro.MUTED, true);
             chip.setGravity(Gravity.CENTER);
-            chip.setBackground(rounded(i == 0 || i == 6
-                    ? Retro.ORANGE_DEEP : Retro.ORANGE, 10));
+            chip.setBackground(rounded(Retro.SURFACE, 10));
             chip.setPadding(0, dp(4), 0, dp(4));
             LinearLayout.LayoutParams lp =
                     new LinearLayout.LayoutParams(0, -2, 1f);
@@ -5633,7 +5630,7 @@ public class MainActivity extends Activity {
                 numRow.setOrientation(LinearLayout.HORIZONTAL);
                 TextView num = dtext(String.valueOf(dc.get(Calendar.DAY_OF_MONTH)),
                         15, isToday ? Color.WHITE
-                                : inMonth ? (weekend ? Retro.ORANGE_DARK : Retro.INK)
+                                : inMonth ? Retro.INK
                                 : Retro.MUTED, true);
                 numRow.addView(num, new LinearLayout.LayoutParams(0, -2, 1f));
                 if (isToday) numRow.addView(dtext("TODAY", 11, Color.WHITE, true));
