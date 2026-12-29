@@ -6,6 +6,7 @@ import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -13,6 +14,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -29,6 +31,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -1092,6 +1095,12 @@ public class MainActivity extends Activity {
         TextView primaryBtn;
         boolean tall;
         double widthFraction = -1;
+        // v2.16.2: visible-frame tracking for the IME. frameCapH
+        // caps the window height at the display area NOT covered
+        // by the keyboard; -1 = no cap seen yet.
+        int frameCapH = -1;
+        int lastFrameH = -1;
+        ViewTreeObserver.OnGlobalLayoutListener frameListener;
 
         FridgeDialog(String title) {
             dialog = new Dialog(MainActivity.this,
@@ -1221,8 +1230,75 @@ public class MainActivity extends Activity {
                     buttonRow.getChildAt(i).setLayoutParams(lp);
                 }
             }
+            dialog.setOnDismissListener(
+                    new DialogInterface.OnDismissListener() {
+                        public void onDismiss(DialogInterface d) {
+                            detachFrameListener();
+                        }
+                    });
             dialog.show();
             resize();
+            attachFrameListener();
+        }
+
+        /** v2.16.2 (Matthew's Dec 28 dinner-edit photos): the
+         *  window is explicitly sized once at show() time, with
+         *  the keyboard down. When the IME opened, nothing re-ran
+         *  the sizing, and a body that fit under the cap at show
+         *  time kept its wrap-content height -- so inside the
+         *  keyboard-shrunk card the fixed title + full-height
+         *  body + button row overflowed the bottom edge, the
+         *  card clipped its children, and Cancel/Save sat below
+         *  the visible area: unreachable, "Can't save." Watch
+         *  the visible display frame; whenever it really changes
+         *  (IME up/down), re-size with the frame as the height
+         *  cap so the dialog always fits above the keyboard,
+         *  then pull the focused field into view inside its
+         *  ScrollView. */
+        void attachFrameListener() {
+            if (dialog.getWindow() == null) return;
+            final View decor = dialog.getWindow().getDecorView();
+            frameListener =
+                    new ViewTreeObserver.OnGlobalLayoutListener() {
+                public void onGlobalLayout() {
+                    Rect rf = new Rect();
+                    decor.getWindowVisibleDisplayFrame(rf);
+                    int fh = rf.height();
+                    if (fh <= 0 || fh == lastFrameH) return;
+                    lastFrameH = fh;
+                    frameCapH = fh;
+                    resize();
+                    final View f = decor.findFocus();
+                    if (f != null) {
+                        f.post(new Runnable() {
+                            public void run() {
+                                try {
+                                    f.requestRectangleOnScreen(
+                                            new Rect(0, 0,
+                                                    f.getWidth(),
+                                                    f.getHeight()),
+                                            false);
+                                } catch (Exception ignored) { }
+                            }
+                        });
+                    }
+                }
+            };
+            decor.getViewTreeObserver()
+                    .addOnGlobalLayoutListener(frameListener);
+        }
+
+        void detachFrameListener() {
+            try {
+                if (frameListener != null
+                        && dialog.getWindow() != null) {
+                    dialog.getWindow().getDecorView()
+                            .getViewTreeObserver()
+                            .removeOnGlobalLayoutListener(
+                                    frameListener);
+                }
+            } catch (Exception ignored) { }
+            frameListener = null;
         }
 
         /** v2.12.2: re-measure + resize after content changes
@@ -1245,6 +1321,10 @@ public class MainActivity extends Activity {
                 // content truly exceeds the cap does the body
                 // become the weighted scrolling region.
                 int maxH = (int) (dm.heightPixels * 0.92);
+                // v2.16.2: never taller than the visible frame --
+                // with the IME up that is the area above the
+                // keyboard, so the button row stays on screen.
+                if (frameCapH > 0) maxH = Math.min(maxH, frameCapH);
                 card.measure(
                         View.MeasureSpec.makeMeasureSpec(
                                 w - dp(40), View.MeasureSpec.EXACTLY),
@@ -1259,11 +1339,20 @@ public class MainActivity extends Activity {
                 // row (add-shift email behind Cancel/SAVE).
                 card.setLayoutParams(
                         new FrameLayout.LayoutParams(-1, -1));
-                if (desired > maxH) {
+                // v2.16.2: a ScrollView body is ALWAYS the
+                // flexible region, not only when content exceeds
+                // the cap at show() time. Keyboard down there is
+                // no slack (the window is sized to content), but
+                // when the IME shrinks the frame it is the
+                // ScrollView -- never the pinned title or button
+                // row -- that gives up the height, and the form
+                // scrolls inside what remains.
+                boolean scrollBody = body.getChildCount() == 1
+                        && body.getChildAt(0) instanceof ScrollView;
+                if (scrollBody || desired > maxH) {
                     body.setLayoutParams(
                             new LinearLayout.LayoutParams(-1, 0, 1f));
-                    if (body.getChildCount() == 1
-                            && body.getChildAt(0) instanceof ScrollView) {
+                    if (scrollBody) {
                         ScrollView bodySv =
                                 (ScrollView) body.getChildAt(0);
                         bodySv.setLayoutParams(
@@ -7581,8 +7670,18 @@ public class MainActivity extends Activity {
             btns.addView(imp, blp);
             col.addView(btns);
 
+            // v2.16.2: the paste field raises the IME; wrap the
+            // column in a ScrollView like every other form dialog
+            // so the shared FridgeDialog flexible-body sizing
+            // applies (it was the one EditText dialog whose body
+            // could not scroll at all, so the keyboard covered
+            // its in-content actions and pushed CANCEL out too).
+            ScrollView sv = new ScrollView(this);
+            sv.setClipChildren(true);
+            sv.setClipToPadding(true);
+            sv.addView(col, new ScrollView.LayoutParams(-1, -2));
             importDialog = new FridgeDialog("IMPORT SETUP")
-                    .view(col)
+                    .view(sv)
                     .widthFraction(narrow() ? 0.92 : 0.8)
                     .button("CANCEL", BTN_TEXT, null);
             importDialog.show();

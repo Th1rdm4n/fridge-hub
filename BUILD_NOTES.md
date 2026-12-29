@@ -5,7 +5,48 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.16.1 (versionCode 55), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.16.2 (versionCode 56), minSdk 26, targetSdk 34.
+- v2.16.2 dialog keyboard fix (Dec 28, 2026, Matthew's on-device
+  photos of the DINNER + SHOPPING "Monday dinner" editor: with
+  the on-screen keyboard up, the dialog's Cancel/Save row was
+  unreachable — "Can't save"). ROOT CAUSE in the shared
+  FridgeDialog: the window is explicitly sized ONCE at show()
+  (keyboard down, size-to-content capped at 92% of screen
+  height), and the body only became the flexible weighted
+  region when content exceeded that cap at show time. The
+  dinner form fits under the cap, so when the IME shrank the
+  visible frame, the card's fixed title + wrap-content body
+  (ScrollView measuring its full form) + button row kept
+  their measured heights, overflowed the card's bottom, and
+  the card's clipping cut the button row off below the
+  visible area; the ScrollView scrolled to the focused field
+  (input visible in the photo) but the buttons live outside
+  it. FIX, all in FridgeDialog: (1) a ScrollView body is now
+  ALWAYS the weighted flexible region, so any height loss is
+  absorbed by the scrolling middle, never by the pinned
+  title/button row; (2) a visible-frame listener re-runs the
+  sizing whenever the display frame really changes (IME
+  up/down), capping the window height at the frame so the
+  dialog always fits above the keyboard, and pulls the
+  focused field into view inside its ScrollView; the
+  listener detaches on dismiss. AUDIT of every other
+  EditText dialog: day NOTES editor, Add Shift, and Calendar
+  Add Event already wrap their forms in ScrollViews and are
+  fixed by the shared change; IMPORT SETUP was the one
+  remaining non-scrolling EditText body (multiline paste
+  field) — its column is now wrapped in a ScrollView like
+  the other forms, no visual change. Shopping adds (phone
+  page + Duet panel) are inline rows, not dialogs — the ADD
+  button sits beside the field, no pinned-action pattern, not
+  affected. Message/confirm/picker/LEAVE BY dialogs have no
+  text input (no IME); they ride the same sizing and are
+  unchanged with the keyboard down. NO layout redesign, no
+  theme changes (Ice Cards untouched), HA side untouched
+  (Ha.java unmodified). Tests: TestFridge 627/628 (same
+  pre-existing date-expired NWS fixture failure as v2.16.1)
+  + Code.gs 70/70. Manual pipeline, apksigner OK, badging
+  2.16.2/code56, APK 23,475,305 bytes. NOT on-device
+  confirmed.
 - v2.16.0 fridge-side reskin "Ice Cards" (Dec 27, 2026, Matthew
   brainstormed + locked the direction in the main chat, then
   "Give it another polish pass or two and build away"): THEME
