@@ -1273,11 +1273,38 @@ public class MainActivity extends Activity {
                         f.post(new Runnable() {
                             public void run() {
                                 try {
-                                    f.requestRectangleOnScreen(
-                                            new Rect(0, 0,
-                                                    f.getWidth(),
-                                                    f.getHeight()),
-                                            false);
+                                    // v2.16.3: scroll only when
+                                    // the focused field is
+                                    // actually clipped by the
+                                    // visible frame, and jump
+                                    // (immediate) instead of
+                                    // animating. The listener
+                                    // fires repeatedly during
+                                    // the IME slide-up; each
+                                    // animated "minimal" scroll
+                                    // started from wherever the
+                                    // last one had drifted to,
+                                    // so they accumulated and
+                                    // the form could come to
+                                    // rest scrolled past its
+                                    // description (Sunday-
+                                    // dinner photo, Dec 28).
+                                    Rect vf = new Rect();
+                                    decor.getWindowVisibleDisplayFrame(
+                                            vf);
+                                    int[] loc = new int[2];
+                                    f.getLocationOnScreen(loc);
+                                    boolean clipped =
+                                            loc[1] < vf.top
+                                            || loc[1] + f.getHeight()
+                                                    > vf.bottom;
+                                    if (clipped) {
+                                        f.requestRectangleOnScreen(
+                                                new Rect(0, 0,
+                                                        f.getWidth(),
+                                                        f.getHeight()),
+                                                true);
+                                    }
                                 } catch (Exception ignored) { }
                             }
                         });
@@ -1598,8 +1625,8 @@ public class MainActivity extends Activity {
     // ---------- v2.15.8 fridge stats (Calendar header) ----------
 
     private String haBaseUrl() {
-        String u = prefs.getString("ha_url", "http://10.0.0.156");
-        if (u == null) u = "http://10.0.0.156";
+        String u = prefs.getString("ha_url", "http://10.0.0.158");
+        if (u == null) u = "http://10.0.0.158";
         u = u.trim();
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
         return u;

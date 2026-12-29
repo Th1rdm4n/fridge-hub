@@ -202,8 +202,8 @@ public class Ha {
 
         // ---------- config ----------
         private String baseUrl() {
-            String u = prefs.getString("ha_url", "http://10.0.0.156");
-            if (u == null) u = "http://10.0.0.156";
+            String u = prefs.getString("ha_url", "http://10.0.0.158");
+            if (u == null) u = "http://10.0.0.158";
             u = u.trim();
             while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
             return u;

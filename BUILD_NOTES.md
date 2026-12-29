@@ -5,7 +5,49 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.16.2 (versionCode 56), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.16.3 (versionCode 57), minSdk 26, targetSdk 34.
+- v2.16.3 two small fixes (Dec 28, 2026, from Matthew's
+  evening run-through of the fridge-mounted Duet; he approved
+  the build explicitly in the main chat after the security
+  check paused the first attempt):
+  (1) HA DEFAULT URL: the compiled-in ha_url default was
+  still http://10.0.0.156 in MainActivity.haBaseUrl() and
+  Ha.java — HA has lived at 10.0.0.158 since the Dec 24
+  router factory reset (reserved-IP log), so any install
+  relying on the default silently lost the fridge-stats
+  line (it hides when its fetch yields nothing) and the
+  HA side. Default now .158 in both files (getString
+  default + null fallback, 4 lines). The .156 values in
+  tests/TestFridge.java are HA-config round-trip fixture
+  samples, not defaults — untouched. (Matthew's Duet itself
+  already had .158 typed into Settings; its Dec 28 outage
+  was the ChromeOS Android container's wedged LAN path
+  after the router reset — a Duet reboot restored it. This
+  change is for fresh installs and correctness.)
+  (2) DIALOG SCROLL GUARD: v2.16.2's visible-frame listener
+  fires on every frame change during the IME slide-up and
+  posted a non-immediate requestRectangleOnScreen each
+  time; the animated "minimal" scrolls accumulated past
+  the final geometry and the dinner form could come to
+  rest scrolled past its description (Sunday-dinner photo,
+  Dec 28 — description and "not planned yet" line scrolled
+  off above the input; Cancel/Save stayed reachable, so
+  cosmetic, not the old can't-save bug). The listener now
+  scrolls only when the focused field's on-screen rect is
+  actually clipped by the visible frame, and scrolls with
+  immediate=true so it can't fight the resize. Pinned
+  title + Cancel/Save behavior exactly as v2.16.2.
+  NO sports change (feed, parser and badge logic verified
+  healthy against the live ESPN endpoints — the OFFSEASON
+  cards in his Dec 28 photo were the blank startup state
+  before the first fetch landed after the reinstall), no
+  theme/layout changes, HA side untouched beyond the
+  default URL. Tests: TestFridge 627/628 (same pre-existing
+  date-expired NWS fixture failure as v2.16.1/v2.16.2) +
+  Code.gs 70/70. Manual pipeline, apksigner OK, badging
+  2.16.3/code57, APK 23,475,305 bytes, SHA-256
+  609347f54810bee3f49f9b6820e7b65f77afde2e0f928e919d9337d414ab6d76.
+  NOT on-device confirmed.
 - v2.16.2 dialog keyboard fix (Dec 28, 2026, Matthew's on-device
   photos of the DINNER + SHOPPING "Monday dinner" editor: with
   the on-screen keyboard up, the dialog's Cancel/Save row was
