@@ -5,7 +5,65 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.17.0 (versionCode 58), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.17.1 (versionCode 59), minSdk 26, targetSdk 34.
+- v2.17.1 (Jan 1, 2027, patch on v2.17.0 from Matthew's
+  on-device photos of the MEAT COOK page mid-cook): three
+  fixes, all on the MEAT COOK page; nothing else touched.
+  (1) SHAFT TIPS NOW FOUND: ChefIq's discovery required
+  tip entity ids to contain "chef_iq", but Matthew's real
+  tip sensors are named from the device id —
+  sensor.cq60_e676_probe_tip_1..3_temperature — so the
+  page showed dashes + the enable-in-HA hint while the
+  sensors were enabled and reporting. Discovery now
+  accepts any sensor id ending in
+  "_probe_tip_<n>_temperature" (new ChefIq.tipNumber,
+  sanity-bounded 1..8, duplicates first-wins); the base
+  food/ambient/battery ids are unchanged. Readings.tips
+  is now a List<ChefIq.Tip> (num + value) instead of a
+  fixed Double[4]; tipsPresent (which gates the hint in
+  MainActivity) is true whenever any tip is discovered,
+  so the hint shows only in the genuine zero-tip case.
+  (2) DIAGRAM MATCHES THE HARDWARE (Matthew's
+  correction): his CQ60 has exactly 3 tip sensors — the
+  "1–4" came from HA's generic integration docs and is
+  wrong for this probe. ProbeView now generates its
+  shaft callouts from the discovered tips only, labeled
+  TIP <n> (not SHAFT n), tip 1 nearest the point, odd
+  below / even above as in the mockup, and segments the
+  shaft into one zone per discovered tip (3 zones for
+  his probe; a future 4-tip probe appears automatically).
+  Zero tips discovered: no TIP callouts, generic
+  5-segment shaft, hint line as before. The point TIP
+  (food temp) callout, AMBIENT, the big FOOD TEMP
+  readout and the battery chip are unchanged.
+  (3) SAFE-TEMPS TABLE LAYOUT (Matthew's photo: Beef's
+  "Medium" broke mid-word as "Med / ium", "Med well /
+  Well" ragged, Lamb's "Well 160" clipped, REST values
+  clipped at the card's right edge, the USDA footer cut
+  off at the bottom): each temp line is now ONE TextView
+  (new MainActivity.tempLine) — segment pairs joined with
+  non-breaking spaces inside a segment and breakable
+  spaces only around the " · " separators, numbers
+  orange-dark bold via spans — so a line can only wrap
+  between segments, never mid-word, and no segment can
+  be clipped off the row. Name column 150dp -> 128dp,
+  REST 74dp -> 62dp, temp text 16sp -> 15sp, so TEMP
+  gets the width; and the whole right column now lives
+  in a ScrollView inside the panel, so the footer note
+  can never be cut off (it fits unscrolled at Duet
+  size; the scroll is the guarantee). Table CONTENT is
+  unchanged — same meats, temperatures, rest times and
+  note wording; layout only. The hint text now says
+  "the TIP readings along the shaft" instead of naming
+  SHAFT 1–4. Tests: TestFridge 646 passed / 1 failed
+  (the same pre-existing date-expired NWS fixture
+  failure as v2.16.1–v2.17.0; new checks cover the
+  cq60_e676 ids, the 3-tip payload mapping + count,
+  tipNumber, and the migrated list API) + Code.gs
+  70/70. Manual pipeline, apksigner OK, badging
+  2.17.1/code59, APK 23,487,593 bytes, SHA-256
+  fd4ad9ff3c31a21121d51c409e7c7517c9e3ed873ee71e9ae54423d5279e4e53.
+  NOT on-device confirmed.
 - v2.17.0 (Jan 1, 2027, Matthew approved the build in the
   main chat after seeing mockups): two work items.
   (1) NEW: MEAT COOK page for the Chef iQ CQ60 probe, after

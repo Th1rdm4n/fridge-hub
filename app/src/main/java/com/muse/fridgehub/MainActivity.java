@@ -24,8 +24,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.text.InputType;
 import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -1932,7 +1934,8 @@ public class MainActivity extends Activity {
         meatHintView = dtext("Shaft sensors: the Probe tip temperature "
                 + "sensors can be enabled in Home Assistant "
                 + "(Settings → Devices → Chef iQ) to light up "
-                + "SHAFT 1–4.", 13, Retro.MUTED, false);
+                + "the TIP readings along the shaft.",
+                13, Retro.MUTED, false);
         LinearLayout.LayoutParams hLp =
                 new LinearLayout.LayoutParams(-1, -2);
         hLp.setMargins(0, dp(8), 0, 0);
@@ -1944,40 +1947,52 @@ public class MainActivity extends Activity {
         body.addView(left, leftLp);
 
         // Right: safe cooking temperatures (static reference).
+        // v2.17.1: the column lives in a ScrollView inside the
+        // panel — the v2.17.0 fixed-height column overflowed
+        // and clipped the footer note at the card's bottom
+        // edge. It fits without scrolling at Duet size; the
+        // scroll is the guarantee, not the expectation.
         LinearLayout right = duetPanel(Retro.SURFACE);
-        right.addView(eyebrow("SAFE COOKING TEMPERATURES",
+        ScrollView rScroll = new ScrollView(this);
+        rScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout rCol = new LinearLayout(this);
+        rCol.setOrientation(LinearLayout.VERTICAL);
+        rScroll.addView(rCol, new ViewGroup.LayoutParams(-1, -2));
+        right.addView(rScroll,
+                new LinearLayout.LayoutParams(-1, 0, 1f));
+        rCol.addView(eyebrow("SAFE COOKING TEMPERATURES",
                 Retro.ORANGE_DARK));
         LinearLayout th = new LinearLayout(this);
         th.setOrientation(LinearLayout.HORIZONTAL);
         th.setPadding(0, dp(12), 0, dp(2));
         TextView thM = dtext("MEAT", 12, Retro.MUTED, true);
         thM.setLetterSpacing(0.1f);
-        th.addView(thM, new LinearLayout.LayoutParams(dp(150), -2));
+        th.addView(thM, new LinearLayout.LayoutParams(dp(128), -2));
         TextView thT = dtext("TEMP °F", 12, Retro.MUTED, true);
         thT.setLetterSpacing(0.1f);
         th.addView(thT, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView thR = dtext("REST", 12, Retro.MUTED, true);
         thR.setLetterSpacing(0.1f);
         thR.setGravity(Gravity.RIGHT);
-        th.addView(thR, new LinearLayout.LayoutParams(dp(74), -2));
-        right.addView(th);
-        meatTempRow(right, "Beef", "steaks, roasts, chops",
+        th.addView(thR, new LinearLayout.LayoutParams(dp(62), -2));
+        rCol.addView(th);
+        meatTempRow(rCol, "Beef", "steaks, roasts, chops",
                 new String[][]{
                         {"Rare ", "125", " · Med rare ", "135",
                                 " · Medium ", "145"},
                         {"Med well ", "150", " · Well ", "160"}},
                 "3–5 min");
-        meatTempRow(right, "Poultry", "chicken, turkey, duck",
+        meatTempRow(rCol, "Poultry", "chicken, turkey, duck",
                 new String[][]{{"All poultry ", "165"}}, "3–5 min");
-        meatTempRow(right, "Pork", "chops, roasts, tenderloin",
+        meatTempRow(rCol, "Pork", "chops, roasts, tenderloin",
                 new String[][]{{"USDA ", "145", " · Well ", "160"}},
                 "3 min");
-        meatTempRow(right, "Ground meats", "beef, pork, veal",
+        meatTempRow(rCol, "Ground meats", "beef, pork, veal",
                 new String[][]{{"All ground ", "160"}}, "3 min");
-        meatTempRow(right, "Lamb", "steaks, chops, roasts",
+        meatTempRow(rCol, "Lamb", "steaks, chops, roasts",
                 new String[][]{{"Rare ", "130", " · Medium ", "140",
                         " · Well ", "160"}}, "3–5 min");
-        meatTempRow(right, "Fish & seafood", "",
+        meatTempRow(rCol, "Fish & seafood", "",
                 new String[][]{{"Fish ", "145", " · Shellfish ", "145"}},
                 "None");
         TextView note = dtext("USDA minimums: beef & pork 145° with "
@@ -1989,7 +2004,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nLp =
                 new LinearLayout.LayoutParams(-1, -2);
         nLp.setMargins(0, dp(12), 0, 0);
-        right.addView(note, nLp);
+        rCol.addView(note, nLp);
         LinearLayout.LayoutParams rightLp =
                 new LinearLayout.LayoutParams(0, -1, 1f);
         rightLp.setMargins(dp(7), 0, 0, 0);
@@ -2000,9 +2015,15 @@ public class MainActivity extends Activity {
         startChefPoll();
     }
 
-    /** One safe-temps row: name + sub | temperature segments
-     *  (even indexes are labels, odd are orange numbers) |
-     *  rest time, over a hairline. */
+    /** One safe-temps row: name + sub | temperature lines |
+     *  rest time, over a hairline. v2.17.1 layout fix: the
+     *  v2.17.0 row built each line from per-segment TextViews
+     *  in a horizontal row — when the segments overflowed,
+     *  "Medium" broke mid-word, the Lamb "160" clipped away
+     *  and the REST column slid off the card's right edge.
+     *  Now each line is ONE TextView (see tempLine), the
+     *  name/rest columns are narrower, and the temp text is
+     *  a touch smaller, so the TEMP column gets the width. */
     private void meatTempRow(LinearLayout parent, String name,
                              String sub, String[][] lines, String rest) {
         LinearLayout row = new LinearLayout(this);
@@ -2010,31 +2031,51 @@ public class MainActivity extends Activity {
         row.setPadding(0, dp(9), 0, dp(9));
         LinearLayout nameCol = new LinearLayout(this);
         nameCol.setOrientation(LinearLayout.VERTICAL);
-        nameCol.addView(dtext(name, 17, Retro.INK, true));
+        nameCol.addView(dtext(name, 16, Retro.INK, true));
         if (sub.length() > 0)
             nameCol.addView(dtext(sub, 13, Retro.MUTED, false));
-        row.addView(nameCol, new LinearLayout.LayoutParams(dp(150), -2));
+        row.addView(nameCol, new LinearLayout.LayoutParams(dp(128), -2));
         LinearLayout tempCol = new LinearLayout(this);
         tempCol.setOrientation(LinearLayout.VERTICAL);
-        for (String[] line : lines) {
-            LinearLayout lr = new LinearLayout(this);
-            lr.setOrientation(LinearLayout.HORIZONTAL);
-            for (int i = 0; i < line.length; i++) {
-                boolean num = i % 2 == 1;
-                lr.addView(dtext(line[i], 16,
-                        num ? Retro.ORANGE_DARK : Retro.INK, num));
-            }
-            tempCol.addView(lr);
-        }
+        for (String[] line : lines)
+            tempCol.addView(tempLine(line));
         row.addView(tempCol, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView restV = dtext(rest, 15, Retro.MUTED, false);
         restV.setGravity(Gravity.RIGHT);
-        row.addView(restV, new LinearLayout.LayoutParams(dp(74), -2));
+        row.addView(restV, new LinearLayout.LayoutParams(dp(62), -2));
         parent.addView(row);
         View hair = new View(this);
         hair.setBackgroundColor(Retro.LINE_GREY);
         parent.addView(hair, new LinearLayout.LayoutParams(
                 -1, Math.max(1, dp(1))));
+    }
+
+    /** One safe-temps line as a single TextView: segment
+     *  pairs (label, number) with the number orange-dark +
+     *  bold. Spaces INSIDE a segment are non-breaking and
+     *  the only breakable spaces are the ones around the
+     *  " · " separators, so a line that has to wrap can only
+     *  break between segments — never mid-word, and no
+     *  segment can be clipped off the row. */
+    private TextView tempLine(String[] line) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        for (int i = 0; i + 1 < line.length; i += 2) {
+            String lab = line[i];
+            if (lab.startsWith(" · ")) {
+                sb.append(" · ");
+                lab = lab.substring(3);
+            }
+            sb.append(lab.replace(' ', '\u00A0'));
+            int s = sb.length();
+            sb.append(line[i + 1]);
+            sb.setSpan(new ForegroundColorSpan(Retro.ORANGE_DARK),
+                    s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new StyleSpan(Typeface.BOLD),
+                    s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        TextView t = dtext("", 15, Retro.INK, false);
+        t.setText(sb);
+        return t;
     }
 
     private Button navButton(String label) {

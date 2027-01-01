@@ -2015,8 +2015,7 @@ public class TestFridge {
         check("cq battery parsed", cq.batterySeen
                 && Integer.valueOf(100).equals(cq.batteryPct));
         check("cq reporting", cq.reporting() && cq.anySeen());
-        check("cq no tips yet", !cq.tipsPresent && cq.tips[0] == null
-                && cq.tips[3] == null);
+        check("cq no tips yet", !cq.tipsPresent && cq.tips.isEmpty());
         check("cq label blank for plain name", cq.probeLabel.equals(""));
         // Probe asleep on the dock: everything "unavailable".
         String cqDock = cqLive.replace("\"75.04\"", "\"unavailable\"")
@@ -2027,7 +2026,7 @@ public class TestFridge {
                 && !dq.reporting() && dq.foodF == null
                 && dq.batteryPct == null);
         // Shaft tips discovered at runtime, payload order
-        // scrambled: sorted by trailing number into SHAFT 1..4.
+        // scrambled: sorted by tip number into TIP 1..4.
         String cqTips = "["
                 + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_probe_tip_3_temperature\","
                 + "\"state\":\"79.0\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
@@ -2039,15 +2038,53 @@ public class TestFridge {
                 + "\"state\":\"76.4\",\"attributes\":{\"unit_of_measurement\":\"°F\"}}]";
         ChefIq.Readings tq = ChefIq.parse(cqTips);
         check("cq tips discovered + sorted", tq.tipsPresent
-                && Math.abs(tq.tips[0] - 75.3) < 0.001
-                && Math.abs(tq.tips[1] - 76.4) < 0.001
-                && Math.abs(tq.tips[2] - 79.0) < 0.001
-                && Math.abs(tq.tips[3] - 81.9) < 0.001);
-        // A tip present but unavailable: discovered, slot null.
+                && tq.tips.size() == 4
+                && tq.tips.get(0).num == 1
+                && Math.abs(tq.tips.get(0).f - 75.3) < 0.001
+                && tq.tips.get(1).num == 2
+                && Math.abs(tq.tips.get(1).f - 76.4) < 0.001
+                && tq.tips.get(2).num == 3
+                && Math.abs(tq.tips.get(2).f - 79.0) < 0.001
+                && tq.tips.get(3).num == 4
+                && Math.abs(tq.tips.get(3).f - 81.9) < 0.001);
+        // A tip present but unavailable: discovered, value null.
         ChefIq.Readings uq = ChefIq.parse(cqTips.replace(
                 "\"75.3\"", "\"unavailable\""));
-        check("cq tip unavailable slot null", uq.tipsPresent
-                && uq.tips[0] == null && uq.tips[1] != null);
+        check("cq tip unavailable value null", uq.tipsPresent
+                && uq.tips.get(0).f == null
+                && uq.tips.get(1).f != null);
+        // v2.17.1: Matthew's real HA names the tip sensors
+        // from the device id (cq60_e676), NOT "chef_iq" —
+        // v2.17.0 required "chef_iq" in the id and never saw
+        // them. Exactly 3 tips exist on his CQ60 (no tip 4):
+        // payload order scrambled, map to TIP 1..3 in order,
+        // count is 3, and tipsPresent suppresses the hint.
+        String cqReal = "["
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_food_temperature\","
+                + "\"state\":\"43.3\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.cq60_e676_probe_tip_3_temperature\","
+                + "\"state\":\"56.3\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.cq60_e676_probe_tip_1_temperature\","
+                + "\"state\":\"43.2\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.cq60_e676_probe_tip_2_temperature\","
+                + "\"state\":\"44.6\",\"attributes\":{\"unit_of_measurement\":\"°F\"}}]";
+        ChefIq.Readings rq = ChefIq.parse(cqReal);
+        check("cq60 tips discovered (device-id prefix)", rq.tipsPresent
+                && rq.tips.size() == 3
+                && rq.tips.get(0).num == 1
+                && Math.abs(rq.tips.get(0).f - 43.2) < 0.001
+                && rq.tips.get(1).num == 2
+                && Math.abs(rq.tips.get(1).f - 44.6) < 0.001
+                && rq.tips.get(2).num == 3
+                && Math.abs(rq.tips.get(2).f - 56.3) < 0.001);
+        check("cq tipNumber", ChefIq.tipNumber(
+                "sensor.cq60_e676_probe_tip_2_temperature") == 2
+                && ChefIq.tipNumber(
+                "sensor.kitchen_chef_iq_thermometer_probe_tip_4_temperature") == 4
+                && ChefIq.tipNumber(ChefIq.FOOD) == -1
+                && ChefIq.tipNumber(
+                "sensor.other_tip_1_temperature") == -1
+                && ChefIq.tipNumber(null) == -1);
         // Foreign tip entities and digit-less ids are ignored.
         ChefIq.Readings fq = ChefIq.parse("["
                 + "{\"entity_id\":\"sensor.other_tip_1_temperature\",\"state\":\"50\"},"

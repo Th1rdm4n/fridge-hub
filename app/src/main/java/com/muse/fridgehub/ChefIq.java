@@ -14,13 +14,17 @@ import java.util.regex.Pattern;
  *
  *  The three base sensors have stable entity ids (food temp,
  *  ambient temp, battery — the CQ60 probe Matthew added to HA
- *  on Jan 1, 2027). The four probe-tip (shaft) sensors are
- *  disabled by default in HA, so their entity ids are NOT
- *  known ahead of time: they are discovered here at runtime —
- *  any entity id containing "chef_iq" and "_tip", ordered by
- *  the last number in the id, maps to SHAFT 1..4 in order.
- *  ("_tip" with the underscore, so an unrelated id containing
- *  the letters tip inside another word can't false-match.)
+ *  on Jan 1, 2027). The probe-tip (shaft) sensors are disabled
+ *  by default in HA, so their entity ids are NOT known ahead
+ *  of time: they are discovered here at runtime — any sensor
+ *  entity id ending in "_probe_tip_<n>_temperature", whatever
+ *  device prefix it carries, is tip <n>. (v2.17.1: v2.17.0
+ *  required the id to contain "chef_iq", but Matthew's real
+ *  tip ids are named from the device id —
+ *  sensor.cq60_e676_probe_tip_1_temperature etc. — so the
+ *  page never saw them. His CQ60 has exactly 3 tips; the
+ *  count here is whatever the payload carries, never a
+ *  hardcoded four.)
  *
  *  Hand-rolled extraction (regex over the payload, the
  *  ShiftEntry pattern) instead of org.json, so the desktop
@@ -52,6 +56,15 @@ public final class ChefIq {
         return String.format(Locale.US, "%.1f°F", f);
     }
 
+    /** One discovered probe-tip sensor: its hardware tip
+     *  number (1 = nearest the point) and its reading in °F
+     *  (null when the sensor is present but not reporting). */
+    public static class Tip {
+        public final int num;
+        public final Double f;
+        public Tip(int num, Double f) { this.num = num; this.f = f; }
+    }
+
     public static class Readings {
         /** Raw state seen in the payload at all (even
          *  "unavailable") — distinguishes "probe asleep" from
@@ -59,9 +72,10 @@ public final class ChefIq {
         public boolean foodSeen, ambientSeen, batterySeen;
         public Double foodF, ambientF;
         public Integer batteryPct;
-        /** SHAFT 1..4 readings; a slot is null when that tip
-         *  sensor is absent or not reporting. */
-        public final Double[] tips = new Double[4];
+        /** Discovered probe-tip sensors, ascending by tip
+         *  number. Empty when the payload carries none (the
+         *  sensors are disabled in HA, or not yet enabled). */
+        public final List<Tip> tips = new ArrayList<Tip>();
         /** Any tip entity discovered in the payload. */
         public boolean tipsPresent;
         /** Handle label ("3"); "" when the payload doesn't
@@ -87,6 +101,11 @@ public final class ChefIq {
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern LABEL_TAIL =
             Pattern.compile("[#\\s](\\d)$");
+    /** Probe-tip sensor id tail: "..._probe_tip_2_temperature".
+     *  Any device prefix is accepted (v2.17.1 — Matthew's are
+     *  sensor.cq60_e676_probe_tip_<n>_temperature). */
+    private static final Pattern TIP_ID =
+            Pattern.compile("_probe_tip_(\\d+)_temperature$");
 
     /** One entity's slice of the payload: from its entity_id
      *  match to the next entity_id (or end of payload). */
@@ -134,6 +153,22 @@ public final class ChefIq {
         return d;
     }
 
+    /** Tip number out of a probe-tip sensor id
+     *  ("sensor.cq60_e676_probe_tip_2_temperature" -> 2);
+     *  -1 when the id is not a probe-tip temperature sensor.
+     *  Sanity-bounded to 1..8 so a junk id can't invent a
+     *  forest of callouts. */
+    public static int tipNumber(String entityId) {
+        if (entityId == null || !entityId.startsWith("sensor."))
+            return -1;
+        Matcher m = TIP_ID.matcher(entityId);
+        if (!m.find()) return -1;
+        try {
+            int n = Integer.parseInt(m.group(1));
+            return (n >= 1 && n <= 8) ? n : -1;
+        } catch (NumberFormatException e) { return -1; }
+    }
+
     /** Last number appearing in an entity id ("..._tip_12_x"
      *  -> 12); -1 when the id carries no digits. */
     public static int trailingNumber(String entityId) {
@@ -176,20 +211,23 @@ public final class ChefIq {
                 if (d != null && d >= 0 && d <= 100)
                     r.batteryPct = Integer.valueOf(
                             (int) Math.round(d.doubleValue()));
-            } else if (h.id.contains("chef_iq")
-                    && h.id.contains("_tip")
-                    && trailingNumber(h.id) >= 0) {
+            } else if (tipNumber(h.id) >= 1) {
                 tips.add(h);
             }
         }
         Collections.sort(tips, new Comparator<Hit>() {
             public int compare(Hit a, Hit b) {
-                return trailingNumber(a.id) - trailingNumber(b.id);
+                return tipNumber(a.id) - tipNumber(b.id);
             }
         });
         r.tipsPresent = !tips.isEmpty();
-        for (int i = 0; i < tips.size() && i < 4; i++)
-            r.tips[i] = tempF(tips.get(i));
+        int lastNum = 0;
+        for (Hit h : tips) {
+            int n = tipNumber(h.id);
+            if (n == lastNum) continue;   // duplicate id: first wins
+            lastNum = n;
+            r.tips.add(new Tip(n, tempF(h)));
+        }
         return r;
     }
 

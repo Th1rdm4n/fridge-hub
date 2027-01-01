@@ -11,11 +11,17 @@ import android.view.View;
 /** MEAT COOK probe diagram (v2.17.0): a Chef iQ probe drawn
  *  after Matthew's photo of his — pointed tip, segmented
  *  silver shaft, black handle with the probe number — with
- *  live callouts: TIP (food temp) at the point, SHAFT 1..4
- *  along the shaft (alternating below/above, as in the
- *  approved mockup), AMBIENT at the handle. A sensor that
- *  isn't reporting shows "—"; nothing here ever errors.
- *  All geometry is proportional to the view size. */
+ *  live callouts: TIP (food temp) at the point, AMBIENT at
+ *  the handle, and one TIP <n> callout per probe-tip sensor
+ *  HA actually reports (alternating below/above, as in the
+ *  approved mockup; tip 1 nearest the point). v2.17.1: the
+ *  callouts and the shaft's segment count come from the
+ *  DISCOVERED tips only — Matthew's CQ60 has 3 tips, so the
+ *  diagram draws 3 zones and TIP 1..3, never an invented
+ *  TIP 4; with no tips discovered there are no TIP callouts
+ *  and the shaft keeps a generic 5-segment look. A sensor
+ *  that isn't reporting shows "—"; nothing here ever
+ *  errors. All geometry is proportional to the view size. */
 public class ProbeView extends View {
     private final Paint shaftFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shaftLine = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -102,7 +108,13 @@ public class ProbeView extends View {
         ChefIq.Readings r = readings;
         Double food = r == null ? null : r.foodF;
         Double amb = r == null ? null : r.ambientF;
-        Double[] tips = r == null ? new Double[4] : r.tips;
+        java.util.List<ChefIq.Tip> tips = r == null
+                ? java.util.Collections.<ChefIq.Tip>emptyList()
+                : r.tips;
+        // Shaft zones match the discovered tip count (3 tips
+        // -> 3 zones); unknown count keeps the generic
+        // 5-segment mockup look.
+        int seg = tips.isEmpty() ? 5 : tips.size();
 
         float x0 = w * 0.035f, x1 = w * 0.965f;
         float probeW = x1 - x0;
@@ -125,14 +137,14 @@ public class ProbeView extends View {
         shaftFill.setColor(Color.rgb(0xC3, 0xCF, 0xCA));
         cv.drawPath(tip, shaftFill);
         shaftFill.setColor(Color.rgb(0xD8, 0xE0, 0xDB));
-        // Shaft body + segment lines (5 segments, mockup).
+        // Shaft body + segment lines (one zone per tip).
         RectF shaft = new RectF(shaftX, cy - shaftH / 2f,
                 collarX, cy + shaftH / 2f);
         cv.drawRect(shaft, shaftFill);
         shaftLine.setStrokeWidth(Math.max(1f, h * 0.004f));
         cv.drawRect(shaft, shaftLine);
-        for (int i = 1; i < 5; i++) {
-            float sx = shaftX + shaftW * i / 5f;
+        for (int i = 1; i < seg; i++) {
+            float sx = shaftX + shaftW * i / (float) seg;
             cv.drawLine(sx, cy - shaftH / 2f, sx, cy + shaftH / 2f,
                     shaftLine);
         }
@@ -161,19 +173,20 @@ public class ProbeView extends View {
 
         float topEdge = cy - shaftH / 2f;
         float botEdge = cy + shaftH / 2f;
-        // Above: TIP, SHAFT 2, SHAFT 4, AMBIENT.
+        // Above: TIP (food, at the point) and AMBIENT (handle).
         callout(cv, "TIP", food, x0 + tipW * 0.4f, true, topEdge, w, h);
-        callout(cv, "SHAFT 2", tips[1],
-                shaftX + shaftW * 1.5f / 5f, true, topEdge, w, h);
-        callout(cv, "SHAFT 4", tips[3],
-                shaftX + shaftW * 3.5f / 5f, true, topEdge, w, h);
         callout(cv, "AMBIENT", amb,
                 handleX + (x1 - handleX) * 0.45f, true,
                 cy - handleH / 2f, w, h);
-        // Below: SHAFT 1, SHAFT 3.
-        callout(cv, "SHAFT 1", tips[0],
-                shaftX + shaftW * 0.5f / 5f, false, botEdge, w, h);
-        callout(cv, "SHAFT 3", tips[2],
-                shaftX + shaftW * 2.5f / 5f, false, botEdge, w, h);
+        // One callout per discovered tip, centred on its
+        // shaft zone, tip 1 nearest the point; odd tips
+        // below, even tips above (the mockup's alternation).
+        for (int i = 0; i < tips.size(); i++) {
+            ChefIq.Tip t = tips.get(i);
+            float cx = shaftX + shaftW * (i + 0.5f) / (float) seg;
+            boolean above = (t.num % 2 == 0);
+            callout(cv, "TIP " + t.num, t.f, cx, above,
+                    above ? topEdge : botEdge, w, h);
+        }
     }
 }
