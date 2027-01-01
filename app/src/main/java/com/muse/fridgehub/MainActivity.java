@@ -172,6 +172,17 @@ public class MainActivity extends Activity {
     private boolean fridgeStatsFetching = false;
     private boolean fridgeStatsTicking = false;
     private long lastFridgeStatsFetch = 0;
+    // v2.17.0 MEAT COOK (Chef iQ probe, live via HA).
+    private boolean meatShowing = false;
+    private ChefIq.Readings chefReadings;
+    private boolean chefFetchOk = false, chefFetching = false,
+            chefTicking = false;
+    private boolean chefDotLive = false, chefDotFetching = false;
+    private long lastChefDotFetch = 0;
+    private MeatIconView meatIcon;
+    private ProbeView probeView;
+    private TextView meatFoodView, meatAmbientView, meatBatteryView,
+            meatStatusView, meatHintView;
 
     // ---------- lifecycle / shell ----------
 
@@ -604,6 +615,7 @@ public class MainActivity extends Activity {
     }
 
     private void showTab(int t) {
+        meatShowing = false;
         if (haShowing) {
             if (haView != null) {
                 haView.stopPolling();
@@ -706,13 +718,19 @@ public class MainActivity extends Activity {
         // v2.15.8: the calendar renderers re-seat this; clearing
         // it here stops the fridge-stats poll on other tabs.
         fridgeStatsView = null;
+        meatIcon = null;
+        probeView = null;
         if (duet() && tab != TAB_SET) {
             LinearLayout page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
             page.setPadding(dp(18), dp(4), dp(18), dp(4));
             content.addView(page);
             try {
-                renderDuet(page);
+                // v2.17.0: MEAT COOK is a sub-page of DINNER —
+                // same shell, tab bar and ticker; the DINNER
+                // tab stays selected because tab never changes.
+                if (meatShowing) renderDuetMeat(page);
+                else renderDuet(page);
             } catch (Exception e) {
                 Logg.log("duet render error: " + e);
                 page.addView(text("Something went wrong drawing this tab: "
@@ -1094,6 +1112,9 @@ public class MainActivity extends Activity {
         final LinearLayout card, body, buttonRow;
         TextView primaryBtn;
         boolean tall;
+        // v2.17.0: text-entry dialogs anchor to the top of the
+        // screen (see show()); set there, not by callers.
+        boolean topAnchor;
         double widthFraction = -1;
         // v2.16.2: visible-frame tracking for the IME. frameCapH
         // caps the window height at the display area NOT covered
@@ -1217,7 +1238,34 @@ public class MainActivity extends Activity {
             return button(label, kind, action, true);
         }
 
+        /** Does this dialog's content include a text field?
+         *  (Any EditText in the card tree — form dialogs build
+         *  their content before show(), so the walk is final.) */
+        private boolean containsEditText(View v) {
+            if (v instanceof EditText) return true;
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++)
+                    if (containsEditText(g.getChildAt(i))) return true;
+            }
+            return false;
+        }
+
         void show() {
+            // v2.17.0 (Matthew's Dec 28 suggestion, parked in
+            // the bug list since): dialogs that raise the
+            // keyboard — NOTES editor, dinner EDIT, Add Shift,
+            // Calendar Add Event, Import Setup — anchor to the
+            // TOP of the screen instead of the centre. Centred,
+            // the window shrank and reflowed every time the IME
+            // opened (v2.16.2/v2.16.3 managed that dance; this
+            // ends it): top-anchored, the keyboard opens
+            // underneath and the dialog never moves, while the
+            // v2.16.2 sizing still caps the height at the
+            // visible frame and the body scrolls inside it.
+            // Dialogs without a text field (confirmations,
+            // info, pickers) stay centred, untouched.
+            topAnchor = containsEditText(card);
             // Narrow screens: 3+ buttons stack full-width instead
             // of squeezing/wrapping labels mid-word.
             if (narrow() && buttonRow.getChildCount() >= 3) {
@@ -1237,6 +1285,15 @@ public class MainActivity extends Activity {
                         }
                     });
             dialog.show();
+            if (topAnchor && dialog.getWindow() != null) {
+                // Gravity survives resize()'s setLayout(w, h),
+                // which only rewrites width/height.
+                WindowManager.LayoutParams lp =
+                        dialog.getWindow().getAttributes();
+                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                lp.y = dp(14);
+                dialog.getWindow().setAttributes(lp);
+            }
             resize();
             attachFrameListener();
         }
@@ -1692,6 +1749,292 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    // ---------- v2.17.0 MEAT COOK (Chef iQ probe via HA) ----------
+
+    private void openMeat() {
+        meatShowing = true;
+        render();
+    }
+
+    private final Runnable chefTick = new Runnable() {
+        public void run() {
+            if (!meatShowing || probeView == null
+                    || !probeView.isAttachedToWindow()) {
+                chefTicking = false;
+                return;
+            }
+            refreshChef();
+            handler.postDelayed(this, 10000);
+        }
+    };
+
+    /** Fetch now, then poll every 10s while the MEAT COOK page
+     *  is shown (fridge-stats lifecycle pattern: the tick
+     *  stops itself once the page's views detach). */
+    private void startChefPoll() {
+        refreshChef();
+        if (!chefTicking) {
+            chefTicking = true;
+            handler.postDelayed(chefTick, 10000);
+        }
+    }
+
+    /** Full /api/states pull — the shaft-tip sensors are
+     *  discovered from the payload, so single-entity fetches
+     *  can't substitute. Parsed by ChefIq off the UI thread. */
+    private void refreshChef() {
+        final String tok = haToken();
+        if (tok.length() == 0 || chefFetching) { applyChef(); return; }
+        chefFetching = true;
+        final String base = haBaseUrl();
+        new Thread(new Runnable() {
+            public void run() {
+                boolean ok = false;
+                ChefIq.Readings r = null;
+                try {
+                    Http.Resp resp = Http.get(base + "/api/states", tok);
+                    if (resp.code >= 200 && resp.code < 300) {
+                        r = ChefIq.parse(resp.body);
+                        ok = true;
+                    }
+                } catch (Exception e) { ok = false; }
+                final boolean fok = ok;
+                final ChefIq.Readings fr = r;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        chefFetching = false;
+                        chefFetchOk = fok;
+                        if (fr != null) chefReadings = fr;
+                        applyChef();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void applyChef() {
+        ChefIq.Readings r = chefReadings;
+        if (probeView != null && r != null) probeView.setReadings(r);
+        if (meatFoodView != null)
+            meatFoodView.setText(r == null ? "—"
+                    : ChefIq.fmtTempF(r.foodF));
+        if (meatAmbientView != null)
+            meatAmbientView.setText(r == null ? "—"
+                    : ChefIq.fmtTemp(r.ambientF));
+        if (meatBatteryView != null)
+            meatBatteryView.setText(r != null && r.batteryPct != null
+                    ? "BATTERY " + r.batteryPct + "%" : "BATTERY —");
+        if (meatStatusView != null) {
+            String s;
+            if (r != null && r.reporting()) s = "";
+            else if (!chefFetchOk && r == null)
+                s = "Home Assistant not reachable — readings appear "
+                        + "when it answers.";
+            else
+                s = "Probe not reporting — it may be asleep on its "
+                        + "charging dock.";
+            meatStatusView.setText(s);
+            meatStatusView.setVisibility(s.length() == 0
+                    ? View.GONE : View.VISIBLE);
+        }
+        if (meatHintView != null) {
+            boolean hint = chefFetchOk && r != null && !r.tipsPresent;
+            meatHintView.setVisibility(hint ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** Header-icon live dot: one cheap single-entity fetch
+     *  when the dinner page renders (30s throttle), same
+     *  shape as the fridge-stats fetch. Dot lights only when
+     *  the food sensor parses to a real temperature. */
+    private void refreshChefDot() {
+        long now = System.currentTimeMillis();
+        if (chefDotFetching || now - lastChefDotFetch < 30000L) return;
+        final String tok = haToken();
+        if (tok.length() == 0) return;
+        chefDotFetching = true;
+        lastChefDotFetch = now;
+        final String base = haBaseUrl();
+        new Thread(new Runnable() {
+            public void run() {
+                Boolean live = null;
+                try {
+                    Http.Resp resp = Http.get(base + "/api/states/"
+                            + ChefIq.FOOD, tok);
+                    if (resp.code >= 200 && resp.code < 300)
+                        live = Boolean.valueOf(FridgeStats.num(
+                                new JSONObject(resp.body)
+                                        .optString("state", null))
+                                != null);
+                } catch (Exception e) { live = null; }
+                final Boolean fl = live;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        chefDotFetching = false;
+                        if (fl != null) {
+                            chefDotLive = fl.booleanValue();
+                            if (meatIcon != null)
+                                meatIcon.setLive(chefDotLive);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // --- MEAT COOK page: live probe diagram + safe temps ---
+    private void renderDuetMeat(LinearLayout page) {
+        page.addView(duetHeader("MEAT COOK",
+                "Chef iQ probe  •  live via Home Assistant"));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+
+        // Left: the live probe.
+        LinearLayout left = duetPanel(Retro.SURFACE);
+        LinearLayout lHead = new LinearLayout(this);
+        lHead.setOrientation(LinearLayout.HORIZONTAL);
+        lHead.setGravity(Gravity.CENTER_VERTICAL);
+        lHead.addView(eyebrow("LIVE PROBE", Retro.ORANGE_DARK),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        meatBatteryView = dtext("BATTERY —", 14, Color.WHITE, true);
+        meatBatteryView.setBackground(rounded(Retro.PANEL_DARK, 20));
+        meatBatteryView.setPadding(dp(14), dp(6), dp(14), dp(6));
+        lHead.addView(meatBatteryView);
+        left.addView(lHead);
+        meatStatusView = dtext("", 15, Retro.MUTED, false);
+        LinearLayout.LayoutParams stLp =
+                new LinearLayout.LayoutParams(-1, -2);
+        stLp.setMargins(0, dp(8), 0, 0);
+        left.addView(meatStatusView, stLp);
+        probeView = new ProbeView(this);
+        LinearLayout.LayoutParams pvLp =
+                new LinearLayout.LayoutParams(-1, 0, 1f);
+        pvLp.setMargins(0, dp(4), 0, dp(2));
+        left.addView(probeView, pvLp);
+        LinearLayout stats = new LinearLayout(this);
+        stats.setOrientation(LinearLayout.HORIZONTAL);
+        stats.setGravity(Gravity.BOTTOM);
+        LinearLayout foodCol = new LinearLayout(this);
+        foodCol.setOrientation(LinearLayout.VERTICAL);
+        foodCol.addView(eyebrow("FOOD TEMP", Retro.MUTED));
+        meatFoodView = dtext("—", 52, Retro.ORANGE_DARK, true);
+        foodCol.addView(meatFoodView);
+        stats.addView(foodCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout ambCol = new LinearLayout(this);
+        ambCol.setOrientation(LinearLayout.VERTICAL);
+        ambCol.addView(eyebrow("AMBIENT", Retro.MUTED));
+        meatAmbientView = dtext("—", 30, Retro.INK, true);
+        ambCol.addView(meatAmbientView);
+        stats.addView(ambCol);
+        left.addView(stats);
+        meatHintView = dtext("Shaft sensors: the Probe tip temperature "
+                + "sensors can be enabled in Home Assistant "
+                + "(Settings → Devices → Chef iQ) to light up "
+                + "SHAFT 1–4.", 13, Retro.MUTED, false);
+        LinearLayout.LayoutParams hLp =
+                new LinearLayout.LayoutParams(-1, -2);
+        hLp.setMargins(0, dp(8), 0, 0);
+        meatHintView.setVisibility(View.GONE);
+        left.addView(meatHintView, hLp);
+        LinearLayout.LayoutParams leftLp =
+                new LinearLayout.LayoutParams(0, -1, 1.35f);
+        leftLp.setMargins(0, 0, dp(7), 0);
+        body.addView(left, leftLp);
+
+        // Right: safe cooking temperatures (static reference).
+        LinearLayout right = duetPanel(Retro.SURFACE);
+        right.addView(eyebrow("SAFE COOKING TEMPERATURES",
+                Retro.ORANGE_DARK));
+        LinearLayout th = new LinearLayout(this);
+        th.setOrientation(LinearLayout.HORIZONTAL);
+        th.setPadding(0, dp(12), 0, dp(2));
+        TextView thM = dtext("MEAT", 12, Retro.MUTED, true);
+        thM.setLetterSpacing(0.1f);
+        th.addView(thM, new LinearLayout.LayoutParams(dp(150), -2));
+        TextView thT = dtext("TEMP °F", 12, Retro.MUTED, true);
+        thT.setLetterSpacing(0.1f);
+        th.addView(thT, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView thR = dtext("REST", 12, Retro.MUTED, true);
+        thR.setLetterSpacing(0.1f);
+        thR.setGravity(Gravity.RIGHT);
+        th.addView(thR, new LinearLayout.LayoutParams(dp(74), -2));
+        right.addView(th);
+        meatTempRow(right, "Beef", "steaks, roasts, chops",
+                new String[][]{
+                        {"Rare ", "125", " · Med rare ", "135",
+                                " · Medium ", "145"},
+                        {"Med well ", "150", " · Well ", "160"}},
+                "3–5 min");
+        meatTempRow(right, "Poultry", "chicken, turkey, duck",
+                new String[][]{{"All poultry ", "165"}}, "3–5 min");
+        meatTempRow(right, "Pork", "chops, roasts, tenderloin",
+                new String[][]{{"USDA ", "145", " · Well ", "160"}},
+                "3 min");
+        meatTempRow(right, "Ground meats", "beef, pork, veal",
+                new String[][]{{"All ground ", "160"}}, "3 min");
+        meatTempRow(right, "Lamb", "steaks, chops, roasts",
+                new String[][]{{"Rare ", "130", " · Medium ", "140",
+                        " · Well ", "160"}}, "3–5 min");
+        meatTempRow(right, "Fish & seafood", "",
+                new String[][]{{"Fish ", "145", " · Shellfish ", "145"}},
+                "None");
+        TextView note = dtext("USDA minimums: beef & pork 145° with "
+                + "a 3-minute rest · ground meats 160° · poultry "
+                + "165°. Meat keeps rising about 5° while it rests "
+                + "(carryover) — that's expected. Put the probe tip "
+                + "in the thickest part, away from bone.",
+                13.5f, Retro.MUTED, false);
+        LinearLayout.LayoutParams nLp =
+                new LinearLayout.LayoutParams(-1, -2);
+        nLp.setMargins(0, dp(12), 0, 0);
+        right.addView(note, nLp);
+        LinearLayout.LayoutParams rightLp =
+                new LinearLayout.LayoutParams(0, -1, 1f);
+        rightLp.setMargins(dp(7), 0, 0, 0);
+        body.addView(right, rightLp);
+
+        page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        applyChef();
+        startChefPoll();
+    }
+
+    /** One safe-temps row: name + sub | temperature segments
+     *  (even indexes are labels, odd are orange numbers) |
+     *  rest time, over a hairline. */
+    private void meatTempRow(LinearLayout parent, String name,
+                             String sub, String[][] lines, String rest) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(9), 0, dp(9));
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.addView(dtext(name, 17, Retro.INK, true));
+        if (sub.length() > 0)
+            nameCol.addView(dtext(sub, 13, Retro.MUTED, false));
+        row.addView(nameCol, new LinearLayout.LayoutParams(dp(150), -2));
+        LinearLayout tempCol = new LinearLayout(this);
+        tempCol.setOrientation(LinearLayout.VERTICAL);
+        for (String[] line : lines) {
+            LinearLayout lr = new LinearLayout(this);
+            lr.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < line.length; i++) {
+                boolean num = i % 2 == 1;
+                lr.addView(dtext(line[i], 16,
+                        num ? Retro.ORANGE_DARK : Retro.INK, num));
+            }
+            tempCol.addView(lr);
+        }
+        row.addView(tempCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView restV = dtext(rest, 15, Retro.MUTED, false);
+        restV.setGravity(Gravity.RIGHT);
+        row.addView(restV, new LinearLayout.LayoutParams(dp(74), -2));
+        parent.addView(row);
+        View hair = new View(this);
+        hair.setBackgroundColor(Retro.LINE_GREY);
+        parent.addView(hair, new LinearLayout.LayoutParams(
+                -1, Math.max(1, dp(1))));
     }
 
     private Button navButton(String label) {
@@ -5597,6 +5940,22 @@ public class MainActivity extends Activity {
         if (!showClock) {
             if (tab != TAB_CAL) head.addView(haButton());
             return head;
+        }
+        // v2.17.0: MEAT COOK button on the DINNER + SHOPPING
+        // page only, immediately left of the analog clock
+        // (approved mockup, Jan 1 2027). The orange dot lights
+        // when the Chef iQ probe is reporting in HA.
+        if ((tab == TAB_DINNER || tab == TAB_SHOP) && !meatShowing) {
+            meatIcon = new MeatIconView(this);
+            meatIcon.setLive(chefDotLive);
+            meatIcon.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { openMeat(); }
+            });
+            LinearLayout.LayoutParams ilp =
+                    new LinearLayout.LayoutParams(dp(54), dp(54));
+            ilp.setMargins(0, 0, dp(10), 0);
+            head.addView(meatIcon, ilp);
+            refreshChefDot();
         }
         head.addView(new AnalogClockView(this, true),
                 new LinearLayout.LayoutParams(dp(58), dp(58)));

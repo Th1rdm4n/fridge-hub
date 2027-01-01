@@ -1994,6 +1994,97 @@ public class TestFridge {
                 && FridgeStats.POWER.equals(
                         "sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_power"));
 
+        // ---- v2.17.0: Chef iQ probe parsing (MEAT COOK) ----
+        // Realistic /api/states payload: the three known CQ60
+        // sensors + another device entirely (must be ignored).
+        String cqLive = "["
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_food_temperature\","
+                + "\"state\":\"75.04\",\"attributes\":{\"unit_of_measurement\":\"°F\","
+                + "\"friendly_name\":\"Kitchen Chef iQ Thermometer\"}},"
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_ambient_temperature\","
+                + "\"state\":\"82.4\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_battery\","
+                + "\"state\":\"100\",\"attributes\":{\"unit_of_measurement\":\"%\"}},"
+                + "{\"entity_id\":\"sensor.kitchen_samsung_refrigerator_tp1x_ref_21k_power\","
+                + "\"state\":\"3.0\",\"attributes\":{}}]";
+        ChefIq.Readings cq = ChefIq.parse(cqLive);
+        check("cq food parsed", cq.foodSeen && cq.foodF != null
+                && Math.abs(cq.foodF - 75.04) < 0.001);
+        check("cq ambient parsed", cq.ambientSeen && cq.ambientF != null
+                && Math.abs(cq.ambientF - 82.4) < 0.001);
+        check("cq battery parsed", cq.batterySeen
+                && Integer.valueOf(100).equals(cq.batteryPct));
+        check("cq reporting", cq.reporting() && cq.anySeen());
+        check("cq no tips yet", !cq.tipsPresent && cq.tips[0] == null
+                && cq.tips[3] == null);
+        check("cq label blank for plain name", cq.probeLabel.equals(""));
+        // Probe asleep on the dock: everything "unavailable".
+        String cqDock = cqLive.replace("\"75.04\"", "\"unavailable\"")
+                .replace("\"82.4\"", "\"unavailable\"")
+                .replace("\"100\"", "\"unavailable\"");
+        ChefIq.Readings dq = ChefIq.parse(cqDock);
+        check("cq docked seen but not reporting", dq.anySeen()
+                && !dq.reporting() && dq.foodF == null
+                && dq.batteryPct == null);
+        // Shaft tips discovered at runtime, payload order
+        // scrambled: sorted by trailing number into SHAFT 1..4.
+        String cqTips = "["
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_probe_tip_3_temperature\","
+                + "\"state\":\"79.0\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_probe_tip_1_temperature\","
+                + "\"state\":\"75.3\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_probe_tip_4_temperature\","
+                + "\"state\":\"81.9\",\"attributes\":{\"unit_of_measurement\":\"°F\"}},"
+                + "{\"entity_id\":\"sensor.kitchen_chef_iq_thermometer_probe_tip_2_temperature\","
+                + "\"state\":\"76.4\",\"attributes\":{\"unit_of_measurement\":\"°F\"}}]";
+        ChefIq.Readings tq = ChefIq.parse(cqTips);
+        check("cq tips discovered + sorted", tq.tipsPresent
+                && Math.abs(tq.tips[0] - 75.3) < 0.001
+                && Math.abs(tq.tips[1] - 76.4) < 0.001
+                && Math.abs(tq.tips[2] - 79.0) < 0.001
+                && Math.abs(tq.tips[3] - 81.9) < 0.001);
+        // A tip present but unavailable: discovered, slot null.
+        ChefIq.Readings uq = ChefIq.parse(cqTips.replace(
+                "\"75.3\"", "\"unavailable\""));
+        check("cq tip unavailable slot null", uq.tipsPresent
+                && uq.tips[0] == null && uq.tips[1] != null);
+        // Foreign tip entities and digit-less ids are ignored.
+        ChefIq.Readings fq = ChefIq.parse("["
+                + "{\"entity_id\":\"sensor.other_tip_1_temperature\",\"state\":\"50\"},"
+                + "{\"entity_id\":\"sensor.chef_iq_tip_temperature\",\"state\":\"50\"}]");
+        check("cq foreign/digitless tips ignored", !fq.tipsPresent);
+        // °C units convert to °F (24.0°C = 75.2°F).
+        ChefIq.Readings mq = ChefIq.parse("[{\"entity_id\":\""
+                + ChefIq.FOOD + "\",\"state\":\"24.0\",\"attributes\":"
+                + "{\"unit_of_measurement\":\"°C\"}}]");
+        check("cq celsius converted", mq.foodF != null
+                && Math.abs(mq.foodF - 75.2) < 0.001);
+        // Garbage / empty payloads never throw, read as nothing.
+        ChefIq.Readings gq = ChefIq.parse("not json at all");
+        check("cq garbage payload empty", !gq.anySeen()
+                && !gq.reporting() && !gq.tipsPresent);
+        check("cq null payload empty", !ChefIq.parse(null).anySeen());
+        // Probe number: lone trailing digit only.
+        check("cq label from probe name",
+                ChefIq.probeLabel("Chef iQ Probe 3").equals("3")
+                && ChefIq.probeLabel("Probe #2").equals("2"));
+        check("cq label rejects serial-ish names",
+                ChefIq.probeLabel("CQ60 E676").equals("")
+                && ChefIq.probeLabel("Kitchen Chef iQ Thermometer")
+                        .equals("")
+                && ChefIq.probeLabel(null).equals(""));
+        check("cq trailing number", ChefIq.trailingNumber(
+                "sensor.x_tip_12_temperature") == 12
+                && ChefIq.trailingNumber("sensor.x") == -1);
+        check("cq fmt", ChefIq.fmtTemp(Double.valueOf(75.04))
+                        .equals("75.0°")
+                && ChefIq.fmtTemp(Double.valueOf(145.0))
+                        .equals("145.0°")
+                && ChefIq.fmtTemp(null).equals("—")
+                && ChefIq.fmtTempF(Double.valueOf(75.04))
+                        .equals("75.0°F")
+                && ChefIq.fmtTempF(null).equals("—"));
+
         // ---- Bronco / FordPass (v2.15.9) ----
         // Entity ids embed a VIN in production; tests use the
         // TESTVIN placeholder only -- never a real VIN.

@@ -5,7 +5,67 @@ Kitchen kiosk app, v2.0 primary target Lenovo Chromebook Duet 10.1"
 Fire HD 8 dropped at v2.1.0 (minSdk 26).
 Sideload the APK; no root/unlock needed.
 
-- Package `com.muse.fridgehub`, v2.16.3 (versionCode 57), minSdk 26, targetSdk 34.
+- Package `com.muse.fridgehub`, v2.17.0 (versionCode 58), minSdk 26, targetSdk 34.
+- v2.17.0 (Jan 1, 2027, Matthew approved the build in the
+  main chat after seeing mockups): two work items.
+  (1) NEW: MEAT COOK page for the Chef iQ CQ60 probe, after
+  the approved mockups (~/workspace/fridge-hub-meat-mockup/).
+  A steak-and-thermometer button (new MeatIconView: ice steak
+  outline, orange thermometer, dark rounded square) sits in
+  the Duet header on the DINNER + SHOPPING page only,
+  immediately left of the analog clock; its orange corner
+  dot lights when the probe is reporting (a throttled 30s
+  single-entity fetch of the food sensor, fridge-stats
+  pattern). Pressing it opens MEAT COOK as a sub-page of
+  DINNER (same shell, tab bar + ticker, DINNER tab stays
+  selected; any tab tap leaves). The page polls HA
+  GET /api/states every 10s while shown (tick stops itself
+  when the page's views detach) and renders: a probe diagram
+  (new ProbeView — pointed tip, 5-segment silver shaft,
+  black handle) with live callouts TIP (food temp), SHAFT
+  1-4, AMBIENT; a battery chip; a big food-temp readout +
+  ambient; and a static SAFE COOKING TEMPERATURES table
+  (beef/poultry/pork/ground/lamb/fish with rest times) plus
+  a USDA-minimums + ~5° carryover note. Per Matthew's
+  explicit instruction there is NO dish name, NO pull
+  target and NO progress bar — the page is a generic live
+  display + reference. Pure logic in new ChefIq.java (no
+  Android deps, hand-rolled payload extraction in the
+  ShiftEntry style): the three known sensors by entity id;
+  the shaft-tip sensors are discovered at runtime (entity
+  ids containing "chef_iq" and "_tip", sorted by trailing
+  number -> SHAFT 1..4) because they are disabled by
+  default in Matthew's HA and their ids are unknown; when
+  none are discovered the shaft callouts show "—" and the
+  page shows one subtle hint line about enabling the Probe
+  tip sensors in HA. °C units convert to °F. The handle
+  number comes from the food sensor's friendly_name only
+  when it ends in a lone digit ("Chef iQ Probe 3"), so a
+  serial-like name can never print on the handle. Probe
+  asleep on its dock ("unavailable" everywhere) renders as
+  a calm "Probe not reporting" line, HA-unreachable as a
+  plain note — never an error dialog.
+  (2) BUG FIX, the parked Dec 28 item: text-entry dialogs
+  (NOTES editor, dinner EDIT, Add Shift, Calendar Add
+  Event, Import Setup) are now anchored to the TOP of the
+  screen. FridgeDialog.show() walks the card tree; a dialog
+  containing an EditText gets window gravity TOP +
+  CENTER_HORIZONTAL with a 14dp top offset, so the keyboard
+  opens underneath and the dialog never moves. Non-text
+  dialogs (confirmations, info, pickers) stay centred,
+  untouched. The v2.16.2/v2.16.3 behaviour is otherwise
+  kept exactly (always-flexible ScrollView body, visible-
+  frame height cap, pinned title/buttons, overshoot
+  guard); gravity survives resize() because setLayout only
+  rewrites width/height. HA side untouched (Ha.java
+  unmodified), no other theme/layout changes. Tests:
+  TestFridge 644 passed / 1 failed (the same pre-existing
+  date-expired NWS fixture failure as v2.16.1-v2.16.3; 17
+  new ChefIq checks) + Code.gs 70/70. Manual pipeline,
+  apksigner OK, badging 2.17.0/code58, APK 23,483,497
+  bytes, SHA-256
+  5af4c778943ea565ae1fe8a011daffb51d658ffbc4a97dfa9dc520fa1d2a589b.
+  NOT on-device confirmed.
 - v2.16.3 two small fixes (Dec 28, 2026, from Matthew's
   evening run-through of the fridge-mounted Duet; he approved
   the build explicitly in the main chat after the security
